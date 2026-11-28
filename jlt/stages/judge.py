@@ -1,0 +1,350 @@
+"""Stage 3: Deterministic QA + Sentence-Level Cross-Checking & Synthesis (The Judge)."""
+from __future__ import annotations
+
+import logging
+import string
+import time
+
+from .. import events, qa
+from ..config import Config, ModelSpec, stable_hash
+from ..glossary import Glossary
+from ..ollama_client import OllamaClient, OllamaError
+from ..progress import StageTracker, console
+from ..prompts import PROMPT_VERSION, judge_messages, judge_schema
+from ..store import Chunk, SBlock, Store
+from ..textutil import (
+    collapse_paragraph,
+    estimate_tokens,
+    has_japanese,
+    normalize_english,
+    parse_json_loose,
+    similarity,
+    strip_japanese,
+)
+from .common import model_session, rolling_context
+
+log = logging.getLogger("jlt.judge")
+
+
+def judge_config_hash(cfg: Config) -> str:
+    j = cfg.section("judge")
+    return stable_hash({
+        "v": PROMPT_VERSION,
+        "judge": {k: j.get(k) for k in ("model", "fallback_model", "temperature", "min_similarity")},
+        "translators": [t.fingerprint() for t in cfg.translators],
+        "style": cfg.style,
+        "context_paragraphs": cfg.section("chunking").get("context_paragraphs", 4),
+    })
+
+
+def _judge_chunk(
+    *,
+    client: OllamaClient,
+    spec: ModelSpec,
+    cfg: Config,
+    chunk_blocks: list[SBlock],
+    candidate_maps: list[tuple[str, str, dict[int, str]]],  # (letter, profile, {bid: text})
+    terms: list,
+    context: list[str],
+    chunk_num: int = 0,
+    total_chunks: int = 0,
+    chapter_num: int = 1,
+) -> tuple[dict[int, str], dict[int, str], dict[int, str], list[tuple[int, str]], int, float]:
+    """Synthesize a single chunk from all candidate translations; returns final, issues, bases, flags, tokens, eval_s."""
+    jcfg = cfg.section("judge")
+    qa_cfg = cfg.section("qa")
+    temp = float(jcfg.get("temperature", 0.2))
+    min_sim = float(jcfg.get("min_similarity", 0.2))
+
+    items: list[dict] = []
+    expected_ids: list[str] = []
+    id_to_block: dict[str, SBlock] = {}
+    cand_by_bid: dict[int, list[tuple[str, str]]] = {}
+    pre_qa_count = 0
+    pre_qa_details: list[str] = []
+
+    for idx, b in enumerate(chunk_blocks, 1):
+        pid = f"P{idx}"
+        expected_ids.append(pid)
+        id_to_block[pid] = b
+        para_terms = [t for t in terms if t.jp in b.jp]
+        cands: list[tuple[str, str]] = []
+        p_flags: list[str] = []
+        for letter, _profile, cmap in candidate_maps:
+            ctext = cmap.get(b.id, "")
+            cands.append((letter, ctext))
+            for fl in qa.check(b.jp, ctext, kind=b.kind, terms=para_terms, cfg=qa_cfg):
+                msg = f"[{letter}] {fl.message}"
+                p_flags.append(msg)
+                pre_qa_count += 1
+                pre_qa_details.append(f"[{pid}] {msg}")
+        cand_by_bid[b.id] = cands
+        items.append({"num": idx, "kind": b.kind, "jp": b.jp, "candidates": cands, "flags": p_flags})
+
+    cand_names = " vs ".join(f"T{i+1}({prof})" for i, (_, prof, _) in enumerate(candidate_maps))
+    events.log_ui(
+        log,
+        "JUDGE",
+        "[Judge] Chunk %d/%d (Ch.%d, %d lines): cross-checking %s — %d pre-QA flag(s), synthesizing merge...",
+        chunk_num,
+        total_chunks,
+        chapter_num,
+        len(chunk_blocks),
+        cand_names,
+        pre_qa_count,
+    )
+    for detail in pre_qa_details[:8]:
+        events.log_ui(log, "QA", "  Pre-QA %s", detail)
+    if len(pre_qa_details) > 8:
+        events.log_ui(log, "QA", "  ... +%d more pre-QA flag(s)", len(pre_qa_details) - 8)
+
+    translators_legend = [(letter, profile) for letter, profile, _ in candidate_maps]
+    msgs = judge_messages(style=cfg.style, terms=terms, context=context, items=items, translators=translators_legend)
+    schema = judge_schema(expected_ids)
+    num_predict = max(768, sum(estimate_tokens(b.jp) for b in chunk_blocks) * 4)
+
+    total_tokens = 0
+    total_eval_s = 0.0
+    parsed_by_id: dict[str, dict] = {}
+
+    for attempt in range(3):
+        try:
+            res = client.chat(spec, msgs, temperature=min(0.6, temp + attempt * 0.1), fmt=schema, num_predict=num_predict)
+        except OllamaError as exc:
+            log.warning("[Judge] Chunk %d request failed (attempt %d): %s", chunk_num, attempt + 1, exc)
+            continue
+        total_tokens += res.eval_tokens
+        total_eval_s += res.eval_seconds
+        try:
+            data = parse_json_loose(res.text)
+            rows = data.get("paragraphs") if isinstance(data, dict) else None
+            if not isinstance(rows, list):
+                events.log_ui(log, "QA", "[Judge] Chunk %d attempt %d: missing 'paragraphs' array — retrying.", chunk_num, attempt + 1)
+                continue
+            by_id: dict[str, dict] = {}
+            for row in rows:
+                if isinstance(row, dict) and row.get("id") in id_to_block:
+                    by_id[str(row["id"])] = row
+            # Accept partial or full matches, retry if any id is missing or empty.
+            for k, v in by_id.items():
+                fin = normalize_english(collapse_paragraph(str(v.get("final") or "")))
+                if fin and not has_japanese(fin):
+                    parsed_by_id.setdefault(k, {**v, "final": fin})
+            if len(parsed_by_id) == len(expected_ids):
+                break
+            events.log_ui(
+                log,
+                "QA",
+                "[Judge] Chunk %d attempt %d: partial synthesis (%d/%d lines) — retrying missing lines.",
+                chunk_num,
+                attempt + 1,
+                len(parsed_by_id),
+                len(expected_ids),
+            )
+        except ValueError as exc:
+            log.warning("[Judge] Chunk %d JSON parse failed (attempt %d): %s", chunk_num, attempt + 1, exc)
+
+    finals: dict[int, str] = {}
+    issues: dict[int, str] = {}
+    bases: dict[int, str] = {}
+    flags: list[tuple[int, str]] = []
+    line_decisions: list[tuple[str, str, str, str, list[tuple[str, str]], str]] = []
+    # (pid, action, detail, chosen, cands, issue_note)
+    counts = {"merged": 0, "picked": 0, "agreed": 0, "fallback": 0}
+
+    for pid in expected_ids:
+        b = id_to_block[pid]
+        para_terms = [t for t in terms if t.jp in b.jp]
+        cands = cand_by_bid[b.id]
+        row = parsed_by_id.get(pid)
+
+        chosen = ""
+        issue_note = ""
+        base_letter = ""
+        reject_reason = ""
+
+        if row:
+            cand_final = row["final"]
+            issue_note = str(row.get("issues") or "").strip()
+            base_letter = str(row.get("base") or "").strip()
+            # Guard against hallucinated, unrelated, or truncated synthesis.
+            non_empty_cands = [t for _, t in cands if t and not has_japanese(t)]
+            max_sim = max((similarity(cand_final, ct) for ct in non_empty_cands), default=1.0)
+            min_cand_len = min((len(ct) for ct in non_empty_cands), default=0)
+            truncated = cand_final.rstrip().endswith((",", ";", ":")) or (
+                min_cand_len >= 55 and len(cand_final) < min_cand_len * 0.62
+            )
+            if truncated:
+                reject_reason = f"truncated synthesis (len={len(cand_final)} vs cand>={min_cand_len})"
+                flags.append((b.id, f"judge-rejected: {reject_reason}"))
+            elif len(cand_final) >= 40 and non_empty_cands and max_sim < min_sim:
+                reject_reason = f"drifted too far from all candidates (sim={max_sim:.2f})"
+                flags.append((b.id, f"judge-rejected: {reject_reason}"))
+            elif has_japanese(cand_final):
+                stripped = strip_japanese(cand_final)
+                flags.append((b.id, "judge: untranslated Japanese stripped"))
+                chosen = stripped
+            else:
+                chosen = cand_final
+
+        if not chosen:
+            best_letter, best_text = qa.best_candidate(b.jp, cands, kind=b.kind, terms=para_terms, cfg=qa_cfg)
+            chosen = best_text
+            base_letter = f"{best_letter}(fallback)"
+            flags.append((b.id, f"judge-fallback: used candidate [{best_letter}]"))
+            counts["fallback"] += 1
+            detail = f"fallback to [{best_letter}]" + (f" ({reject_reason})" if reject_reason else " (missing judge output)")
+            line_decisions.append((pid, "FALLBACK", detail, chosen, cands, issue_note))
+        else:
+            cand_texts = [t for _, t in cands]
+            if len(cand_texts) >= 2 and all(ct == chosen for ct in cand_texts):
+                counts["agreed"] += 1
+                line_decisions.append((pid, "AGREED", "all translators agreed", chosen, cands, issue_note))
+            else:
+                exact_match = next((ltr for ltr, ct in cands if ct == chosen), None)
+                if exact_match is not None:
+                    counts["picked"] += 1
+                    other_sims = " / ".join(
+                        f"T{i+1}={similarity(chosen, ct) * 100:.0f}%" for i, (_, ct) in enumerate(cands) if ct
+                    )
+                    t_num = next((i + 1 for i, (ltr, _) in enumerate(cands) if ltr == exact_match), 1)
+                    line_decisions.append((pid, "PICKED", f"kept T{t_num} [{exact_match}] ({other_sims})", chosen, cands, issue_note))
+                else:
+                    counts["merged"] += 1
+                    sims = " / ".join(
+                        f"T{i+1}={similarity(chosen, ct) * 100:.0f}%" for i, (_, ct) in enumerate(cands) if ct
+                    )
+                    base_info = f"base={base_letter}, " if base_letter else ""
+                    line_decisions.append((pid, "MERGED", f"{base_info}{sims}", chosen, cands, issue_note))
+
+        finals[b.id] = chosen
+        if issue_note and issue_note.lower() != "none":
+            issues[b.id] = issue_note
+        bases[b.id] = base_letter
+
+        for fl in qa.check(b.jp, chosen, kind=b.kind, terms=para_terms, cfg=qa_cfg):
+            flags.append((b.id, f"judge-qa: {fl.message}"))
+
+    tps = total_tokens / total_eval_s if total_eval_s > 0 else 0.0
+    events.log_ui(
+        log,
+        "JUDGE",
+        "[Judge] Chunk %d/%d cross-check & merge complete (%.1f tok/s, %d tok): %d merged, %d picked, %d agreed, %d fallback, %d issue(s)",
+        chunk_num,
+        total_chunks,
+        tps,
+        total_tokens,
+        counts["merged"],
+        counts["picked"],
+        counts["agreed"],
+        counts["fallback"],
+        len(issues),
+    )
+
+    for pid, action, detail, chosen, cands, issue_note in line_decisions:
+        if action == "FALLBACK":
+            events.log_ui(log, "QA", "  [%s] %s: %s", pid, action, detail)
+            events.log_ui(log, "MERGE", "       => FINAL: %s", events.snippet(chosen, 160))
+        elif action == "AGREED":
+            events.log_ui(log, "MERGE", "  [%s] AGREED (T1 == T2): %s", pid, events.snippet(chosen, 160))
+        elif action == "PICKED":
+            events.log_ui(log, "MERGE", "  [%s] PICKED — %s", pid, detail)
+            for i, (ltr, ct) in enumerate(cands, 1):
+                tag = "kept" if ct == chosen else "replaced"
+                events.log_ui(log, "MERGE", "       T%d (%s): %s", i, tag, events.snippet(ct, 150))
+        else:
+            events.log_ui(log, "MERGE", "  [%s] MERGED/SYNTHESIZED (%s)", pid, detail)
+            for i, (_ltr, ct) in enumerate(cands, 1):
+                events.log_ui(log, "MERGE", "       T%d:    %s", i, events.snippet(ct, 150))
+            events.log_ui(log, "MERGE", "       => NEW: %s", events.snippet(chosen, 160))
+        if issue_note and issue_note.lower() != "none":
+            events.log_ui(log, "JUDGE", "       Cross-check note: %s", events.snippet(issue_note, 160))
+
+    for bid, fl_msg in flags:
+        if fl_msg.startswith("judge-qa:"):
+            events.log_ui(log, "QA", "  [Post-merge QA block #%d] %s", bid, fl_msg)
+
+    return finals, issues, bases, flags, total_tokens, total_eval_s
+
+
+def run_judge(
+    *,
+    cfg: Config,
+    store: Store,
+    client: OllamaClient,
+    glossary: Glossary,
+    force: bool = False,
+) -> None:
+    """Run Stage 3 across all unfinished chunks with automatic fallback model on VRAM spill / OOM."""
+    jcfg = cfg.section("judge")
+    if not jcfg.get("enabled", True):
+        console.print("[dim]Judge stage disabled in config — skipping.[/dim]")
+        return
+
+    chunks = store.chunks()
+    blocks = store.blocks()
+    bmap = {b.id: b for b in blocks}
+    cfg_hash = judge_config_hash(cfg)
+    ctx_window = int(cfg.section("chunking").get("context_paragraphs", 4))
+
+    done_map = store.done_hashes("judge", "")
+    pending: list[Chunk] = [c for c in chunks if force or done_map.get(c.id) != cfg_hash]
+    if not pending:
+        console.print(f"[green]✓[/green] Judge: already up to date ({len(chunks)} chunks).")
+        events.skip_stage("Judge & Synthesize")
+        return
+
+    letters = string.ascii_uppercase
+    candidate_maps = [
+        (letters[i], t.profile, store.translations("translate", t.name))
+        for i, t in enumerate(cfg.translators)
+    ]
+    existing = store.translations("judge", "")
+
+    primary = cfg.model(jcfg["model"])
+    fallback = cfg.model(jcfg["fallback_model"]) if jcfg.get("fallback_model") else None
+
+    with model_session(client, primary, cfg, role="judge", fallback=fallback) as active:
+        with StageTracker("Judge & Synthesize", active.tag, len(chunks)) as bar:
+            already_done = len(chunks) - len(pending)
+            if already_done:
+                bar.set_done(already_done)
+                events.log_ui(log, "JUDGE", "[Judge] Resuming from checkpoint (%d/%d chunks done, %d remaining).", already_done, len(chunks), len(pending))
+
+            chunk_pos = {c.id: idx for idx, c in enumerate(chunks, 1)}
+            for chunk in pending:
+                c_idx = chunk_pos.get(chunk.id, chunk.id + 1)
+                t0 = time.time()
+                chunk_blocks = [bmap[bid] for bid in chunk.block_ids]
+                chunk_jp = "\n".join(b.jp for b in chunk_blocks)
+                terms = glossary.match_text(chunk_jp)
+                context = rolling_context(blocks, chunk.block_ids, existing, ctx_window)
+
+                finals, issues, bases, flags, eval_tokens, eval_s = _judge_chunk(
+                    client=client,
+                    spec=active,
+                    cfg=cfg,
+                    chunk_blocks=chunk_blocks,
+                    candidate_maps=candidate_maps,
+                    terms=terms,
+                    context=context,
+                    chunk_num=c_idx,
+                    total_chunks=len(chunks),
+                    chapter_num=chunk.chapter + 1,
+                )
+                elapsed = time.time() - t0
+                store.save_chunk_result(
+                    chunk_id=chunk.id,
+                    stage="judge",
+                    variant="",
+                    config_hash=cfg_hash,
+                    texts=finals,
+                    flags=flags,
+                    extra={"issues": issues, "base": bases},
+                    model=active.tag,
+                    seconds=elapsed,
+                    eval_tokens=eval_tokens,
+                    block_ids=chunk.block_ids,
+                )
+                existing.update(finals)
+                bar.advance(1, eval_tokens=eval_tokens, eval_seconds=eval_s)

@@ -1,0 +1,274 @@
+#!/usr/bin/env python3
+"""CLI entry point for the local JP→EN literary translation pipeline."""
+from __future__ import annotations
+
+import argparse
+import sys
+from pathlib import Path
+
+from jlt import events
+from jlt.benchmark import run_benchmark
+from jlt.config import ConfigError, load_config
+from jlt.ollama_client import OllamaClient, OllamaError
+from jlt.parallel_glossary import mine_parallel_glossary
+from jlt.pipeline import (
+    export_project,
+    inspect_document,
+    load_book_from_args,
+    project_dir,
+    resolve_project_dir,
+    run_doctor,
+    run_project,
+    show_status,
+)
+from jlt.progress import console
+from jlt.store import Store
+
+if hasattr(sys.stdout, "reconfigure"):
+    sys.stdout.reconfigure(encoding="utf-8")
+
+
+def _apply_stage_overrides(cfg, args) -> None:
+    if getattr(args, "no_glossary", False):
+        cfg.section("glossary")["enabled"] = False
+    if getattr(args, "glossary_file", None) is not None:
+        val = args.glossary_file.strip()
+        cfg.section("glossary")["user_file"] = None if val.lower() in ("", "none", "null") else val
+    if getattr(args, "no_judge", False):
+        cfg.section("judge")["enabled"] = False
+    if getattr(args, "no_edit", False):
+        cfg.section("editor")["enabled"] = False
+    if getattr(args, "translators", None):
+        wanted = {x.strip() for x in args.translators.split(",") if x.strip()}
+        for t in cfg.all_translators:
+            t.enabled = t.name in wanted
+        if not cfg.translators:
+            raise ConfigError(f"No matching translators in '{args.translators}'. Available: {[t.name for t in cfg.all_translators]}")
+
+
+def build_parser() -> argparse.ArgumentParser:
+    p = argparse.ArgumentParser(
+        prog="translate.py",
+        description="Local-first Japanese-to-English literary translation pipeline (Ollama + DOCX).",
+    )
+    p.add_argument("--config", "-c", default=None, help="Path to config.yaml (default: ./config.yaml)")
+    p.add_argument("--verbose", "-v", action="store_true", help="Print detailed logs to stderr")
+    p.add_argument("--json-events", action="store_true", help="Emit structured @@JLT@@ NDJSON progress events for GUI frontends")
+    sub = p.add_subparsers(dest="cmd", required=True)
+
+    # run
+    r = sub.add_parser("run", help="Translate an EPUB, PDF, TXT file, or raw text block.")
+    r.add_argument("input", nargs="?", help="Path to .epub, .pdf, or .txt file")
+    r.add_argument("--text", default=None, help="Raw Japanese text block to translate directly")
+    r.add_argument("--stdin", action="store_true", help="Read raw Japanese text from stdin")
+    r.add_argument("--title", default=None, help="Override book title")
+    r.add_argument("--project", "-p", default=None, help="Project name under work/ (default: input filename)")
+    r.add_argument("--chapters", default=None, help='Subset of chapters to translate, e.g. "1-3" or "2,5-7"')
+    r.add_argument("--glossary-file", default=None, help="Override glossary.user_file (path or 'none')")
+    r.add_argument("--out", "-o", default=None, help="Output .docx path")
+    r.add_argument("--stop-after", choices=["ingest", "glossary", "translate", "judge", "edit"], default=None)
+    r.add_argument("--bilingual", action="store_true", default=None, help="Also export a side-by-side JP|EN review .docx")
+    r.add_argument("--translators", default=None, help="Comma-separated translator names to enable (overrides config)")
+    r.add_argument("--no-glossary", action="store_true", help="Skip glossary extraction")
+    r.add_argument("--no-judge", action="store_true", help="Skip judge synthesis pass")
+    r.add_argument("--no-edit", action="store_true", help="Skip editorial pass")
+    r.add_argument("--force", action="store_true", help="Re-run chunks even if already checkpointed")
+    r.add_argument("--fresh", action="store_true", help="Re-ingest input and wipe existing checkpoints for this project")
+
+    # resume
+    res = sub.add_parser("resume", help="Resume an interrupted or paused project from its SQLite checkpoint.")
+    res.add_argument("project", help="Project name (under work/) or path to project folder")
+    res.add_argument("--out", "-o", default=None, help="Output .docx path")
+    res.add_argument("--stop-after", choices=["glossary", "translate", "judge", "edit"], default=None)
+    res.add_argument("--bilingual", action="store_true", default=None, help="Also export a side-by-side JP|EN review .docx")
+    res.add_argument("--translators", default=None, help="Comma-separated translator names to enable")
+    res.add_argument("--no-glossary", action="store_true")
+    res.add_argument("--no-judge", action="store_true")
+    res.add_argument("--no-edit", action="store_true")
+    res.add_argument("--glossary-file", default=None, help="Override glossary.user_file (path or 'none')")
+    res.add_argument("--rebuild-glossary", action="store_true", help="Re-run glossary extraction (keeps locked terms)")
+    res.add_argument("--force", action="store_true", help="Re-run already completed chunks")
+
+    # glossary
+    gl = sub.add_parser("glossary", help="Build or refresh glossary.yaml only (for review before translating).")
+    gl.add_argument("target", help="Input file (.epub/.pdf/.txt) or existing project name")
+    gl.add_argument("--project", "-p", default=None)
+    gl.add_argument("--chapters", default=None)
+    gl.add_argument("--glossary-file", default=None, help="Override glossary.user_file (path or 'none')")
+    gl.add_argument("--rebuild", action="store_true", help="Force re-extraction (keeps locked entries)")
+
+    # mine-pair
+    mp = sub.add_parser("mine-pair", help="Mine an official locked glossary + style notes from a JP/EN book pair.")
+    mp.add_argument("jp_book", help="Official Japanese book (.epub, .pdf, .txt)")
+    mp.add_argument("en_book", help="Official English translation of the same book (.epub, .pdf, .txt)")
+    mp.add_argument("--out", "-o", required=True, help="Output YAML path (e.g. data/glossaries/mushoku_official.yaml)")
+    mp.add_argument("--focus", default=None, help="Optional target JP book to prioritize shared terms")
+    mp.add_argument("--min-occurrences", type=int, default=3, help="Minimum appearances in the JP book (default: 3)")
+    mp.add_argument("--max-candidates", type=int, default=120, help="Max candidate terms to verify (default: 120)")
+    mp.add_argument("--no-style", action="store_true", help="Skip official house-style extraction")
+
+    # export
+    ex = sub.add_parser("export", help="Export a project's current translations to .docx without calling Ollama.")
+    ex.add_argument("project", help="Project name (under work/) or path to project folder")
+    ex.add_argument("--out", "-o", default=None, help="Output .docx path")
+    ex.add_argument("--bilingual", action="store_true", default=None)
+    ex.add_argument("--stage", default=None, help="Force a specific stage (edit | judge | translate:<name>)")
+
+    # inspect
+    ins = sub.add_parser("inspect", help="Inspect a document's chapters, chunks, and estimated runtime (no GPU needed).")
+    ins.add_argument("input", help="Path to .epub, .pdf, or .txt file")
+    ins.add_argument("--chapters", default=None)
+
+    # status
+    st = sub.add_parser("status", help="Show progress of all projects or one project.")
+    st.add_argument("project", nargs="?", default=None)
+
+    # benchmark
+    bm = sub.add_parser("benchmark", help="Score local models (chrF + tok/s) against a parallel JP/EN CSV.")
+    bm.add_argument("--corpus", default="data/parallel_corpus/rezero_parallel_corpus_1.csv", help="Parallel CSV (Japanese,English,...)")
+    bm.add_argument("--models", default=None, help="Comma-separated model aliases or Ollama tags (default: enabled translators)")
+    bm.add_argument("--limit", type=int, default=20, help="Number of paragraphs to evaluate")
+    bm.add_argument("--profile", default="balanced", choices=["fidelity", "literary", "balanced"])
+    bm.add_argument("--out", default="output/benchmark_report.md", help="Markdown side-by-side report path")
+
+    # doctor
+    sub.add_parser("doctor", help="Check Ollama connectivity, installed models, and VRAM placement.")
+    return p
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = build_parser()
+    args = parser.parse_args(argv)
+    if args.json_events:
+        events.enable(True)
+    try:
+        cfg = load_config(args.config)
+        _apply_stage_overrides(cfg, args)
+
+        if args.cmd == "doctor":
+            return run_doctor(cfg)
+
+        if args.cmd == "status":
+            show_status(cfg, args.project)
+            return 0
+
+        if args.cmd == "inspect":
+            inspect_document(cfg, Path(args.input), chapters_spec=args.chapters)
+            return 0
+
+        if args.cmd == "mine-pair":
+            client = OllamaClient.from_config(cfg)
+            mine_parallel_glossary(
+                cfg=cfg,
+                client=client,
+                jp_path=Path(args.jp_book),
+                en_path=Path(args.en_book),
+                out_path=Path(args.out),
+                focus_path=Path(args.focus) if args.focus else None,
+                min_occurrences=args.min_occurrences,
+                max_candidates=args.max_candidates,
+                extract_style=not args.no_style,
+            )
+            return 0
+
+        if args.cmd == "export":
+            pdir = resolve_project_dir(cfg, args.project)
+            store = Store(pdir / "project.db")
+            try:
+                export_project(
+                    cfg=cfg,
+                    store=store,
+                    proj_dir=pdir,
+                    out_path=Path(args.out) if args.out else None,
+                    bilingual=args.bilingual,
+                    preferred_stage=args.stage,
+                )
+            finally:
+                store.close()
+            return 0
+
+        if args.cmd == "glossary":
+            tpath = Path(args.target)
+            if tpath.is_file():
+                book, default_name = load_book_from_args(cfg=cfg, input_path=args.target, raw_text=None, from_stdin=False, title=None)
+                pdir = project_dir(cfg, args.project or default_name)
+            else:
+                book = None
+                pdir = resolve_project_dir(cfg, args.target)
+            run_project(
+                cfg=cfg,
+                proj_dir=pdir,
+                book=book,
+                chapters_spec=args.chapters,
+                stop_after="glossary",
+                rebuild_glossary=args.rebuild,
+                verbose=args.verbose,
+            )
+            return 0
+
+        if args.cmd == "run":
+            book, default_name = load_book_from_args(
+                cfg=cfg, input_path=args.input, raw_text=args.text, from_stdin=args.stdin, title=args.title
+            )
+            pdir = project_dir(cfg, args.project or default_name)
+            run_project(
+                cfg=cfg,
+                proj_dir=pdir,
+                book=book,
+                chapters_spec=args.chapters,
+                out_path=Path(args.out) if args.out else None,
+                stop_after=args.stop_after,
+                bilingual=args.bilingual,
+                force=args.force,
+                fresh=args.fresh,
+                verbose=args.verbose,
+            )
+            return 0
+
+        if args.cmd == "resume":
+            pdir = resolve_project_dir(cfg, args.project)
+            run_project(
+                cfg=cfg,
+                proj_dir=pdir,
+                book=None,
+                out_path=Path(args.out) if args.out else None,
+                stop_after=args.stop_after,
+                bilingual=args.bilingual,
+                force=args.force,
+                rebuild_glossary=args.rebuild_glossary,
+                verbose=args.verbose,
+            )
+            return 0
+
+        if args.cmd == "benchmark":
+            client = OllamaClient.from_config(cfg)
+            aliases = (
+                [m.strip() for m in args.models.split(",") if m.strip()]
+                if args.models
+                else [t.model.alias for t in cfg.translators]
+            )
+            run_benchmark(
+                cfg=cfg,
+                client=client,
+                corpus_path=Path(args.corpus),
+                model_aliases=aliases,
+                limit=args.limit,
+                profile=args.profile,
+                report_path=Path(args.out) if args.out else None,
+            )
+            return 0
+
+    except (ConfigError, OllamaError, FileNotFoundError, ValueError) as exc:
+        events.emit("error", msg=str(exc))
+        events.emit("done", ok=False, error=str(exc))
+        console.print(f"[bold red]Error:[/bold red] {exc}")
+        return 1
+    except Exception as exc:
+        events.emit("error", msg=f"{type(exc).__name__}: {exc}")
+        events.emit("done", ok=False, error=str(exc))
+        raise
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

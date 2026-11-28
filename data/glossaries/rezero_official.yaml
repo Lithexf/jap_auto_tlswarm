@@ -1,0 +1,274 @@
+# Official Re:Zero Glossary & House Style (Yen Press / Yen On Verified)
+# Mined from data/novel_text_pairs/rezero/book_JPN.epub <-> book_ENG.epub
+# and web-verified against Yen Press official spellings.
+#
+# Every entry is `locked: true` so auto-extraction never overwrites verified spellings.
+
+style_notes: >-
+  Follow the official Yen Press Re:Zero house style: omit routine Japanese honorifics (-san, -kun, -chan) and
+  convey formality through natural English dialogue and titles (Lady/Lord/Sir where appropriate). Use Western name
+  order (Subaru Natsuki) without macrons. Keep past-tense narration with lively, conversational dialogue and
+  expressive internal monologue.
+
+style_guide:
+  honorifics_policy: >-
+    Routine Japanese honorifics (-san, -kun, -chan) are omitted; formal titles are localized naturally
+    (e.g., Lady Emilia, Duchess Crusch, Sir Reinhard, Pops).
+  naming_conventions: >-
+    Western name order without macrons (Subaru Natsuki, Petelgeuse Romanée-Conti, Crusch Karsten,
+    Roswaal L. Mathers, Felix/Ferris Argyle, Wilhelm van Astrea).
+  prose_and_tone: >-
+    Past-tense narration with natural, conversational English dialogue preserving Subaru's informal voice
+    and Petelgeuse's eccentric cadence.
+
+terms:
+# ── Characters ─────────────────────────────────────────────────────────────────
+- jp: ナツキ・スバル
+  en: Subaru Natsuki
+  kind: person
+  gender: male
+  notes: protagonist
+  locked: true
+- jp: スバル
+  en: Subaru
+  kind: person
+  gender: male
+  notes: protagonist
+  locked: true
+- jp: ナツキ
+  en: Natsuki
+  kind: person
+  gender: male
+  notes: Subaru's family name
+  locked: true
+- jp: エミリア
+  en: Emilia
+  kind: person
+  gender: female
+  notes: half-elf royal candidate
+  locked: true
+- jp: レム
+  en: Rem
+  kind: person
+  gender: female
+  notes: blue-haired maid, Ram's twin sister
+  locked: true
+- jp: ラム
+  en: Ram
+  kind: person
+  gender: female
+  notes: pink-haired maid, Rem's twin sister
+  locked: true
+- jp: ベアトリス
+  en: Beatrice
+  kind: person
+  gender: female
+  notes: Great Spirit librarian
+  locked: true
+- jp: ロズワール
+  en: Roswaal
+  kind: person
+  gender: male
+  notes: Margrave Roswaal L. Mathers
+  locked: true
+- jp: クルシュ・カルステン
+  en: Crusch Karsten
+  kind: person
+  gender: female
+  notes: Duchess Crusch Karsten, royal candidate
+  locked: true
+- jp: クルシュ
+  en: Crusch
+  kind: person
+  gender: female
+  notes: Duchess Crusch Karsten
+  locked: true
+- jp: フェリックス
+  en: Felix
+  kind: person
+  gender: male
+  notes: Felix Argyle, Crusch's knight
+  locked: true
+- jp: フェリス
+  en: Ferris
+  kind: person
+  gender: male
+  notes: Felix's nickname
+  locked: true
+- jp: フェリ
+  en: Ferri
+  kind: person
+  gender: male
+  notes: Crusch's nickname for Felix
+  locked: true
+- jp: ヴィルヘルム
+  en: Wilhelm
+  kind: person
+  gender: male
+  notes: Wilhelm van Astrea, veteran swordsman
+  locked: true
+- jp: オットー
+  en: Otto
+  kind: person
+  gender: male
+  notes: Otto Suwen, merchant
+  locked: true
+- jp: ラインハルト
+  en: Reinhard
+  kind: person
+  gender: male
+  notes: Sword Saint Reinhard van Astrea
+  locked: true
+- jp: ユリウス
+  en: Julius
+  kind: person
+  gender: male
+  notes: Julius Juukulius, knight
+  locked: true
+- jp: アナスタシア
+  en: Anastasia
+  kind: person
+  gender: female
+  notes: Anastasia Hoshin, royal candidate
+  locked: true
+- jp: フェルト
+  en: Felt
+  kind: person
+  gender: female
+  notes: royal candidate
+  locked: true
+- jp: ペトラ
+  en: Petra
+  kind: person
+  gender: female
+  notes: village girl
+  locked: true
+- jp: カドモン
+  en: Cadmon
+  kind: person
+  gender: male
+  notes: fruit stand owner
+  locked: true
+- jp: ペテルギウス・ロマネコンティ
+  en: Petelgeuse Romanée-Conti
+  kind: person
+  gender: male
+  notes: Sin Archbishop of Sloth
+  locked: true
+- jp: ペテルギウス
+  en: Petelgeuse
+  kind: person
+  gender: male
+  notes: Sin Archbishop of Sloth
+  locked: true
+
+# ── Places & Organizations ─────────────────────────────────────────────────────
+- jp: ルグニカ
+  en: Lugunica
+  kind: place
+  notes: Kingdom of Lugunica
+  locked: true
+- jp: メイザース領
+  en: Mathers domain
+  kind: place
+  notes: Roswaal's territory
+  locked: true
+- jp: メイザース
+  en: Mathers
+  kind: organization
+  notes: House Mathers
+  locked: true
+- jp: カルステン
+  en: Karsten
+  kind: organization
+  notes: House Karsten
+  locked: true
+- jp: アーラム
+  en: Earlham
+  kind: place
+  notes: village near Roswaal's mansion (Yen Press; anime/fan: Arlam)
+  locked: true
+- jp: リーファウス
+  en: Lifaus
+  kind: place
+  notes: Lifaus Highway / Lifaus Plains
+  locked: true
+- jp: フルール
+  en: Fleur
+  kind: place
+  notes: stopover town
+  locked: true
+- jp: ハヌマス
+  en: Hanumas
+  kind: place
+  notes: village
+  locked: true
+- jp: ホーシン
+  en: Hoshin
+  kind: organization
+  notes: Hoshin Company
+  locked: true
+- jp: ヴォラキア
+  en: Vollachia
+  kind: place
+  notes: Vollachia Empire
+  locked: true
+- jp: グステコ
+  en: Gusteko
+  kind: place
+  notes: Holy Kingdom of Gusteko
+  locked: true
+
+# ── Lore, Titles & Items ───────────────────────────────────────────────────────
+- jp: 死に戻り
+  en: Return by Death
+  kind: skill
+  notes: Subaru's time-loop ability
+  locked: true
+- jp: 嫉妬の魔女
+  en: Witch of Envy
+  kind: title
+  gender: female
+  notes: Satella
+  locked: true
+- jp: 魔女教
+  en: Witch Cult
+  kind: organization
+  notes: cult worshipping the Witch of Envy
+  locked: true
+- jp: 魔女
+  en: Witch
+  kind: title
+  gender: female
+  notes: Witch
+  locked: true
+- jp: 怠惰
+  en: Sloth
+  kind: title
+  notes: Sin of Sloth
+  locked: true
+- jp: 傲慢
+  en: Pride
+  kind: title
+  notes: Sin of Pride
+  locked: true
+- jp: 剣聖
+  en: Sword Saint
+  kind: title
+  notes: Reinhard's title
+  locked: true
+- jp: ハーフエルフ
+  en: half-elf
+  kind: creature
+  notes: Emilia's race
+  locked: true
+- jp: ゲート
+  en: gate
+  kind: term
+  notes: mana organ
+  locked: true
+- jp: リンガ
+  en: appa
+  kind: item
+  notes: apple-like fruit (Yen Press Vol. 1: abble)
+  locked: true

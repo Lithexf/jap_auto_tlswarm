@@ -1,0 +1,125 @@
+# ──────────────────────────────────────────────────────────────────────────────
+#  JP → EN Literary Translator — configuration
+#  Relative paths are resolved against the folder containing this file.
+# ──────────────────────────────────────────────────────────────────────────────
+
+ollama:
+  host: "http://localhost:11434"
+  request_timeout_s: 900        # per request (a single chunk generation)
+  max_retries: 4                # network / 5xx retries with exponential backoff
+  retry_backoff_s: 3
+  keep_alive: "30m"             # keep the active model resident during a stage
+  auto_pull: true              # true = pull missing models automatically
+  vram_warn_threshold: 0.98     # warn if less than 98% of a model sits in VRAM
+
+paths:
+  work_dir: "work"              # checkpoints: one sub-folder per book (project.db, glossary.yaml, run.log)
+  output_dir: "output"          # final .docx files
+
+ingest:
+  txt_mode: auto                # auto | line (one paragraph per line) | blank (blank-line separated)
+  chapters: null                # e.g. "3-12" or "1,4-6" to translate only a subset (1-based)
+
+chunking:
+  max_chars: 800                # target Japanese characters per chunk (whole paragraphs only)
+  max_paragraphs: 14            # cap paragraphs per chunk so short-line light novels stay tag-aligned
+  hard_max_chars: 1200          # longer paragraphs are split at sentence ends (re-joined on export)
+  context_paragraphs: 4         # rolling context: previous English paragraphs shown to each stage
+
+style:
+  honorifics: selective         # keep | drop | selective
+  english: US                   # US | UK spelling
+  name_order: western           # western (Given Family) | japanese (Family Given)
+  notes: ""                     # free-form notes for every prompt, e.g. "First-person narrator, male, sarcastic."
+
+glossary:
+  enabled: true
+  model: judge14b               # alias from `models`
+  user_file: "data/glossaries/mushoku_official.yaml"  # locked official series glossary + style notes (set null for other series)
+  min_occurrences: 3            # a term must appear this often in the book to be kept
+  max_terms: 200
+  sample_chunks: 10             # chunks sampled for LLM named-entity extraction
+  batch_size: 25                # regex candidates classified per LLM call
+  review_pause: false           # stop after building glossary.yaml so you can edit it, then `resume`
+
+# Every model used anywhere is declared once here and referenced by alias.
+#   prompt_style: chat (system+user prompt, tagged paragraphs) | translategemma (fixed MT template)
+#   think: false disables "thinking" on hybrid-reasoning models (ignored automatically if unsupported)
+#   options: any extra Ollama runtime options (top_p, repeat_penalty, num_gpu, ...)
+models:
+  translategemma12b:
+    tag: "translategemma:12b"
+    num_ctx: 4096
+    prompt_style: translategemma
+  shisa8b:
+    tag: "hf.co/mradermacher/shisa-v2.1-qwen3-8b-GGUF:Q6_K"
+    num_ctx: 6144
+    think: false
+    options: { repeat_penalty: 1.05 }
+  qwen35_9b:
+    tag: "qwen3.5:9b"
+    num_ctx: 8192
+    think: false
+  judge14b:
+    tag: "hf.co/mradermacher/shisa-v2.1-unphi4-14b-GGUF:Q4_K_M"
+    num_ctx: 8192
+  gemma4_12b:
+    tag: "gemma4:12b"
+    num_ctx: 8192
+    think: false
+
+# The "translator army". Each enabled entry produces one full candidate translation
+# of every chunk. The same model may appear twice with different profiles.
+#   profile: fidelity | literary | balanced
+translators:
+  - name: fidelity
+    model: translategemma12b
+    profile: fidelity
+    temperature: 0.2
+    enabled: true
+  - name: literary
+    model: shisa8b
+    profile: literary
+    temperature: 0.6
+    enabled: true
+  - name: balanced
+    model: qwen35_9b
+    profile: balanced
+    temperature: 0.4
+    enabled: false              # enable for a 3-way ensemble (~+40% runtime)
+
+judge:
+  enabled: true
+  model: judge14b
+  fallback_model: qwen35_9b     # used if the judge is not installed or does not fit in VRAM
+  temperature: 0.2
+  min_similarity: 0.2           # reject a synthesis that resembles none of the candidates
+
+editor:
+  enabled: true
+  model: gemma4_12b
+  temperature: 0.4
+  include_source: true          # show the Japanese to the editor for reference
+  max_length_drift: 0.35        # reject an edited paragraph whose length changes more than 35 %
+  min_similarity: 0.45          # reject an edit that rewrites too much of the draft
+
+qa:
+  min_ratio: 0.9                # English chars / Japanese chars below this → possible omission
+  max_ratio: 6.0                # above this → possible addition / hallucination
+  min_chars_for_ratio: 20       # skip the ratio check for very short paragraphs
+
+export:
+  page_size: A4                 # A4 | Letter | A5
+  font: "Georgia"
+  heading_font: "Georgia"
+  font_size_pt: 11.5
+  line_spacing: 1.15
+  first_line_indent_cm: 0.6
+  space_after_pt: 4
+  scene_break: "* * *"
+  smart_typography: true        # curly quotes, em dashes, ellipses
+  title_page: true
+  bilingual_review: false       # also write <book>_review.docx (JP | EN | notes table)
+
+estimate:
+  tokens_per_second: 42         # measured blended speed on Intel Arc B580 (used by `inspect`)
