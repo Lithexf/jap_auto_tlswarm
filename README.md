@@ -1,4 +1,4 @@
-# JP → EN Literary Translator
+# EnKami @ JP -> EN Literary Translator
 
 ![Python](https://img.shields.io/badge/Python-3.13-3776AB?logo=python&logoColor=white)
 ![.NET](https://img.shields.io/badge/.NET%2010-WinForms%20UI-512BD4?logo=dotnet&logoColor=white)
