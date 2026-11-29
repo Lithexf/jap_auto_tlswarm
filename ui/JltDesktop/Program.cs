@@ -13,6 +13,42 @@ internal static class Program
             Console.WriteLine($"GPU={s.GpuName} | RAM={s.RamUsedGb:F1}/{s.RamTotalGb:F1} GB ({s.RamPct:F0}%) | GPU={s.GpuPct:F0}% | VRAM={s.VramUsedGb:F1}/{s.VramTotalGb:F1} GB ({s.VramPct:F0}%)");
             return;
         }
+        if (args.Contains("--test-layout"))
+        {
+            ApplicationConfiguration.Initialize();
+            var root = LocateRepoRoot();
+            using var form = new MainForm(root);
+            form.ShowInTaskbar = false;
+            form.Opacity = 0;
+            form.Show();
+            var sizes = new[]
+            {
+                new Size(1280, 860),
+                new Size(1040, 720),
+                new Size(900, 640),
+                new Size(780, 580)
+            };
+            int failures = 0;
+            foreach (var sz in sizes)
+            {
+                form.Size = sz;
+                Application.DoEvents();
+                var issues = form.VerifyLayout();
+                if (issues.Count == 0)
+                {
+                    Console.WriteLine($"LAYOUT OK @ {sz.Width}x{sz.Height}");
+                }
+                else
+                {
+                    failures += issues.Count;
+                    Console.WriteLine($"LAYOUT FAIL @ {sz.Width}x{sz.Height}:");
+                    foreach (var iss in issues) Console.WriteLine($"  - {iss}");
+                }
+            }
+            form.Close();
+            Environment.Exit(failures == 0 ? 0 : 1);
+            return;
+        }
         ApplicationConfiguration.Initialize();
         var repoRoot = LocateRepoRoot();
         Application.Run(new MainForm(repoRoot));

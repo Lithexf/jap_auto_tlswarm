@@ -34,22 +34,23 @@ internal sealed class SimpleBar : Control
     public SimpleBar()
     {
         SetStyle(ControlStyles.AllPaintingInWmPaint | ControlStyles.UserPaint | ControlStyles.OptimizedDoubleBuffer | ControlStyles.ResizeRedraw, true);
-        Height = 20;
+        Height = 19;
+        MinimumSize = new Size(40, 18);
     }
 
     protected override void OnPaint(PaintEventArgs e)
     {
         var g = e.Graphics;
-        var rect = new Rectangle(0, 0, Width - 1, Height - 1);
+        var rect = new Rectangle(0, 0, Math.Max(1, Width - 1), Math.Max(1, Height - 1));
 
         using (var bg = new SolidBrush(Color.FromArgb(232, 234, 237)))
             g.FillRectangle(bg, rect);
 
-        int fillW = (int)Math.Round((Width - 2) * (_value / 100.0));
+        int fillW = (int)Math.Round(Math.Max(0, Width - 2) * (_value / 100.0));
         if (fillW > 0)
         {
             using var fg = new SolidBrush(FillColor);
-            g.FillRectangle(fg, 1, 1, fillW, Height - 2);
+            g.FillRectangle(fg, 1, 1, fillW, Math.Max(1, Height - 2));
         }
 
         using var border = new Pen(Color.FromArgb(180, 185, 192));
@@ -57,8 +58,8 @@ internal sealed class SimpleBar : Control
 
         var text = $"{_value:F1}%";
         var textColor = _value >= 52 ? Color.White : Color.FromArgb(30, 30, 30);
-        TextRenderer.DrawText(g, text, new Font("Segoe UI", 8.5f), rect, textColor,
-            TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter);
+        TextRenderer.DrawText(g, text, Font, rect, textColor,
+            TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.SingleLine);
     }
 }
 
@@ -74,6 +75,32 @@ public sealed class MainForm : Form
     private readonly List<(string Time, string Level, string Msg)> _logHistory = new();
     private string? _selectedFile;
     private bool _isDraggingOver;
+
+    // Responsive layout state
+    private Panel _container = null!;
+    private Panel _topHost = null!;
+    private Panel _pnlTopBar = null!;
+    private FlowLayoutPanel _topRightFlow = null!;
+    private GroupBox _grpTelemetry = null!;
+    private GroupBox _grpInput = null!;
+    private FlowLayoutPanel _inputBarFlow = null!;
+    private GroupBox _grpProgress = null!;
+    private readonly SplitContainer _splitMain = new();
+    private GroupBox _grpOutputs = null!;
+    private GroupBox _grpLogs = null!;
+    private double _splitRatio = 0.54;
+    private bool _updatingSplitter;
+    private bool _updatingColumns;
+    private bool _relayoutGuard;
+
+    // Cached fonts (avoid GDI handle leaks on repaint/state change)
+    private readonly Font _fontNormal = new("Segoe UI", 9f);
+    private readonly Font _fontBold = new("Segoe UI", 9f, FontStyle.Bold);
+    private readonly Font _fontSmall = new("Segoe UI", 8.5f);
+    private readonly Font _fontSmallBold = new("Segoe UI", 8.5f, FontStyle.Bold);
+    private readonly Font _fontDropTitle = new("Segoe UI", 9.5f, FontStyle.Bold);
+    private readonly Font _fontMonoBold = new("Consolas", 8.75f, FontStyle.Bold);
+    private readonly Font _fontMono = new("Consolas", 8.5f);
 
     // Live job timing state
     private bool _jobActive;
@@ -146,23 +173,39 @@ public sealed class MainForm : Form
         _bridge.OnLog += (lvl, msg) => BeginInvoke(() => AppendLog(lvl, msg));
         _bridge.OnExited += code => BeginInvoke(() => HandleProcessExited(code));
 
+        AutoScaleMode = AutoScaleMode.Dpi;
+        DoubleBuffered = true;
         Text = "JP-EN Book Translator";
-        MinimumSize = new Size(920, 760);
-        Size = new Size(1040, 840);
+        Font = _fontNormal;
         StartPosition = FormStartPosition.CenterScreen;
-        Font = new Font("Segoe UI", 9f);
+
+        var wa = Screen.FromPoint(Cursor.Position).WorkingArea;
+        int minW = Math.Min(780, Math.Max(640, wa.Width - 20));
+        int minH = Math.Min(580, Math.Max(500, wa.Height - 20));
+        int initW = Math.Min(1100, Math.Max(minW, wa.Width - 40));
+        int initH = Math.Min(820, Math.Max(minH, wa.Height - 40));
+        MinimumSize = new Size(minW, minH);
+        Size = new Size(initW, initH);
+
         var appIcon = LoadAppIcon(repoRoot);
         if (appIcon != null) Icon = appIcon;
 
         _clockTimer.Interval = 1000;
         _clockTimer.Tick += (_, _) => UpdateTimingLabels();
 
+        SuspendLayout();
         BuildLayout();
+        ResumeLayout(true);
+
         LoadGlossaries();
         RefreshOutputList();
 
+        SizeChanged += (_, _) => OnFormResized();
+        DpiChanged += (_, _) => BeginInvoke(OnFormResized);
+
         Shown += async (_, _) =>
         {
+            OnFormResized();
             await RefreshOllamaStatusAsync();
             StartTelemetryLoop();
         };
@@ -181,6 +224,215 @@ public sealed class MainForm : Form
             _sysMon.Dispose();
             _bridge.Dispose();
         };
+        FormClosed += (_, _) =>
+        {
+            _fontNormal.Dispose();
+            _fontBold.Dispose();
+            _fontSmall.Dispose();
+            _fontSmallBold.Dispose();
+            _fontDropTitle.Dispose();
+            _fontMonoBold.Dispose();
+            _fontMono.Dispose();
+        };
+    }
+
+    private int S(int px96) => (int)Math.Round(px96 * (DeviceDpi / 96.0));
+
+    private void OnFormResized()
+    {
+        if (IsDisposed || WindowState == FormWindowState.Minimized || _relayoutGuard || _container == null) return;
+        _relayoutGuard = true;
+        try
+        {
+            _container.SuspendLayout();
+            LayoutTopSections();
+            _container.ResumeLayout(true);
+            ApplySplitRatio();
+            ResizeOutputColumns();
+        }
+        finally
+        {
+            _relayoutGuard = false;
+        }
+    }
+
+    private static int MeasureFlowHeight(FlowLayoutPanel flow, int availableWidth)
+    {
+        if (availableWidth <= 40 || flow.Controls.Count == 0)
+            return Math.Max(26, flow.Height);
+        // Simulate left-to-right wrapping cleanly without triggering WinForms AutoSize recursion.
+        int x = flow.Padding.Left;
+        int y = flow.Padding.Top;
+        int rowH = 0;
+        int maxW = Math.Max(100, availableWidth - flow.Padding.Right);
+        foreach (Control c in flow.Controls)
+        {
+            if (!c.Visible) continue;
+            int cw = c.Width + c.Margin.Horizontal;
+            int ch = c.Height + c.Margin.Vertical;
+            if (x > flow.Padding.Left && x + cw > maxW)
+            {
+                y += rowH;
+                x = flow.Padding.Left;
+                rowH = 0;
+            }
+            x += cw;
+            if (ch > rowH) rowH = ch;
+        }
+        return Math.Max(26, y + rowH + flow.Padding.Bottom + 2);
+    }
+
+    private void LayoutTopSections()
+    {
+        int availTotalH = Math.Max(200, _container.ClientSize.Height - _container.Padding.Vertical);
+        int contentW = Math.Max(300, _container.ClientSize.Width - _container.Padding.Horizontal);
+        int groupInnerW = Math.Max(260, contentW - S(18));
+        int gbHeader = TextRenderer.MeasureText("Ag", _fontNormal).Height + S(6);
+        int lineH = TextRenderer.MeasureText("Ag", _fontNormal).Height;
+        int monoH = TextRenderer.MeasureText("Ag", _fontMono).Height;
+        bool tightH = ClientSize.Height < S(650);
+        int barH = Math.Max(tightH ? S(16) : S(18), lineH + 2);
+
+        // 1. Top Bar (Ollama status on left + wrapping action bar on right)
+        int statusW = _lblOllamaStatus.PreferredWidth + S(10);
+        int rightAvail = Math.Max(220, contentW - statusW);
+        int topFlowH = MeasureFlowHeight(_topRightFlow, rightAvail);
+        _pnlTopBar.Height = Math.Max(S(28), topFlowH + S(2));
+
+        // 2. System Usage
+        _barRam.Height = barH;
+        _barGpu.Height = barH;
+        _barVram.Height = barH;
+        _grpTelemetry.Height = gbHeader + lineH + barH + S(10);
+
+        // 3. Input File (compact drop zone + wrapping options bar)
+        int dropH = tightH ? S(34) : S(46);
+        _dropPanel.Height = dropH;
+        int inputFlowH = MeasureFlowHeight(_inputBarFlow, groupInnerW);
+        _inputBarFlow.Height = inputFlowH;
+        _grpInput.Height = gbHeader + dropH + inputFlowH + S(10);
+
+        // 4. Translation Progress
+        int stepH = MeasureFlowHeight(_stepStrip, groupInnerW);
+        _stepStrip.Height = stepH;
+        _barOverall.Height = barH;
+        _barStage.Height = barH;
+        _grpProgress.Height = gbHeader + stepH + (lineH + S(2)) + (barH + S(4)) * 2 + (monoH + S(2)) * 2 + S(8);
+
+        // Always reserve generous space for Live Logs + Output Files so Outputs is NEVER cut off.
+        int naturalTopH = _pnlTopBar.Height + _grpTelemetry.Height + _grpInput.Height + _grpProgress.Height;
+        int minSplitH = Math.Min(S(240), Math.Max(S(215), (int)(availTotalH * 0.42)));
+        int maxTopH = Math.Max(S(160), availTotalH - minSplitH);
+        bool needScroll = naturalTopH > maxTopH;
+        _topHost.AutoScroll = needScroll;
+        _topHost.Height = Math.Min(naturalTopH, maxTopH);
+    }
+
+    private void ApplySplitRatio()
+    {
+        if (IsDisposed || _splitMain.IsDisposed) return;
+        int avail = _splitMain.Height - _splitMain.SplitterWidth;
+        if (avail <= 40) return;
+
+        int min1 = Math.Min(S(90), avail / 3);
+        int min2 = Math.Min(S(110), avail / 2);
+        if (min1 + min2 >= avail)
+        {
+            min1 = Math.Max(20, avail / 2 - 4);
+            min2 = Math.Max(20, avail - min1 - 4);
+        }
+
+        _updatingSplitter = true;
+        try
+        {
+            int target = (int)Math.Round(avail * _splitRatio);
+            int clamped = Math.Clamp(target, min1, Math.Max(min1, avail - min2));
+            if (Math.Abs(_splitMain.SplitterDistance - clamped) > 1)
+                _splitMain.SplitterDistance = clamped;
+        }
+        catch { }
+        finally
+        {
+            _updatingSplitter = false;
+        }
+    }
+
+    private void ResizeOutputColumns()
+    {
+        if (IsDisposed || _lvOutputs.IsDisposed || _updatingColumns || _lvOutputs.Columns.Count < 5)
+            return;
+        int avail = _lvOutputs.ClientSize.Width - 4;
+        if (avail < 200) return;
+
+        _updatingColumns = true;
+        try
+        {
+            int wType = Math.Max(S(96), (int)(avail * 0.15));
+            int wName = Math.Max(S(150), (int)(avail * 0.30));
+            int wSize = Math.Max(S(64), (int)(avail * 0.09));
+            int wMod = Math.Max(S(104), (int)(avail * 0.14));
+            int wPath = Math.Max(S(110), avail - (wType + wName + wSize + wMod));
+
+            // If window is very narrow, scale all columns proportionally so none overflow.
+            int sum = wType + wName + wSize + wMod + wPath;
+            if (sum > avail)
+            {
+                double k = (double)avail / sum;
+                wType = (int)(wType * k);
+                wName = (int)(wName * k);
+                wSize = (int)(wSize * k);
+                wMod = (int)(wMod * k);
+                wPath = Math.Max(40, avail - (wType + wName + wSize + wMod));
+            }
+
+            _lvOutputs.Columns[0].Width = wType;
+            _lvOutputs.Columns[1].Width = wName;
+            _lvOutputs.Columns[2].Width = wSize;
+            _lvOutputs.Columns[3].Width = wMod;
+            _lvOutputs.Columns[4].Width = wPath;
+        }
+        finally
+        {
+            _updatingColumns = false;
+        }
+    }
+
+    /// <summary>
+    /// Programmatic layout sanity check used by `--test-layout` to verify zero clipping across window sizes.
+    /// </summary>
+    public List<string> VerifyLayout()
+    {
+        OnFormResized();
+        var issues = new List<string>();
+        var client = ClientRectangle;
+
+        void CheckControlInside(string name, Control c, int minW = 20, int minH = 16)
+        {
+            var topLeft = PointToClient(c.PointToScreen(Point.Empty));
+            var r = new Rectangle(topLeft, c.Size);
+            if (r.Width < minW || r.Height < minH)
+                issues.Add($"{name} too small: {r.Width}x{r.Height} (min {minW}x{minH})");
+            if (r.Left < client.Left - 2 || r.Top < client.Top - 2 || r.Right > client.Right + 2 || r.Bottom > client.Bottom + 2)
+                issues.Add($"{name} clipped outside form {client.Width}x{client.Height}: rect=({r.Left},{r.Top},{r.Right},{r.Bottom})");
+        }
+
+        CheckControlInside("TopBar/TimeLimit", _cmbTimeLimit, 50, 18);
+        CheckControlInside("TopBar/GpuCap", _cmbGpuCap, 80, 18);
+        CheckControlInside("Input/StartBtn", _btnStart, 70, 20);
+        CheckControlInside("Input/StopBtn", _btnStop, 40, 20);
+        CheckControlInside("LogsGroup", _grpLogs, 200, 75);
+        CheckControlInside("LogsBox", _rtbLogs, 200, 36);
+        CheckControlInside("OutputsGroup", _grpOutputs, 200, 90);
+        CheckControlInside("OutputsList", _lvOutputs, 200, 48);
+        CheckControlInside("Outputs/SaveAs", _btnSaveAs, 80, 20);
+        CheckControlInside("Outputs/OpenFolder", _btnOpenFolder, 60, 20);
+
+        int colSum = 0;
+        foreach (ColumnHeader ch in _lvOutputs.Columns) colSum += ch.Width;
+        if (colSum > _lvOutputs.ClientSize.Width + 6)
+            issues.Add($"OutputsList columns overflow: sum={colSum} > clientWidth={_lvOutputs.ClientSize.Width}");
+
+        return issues;
     }
 
     private static Icon? LoadAppIcon(string repoRoot)
@@ -213,52 +465,87 @@ public sealed class MainForm : Form
 
     private void BuildLayout()
     {
-        var root = new TableLayoutPanel
+        _container = new Panel
         {
             Dock = DockStyle.Fill,
-            Padding = new Padding(10),
-            ColumnCount = 1,
-            RowCount = 6
+            Padding = new Padding(6)
         };
-        root.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
-        root.RowStyles.Add(new RowStyle(SizeType.Absolute, 34));   // Top bar
-        root.RowStyles.Add(new RowStyle(SizeType.Absolute, 64));   // RAM / GPU / VRAM
-        root.RowStyles.Add(new RowStyle(SizeType.Absolute, 154));  // Drop zone + options
-        root.RowStyles.Add(new RowStyle(SizeType.Absolute, 182));  // Progress + active stage + total elapsed/ETA
-        root.RowStyles.Add(new RowStyle(SizeType.Percent, 64));    // Live Logs (primary focus)
-        root.RowStyles.Add(new RowStyle(SizeType.Percent, 36));    // Outputs
 
-        root.Controls.Add(BuildTopBar(), 0, 0);
-        root.Controls.Add(BuildTelemetryGroup(), 0, 1);
-        root.Controls.Add(BuildInputGroup(), 0, 2);
-        root.Controls.Add(BuildProgressGroup(), 0, 3);
-        root.Controls.Add(BuildLogsGroup(), 0, 4);
-        root.Controls.Add(BuildOutputsGroup(), 0, 5);
+        _splitMain.Dock = DockStyle.Fill;
+        _splitMain.Orientation = Orientation.Horizontal;
+        _splitMain.FixedPanel = FixedPanel.None;
+        _splitMain.SplitterWidth = 6;
+        _splitMain.Panel1MinSize = 25;
+        _splitMain.Panel2MinSize = 25;
+        _splitMain.BackColor = Color.FromArgb(208, 213, 220);
+        _splitMain.Panel1.BackColor = SystemColors.Control;
+        _splitMain.Panel2.BackColor = SystemColors.Control;
+        _splitMain.Panel1.Padding = new Padding(0, 2, 0, 2);
+        _splitMain.Panel2.Padding = new Padding(0, 2, 0, 0);
+        _splitMain.SplitterMoved += (_, _) =>
+        {
+            if (_updatingSplitter) return;
+            int avail = _splitMain.Height - _splitMain.SplitterWidth;
+            if (avail > 60)
+                _splitRatio = Math.Clamp((double)_splitMain.SplitterDistance / avail, 0.25, 0.78);
+        };
+        _splitMain.Resize += (_, _) => ApplySplitRatio();
 
-        Controls.Add(root);
+        _grpLogs = (GroupBox)BuildLogsGroup();
+        _grpOutputs = (GroupBox)BuildOutputsGroup();
+        _splitMain.Panel1.Controls.Add(_grpLogs);
+        _splitMain.Panel2.Controls.Add(_grpOutputs);
+
+        _pnlTopBar = (Panel)BuildTopBar();
+        _grpTelemetry = (GroupBox)BuildTelemetryGroup();
+        _grpInput = (GroupBox)BuildInputGroup();
+        _grpProgress = (GroupBox)BuildProgressGroup();
+
+        _pnlTopBar.Dock = DockStyle.Top;
+        _grpTelemetry.Dock = DockStyle.Top;
+        _grpInput.Dock = DockStyle.Top;
+        _grpProgress.Dock = DockStyle.Top;
+
+        _topHost = new Panel
+        {
+            Dock = DockStyle.Top,
+            AutoScroll = false
+        };
+        // Top-most docked control added last in WinForms z-order.
+        _topHost.Controls.Add(_grpProgress);
+        _topHost.Controls.Add(_grpInput);
+        _topHost.Controls.Add(_grpTelemetry);
+        _topHost.Controls.Add(_pnlTopBar);
+
+        _container.Controls.Add(_splitMain);
+        _container.Controls.Add(_topHost);
+
+        Controls.Add(_container);
     }
 
     private Control BuildTopBar()
     {
-        var panel = new Panel { Dock = DockStyle.Fill };
+        var panel = new Panel { Height = 32, Padding = new Padding(0, 0, 0, 2) };
 
         _lblOllamaStatus.Text = "Ollama: checking...";
         _lblOllamaStatus.AutoSize = true;
-        _lblOllamaStatus.Font = new Font("Segoe UI", 9f, FontStyle.Bold);
-        _lblOllamaStatus.Location = new Point(2, 7);
+        _lblOllamaStatus.Font = _fontBold;
+        _lblOllamaStatus.Dock = DockStyle.Left;
+        _lblOllamaStatus.TextAlign = ContentAlignment.MiddleLeft;
+        _lblOllamaStatus.Padding = new Padding(2, 0, 8, 0);
 
-        var right = new FlowLayoutPanel
+        _topRightFlow = new FlowLayoutPanel
         {
-            Dock = DockStyle.Right,
-            AutoSize = true,
-            FlowDirection = FlowDirection.LeftToRight,
-            WrapContents = false
+            Dock = DockStyle.Fill,
+            FlowDirection = FlowDirection.RightToLeft,
+            WrapContents = true,
+            Padding = new Padding(0)
         };
 
-        var lblLimit = new Label { Text = "Time Limit:", AutoSize = true, Margin = new Padding(0, 6, 4, 0) };
+        var lblLimit = new Label { Text = "Time:", AutoSize = true, Margin = new Padding(3, 6, 2, 2) };
         _cmbTimeLimit.DropDownStyle = ComboBoxStyle.DropDown;
-        _cmbTimeLimit.Width = 96;
-        _cmbTimeLimit.Margin = new Padding(0, 2, 8, 0);
+        _cmbTimeLimit.Width = 78;
+        _cmbTimeLimit.Margin = new Padding(1, 2, 5, 2);
         _cmbTimeLimit.Items.AddRange(new object[]
         {
             "Unlimited",
@@ -272,10 +559,10 @@ public sealed class MainForm : Form
         });
         _cmbTimeLimit.SelectedIndex = 0;
 
-        var lblCap = new Label { Text = "GPU Cap:", AutoSize = true, Margin = new Padding(0, 6, 4, 0) };
+        var lblCap = new Label { Text = "GPU:", AutoSize = true, Margin = new Padding(3, 6, 2, 2) };
         _cmbGpuCap.DropDownStyle = ComboBoxStyle.DropDownList;
-        _cmbGpuCap.Width = 138;
-        _cmbGpuCap.Margin = new Padding(0, 2, 8, 0);
+        _cmbGpuCap.Width = 118;
+        _cmbGpuCap.Margin = new Padding(1, 2, 5, 2);
         _cmbGpuCap.Items.AddRange(new object[]
         {
             new GpuCapChoice("65% (Ultra Smooth)", 65),
@@ -285,59 +572,70 @@ public sealed class MainForm : Form
         });
         _cmbGpuCap.SelectedIndex = 1; // Default: 80% (leaves display & browser headroom)
 
-        var btnCheck = new Button { Text = "Check Ollama", Width = 92, Height = 26 };
+        var btnCheck = new Button { Text = "Check Ollama", AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink, Padding = new Padding(5, 1, 5, 1), Margin = new Padding(3, 1, 3, 2) };
         btnCheck.Click += async (_, _) => await RefreshOllamaStatusAsync();
 
         _btnBench.Text = "GPU Bench";
-        _btnBench.Width = 80;
-        _btnBench.Height = 26;
+        _btnBench.AutoSize = true;
+        _btnBench.AutoSizeMode = AutoSizeMode.GrowAndShrink;
+        _btnBench.Padding = new Padding(5, 1, 5, 1);
+        _btnBench.Margin = new Padding(3, 1, 3, 2);
         _btnBench.Click += (_, _) => LaunchBench();
 
-        var btnConfig = new Button { Text = "Open config.yaml", Width = 110, Height = 26 };
+        var btnConfig = new Button { Text = "config.yaml", AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink, Padding = new Padding(5, 1, 5, 1), Margin = new Padding(3, 1, 0, 2) };
         btnConfig.Click += (_, _) => OpenPath(Path.Combine(_bridge.RepoRoot, "config.yaml"));
 
-        right.Controls.Add(lblLimit);
-        right.Controls.Add(_cmbTimeLimit);
-        right.Controls.Add(lblCap);
-        right.Controls.Add(_cmbGpuCap);
-        right.Controls.Add(btnCheck);
-        right.Controls.Add(_btnBench);
-        right.Controls.Add(btnConfig);
+        // RightToLeft flow: rightmost controls first -> visual order: Time Limit | GPU Cap | Check Ollama | GPU Bench | config.yaml
+        _topRightFlow.Controls.Add(btnConfig);
+        _topRightFlow.Controls.Add(_btnBench);
+        _topRightFlow.Controls.Add(btnCheck);
+        _topRightFlow.Controls.Add(_cmbGpuCap);
+        _topRightFlow.Controls.Add(lblCap);
+        _topRightFlow.Controls.Add(_cmbTimeLimit);
+        _topRightFlow.Controls.Add(lblLimit);
 
+        // Fill first, then Left so Left claims its width cleanly.
+        panel.Controls.Add(_topRightFlow);
         panel.Controls.Add(_lblOllamaStatus);
-        panel.Controls.Add(right);
         return panel;
     }
 
     private Control BuildTelemetryGroup()
     {
-        var box = new GroupBox { Text = "System Usage", Dock = DockStyle.Fill, Padding = new Padding(8, 4, 8, 6) };
+        var box = new GroupBox { Text = "System Usage", Height = 64, Padding = new Padding(8, 2, 8, 5) };
         var grid = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 4, RowCount = 2 };
         grid.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 27));
+        grid.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 21));
+        grid.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 29));
         grid.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 23));
-        grid.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 27));
-        grid.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 23));
-        grid.RowStyles.Add(new RowStyle(SizeType.Absolute, 18));
-        grid.RowStyles.Add(new RowStyle(SizeType.Absolute, 20));
+        grid.RowStyles.Add(new RowStyle(SizeType.Percent, 48));
+        grid.RowStyles.Add(new RowStyle(SizeType.Percent, 52));
 
         _lblRamText.Text = "RAM: -";
         _lblRamText.Dock = DockStyle.Fill;
+        _lblRamText.AutoEllipsis = true;
         _lblGpuText.Text = "GPU: -";
         _lblGpuText.Dock = DockStyle.Fill;
+        _lblGpuText.AutoEllipsis = true;
         _lblVramText.Text = "VRAM: -";
         _lblVramText.Dock = DockStyle.Fill;
+        _lblVramText.AutoEllipsis = true;
 
         _lblGpuName.Text = "";
         _lblGpuName.Dock = DockStyle.Fill;
         _lblGpuName.ForeColor = SystemColors.GrayText;
         _lblGpuName.TextAlign = ContentAlignment.MiddleRight;
+        _lblGpuName.AutoEllipsis = true;
 
         _barRam.Dock = DockStyle.Fill;
-        _barRam.Margin = new Padding(0, 1, 12, 0);
+        _barRam.Font = _fontSmall;
+        _barRam.Margin = new Padding(0, 1, 10, 1);
         _barGpu.Dock = DockStyle.Fill;
-        _barGpu.Margin = new Padding(0, 1, 12, 0);
+        _barGpu.Font = _fontSmall;
+        _barGpu.Margin = new Padding(0, 1, 10, 1);
         _barVram.Dock = DockStyle.Fill;
-        _barVram.Margin = new Padding(0, 1, 12, 0);
+        _barVram.Font = _fontSmall;
+        _barVram.Margin = new Padding(0, 1, 10, 1);
 
         grid.Controls.Add(_lblRamText, 0, 0);
         grid.Controls.Add(_lblGpuText, 1, 0);
@@ -355,119 +653,127 @@ public sealed class MainForm : Form
 
     private Control BuildInputGroup()
     {
-        var box = new GroupBox { Text = "Input File", Dock = DockStyle.Fill, Padding = new Padding(8, 4, 8, 6) };
-        var grid = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 1, RowCount = 2 };
-        grid.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
-        grid.RowStyles.Add(new RowStyle(SizeType.Absolute, 36));
+        var box = new GroupBox { Text = "Input File", Height = 112, Padding = new Padding(8, 2, 8, 5) };
 
-        _dropPanel.Dock = DockStyle.Fill;
+        _dropPanel.Dock = DockStyle.Top;
+        _dropPanel.Height = 50;
         _dropPanel.AllowDrop = true;
         _dropPanel.Cursor = Cursors.Hand;
         _dropPanel.BackColor = Color.White;
-        _dropPanel.Margin = new Padding(0, 2, 0, 6);
         _dropPanel.Paint += DropPanel_Paint;
         _dropPanel.DragEnter += DropPanel_DragEnter;
         _dropPanel.DragLeave += (_, _) => { _isDraggingOver = false; _dropPanel.Invalidate(); };
         _dropPanel.DragDrop += DropPanel_DragDrop;
         _dropPanel.Click += (_, _) => BrowseForInputFile();
 
+        var dropLayout = new TableLayoutPanel
+        {
+            Dock = DockStyle.Fill,
+            ColumnCount = 1,
+            RowCount = 2,
+            BackColor = Color.Transparent,
+            Padding = new Padding(8, 3, 8, 3)
+        };
+        dropLayout.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
+        dropLayout.RowStyles.Add(new RowStyle(SizeType.Percent, 55));
+        dropLayout.RowStyles.Add(new RowStyle(SizeType.Percent, 45));
+        dropLayout.Click += (_, _) => BrowseForInputFile();
+
         _lblDropTitle.Text = "Drop a Japanese .epub, .pdf, or .txt file here (or click to browse)";
-        _lblDropTitle.Font = new Font("Segoe UI", 10f, FontStyle.Bold);
-        _lblDropTitle.Dock = DockStyle.Top;
-        _lblDropTitle.Height = 42;
-        _lblDropTitle.Padding = new Padding(0, 14, 0, 0);
+        _lblDropTitle.Font = _fontDropTitle;
+        _lblDropTitle.Dock = DockStyle.Fill;
         _lblDropTitle.TextAlign = ContentAlignment.BottomCenter;
+        _lblDropTitle.AutoEllipsis = true;
         _lblDropTitle.Click += (_, _) => BrowseForInputFile();
 
         _lblDropSub.Text = "No file selected.";
         _lblDropSub.ForeColor = SystemColors.GrayText;
         _lblDropSub.Dock = DockStyle.Fill;
         _lblDropSub.TextAlign = ContentAlignment.TopCenter;
-        _lblDropSub.Padding = new Padding(8, 4, 8, 0);
+        _lblDropSub.AutoEllipsis = true;
         _lblDropSub.Click += (_, _) => BrowseForInputFile();
 
-        _dropPanel.Controls.Add(_lblDropSub);
-        _dropPanel.Controls.Add(_lblDropTitle);
+        dropLayout.Controls.Add(_lblDropTitle, 0, 0);
+        dropLayout.Controls.Add(_lblDropSub, 0, 1);
+        _dropPanel.Controls.Add(dropLayout);
 
-        var bar = new FlowLayoutPanel
+        _inputBarFlow = new FlowLayoutPanel
         {
             Dock = DockStyle.Fill,
             FlowDirection = FlowDirection.LeftToRight,
-            WrapContents = false,
-            Padding = new Padding(0, 3, 0, 0)
+            WrapContents = true,
+            Padding = new Padding(0, 4, 0, 0)
         };
 
-        var lblCh = new Label { Text = "Chapters:", AutoSize = true, Margin = new Padding(0, 6, 4, 0) };
-        _txtChapters.Width = 54;
+        var lblCh = new Label { Text = "Ch:", AutoSize = true, Margin = new Padding(0, 6, 3, 2) };
+        _txtChapters.Width = 44;
         _txtChapters.PlaceholderText = "all";
-        _txtChapters.Margin = new Padding(0, 3, 8, 0);
+        _txtChapters.Margin = new Padding(0, 2, 6, 2);
 
-        var lblSkip = new Label { Text = "Skip:", AutoSize = true, Margin = new Padding(0, 6, 4, 0) };
-        _txtSkip.Width = 50;
+        var lblSkip = new Label { Text = "Skip:", AutoSize = true, Margin = new Padding(0, 6, 3, 2) };
+        _txtSkip.Width = 42;
         _txtSkip.PlaceholderText = "1,2";
-        _txtSkip.Margin = new Padding(0, 3, 8, 0);
+        _txtSkip.Margin = new Padding(0, 2, 6, 2);
 
-        var lblGl = new Label { Text = "Glossary:", AutoSize = true, Margin = new Padding(0, 6, 4, 0) };
-        _cmbGlossary.Width = 155;
+        var lblGl = new Label { Text = "Glossary:", AutoSize = true, Margin = new Padding(0, 6, 3, 2) };
+        _cmbGlossary.Width = 116;
         _cmbGlossary.DropDownStyle = ComboBoxStyle.DropDownList;
-        _cmbGlossary.Margin = new Padding(0, 2, 8, 0);
+        _cmbGlossary.Margin = new Padding(0, 2, 5, 2);
 
         _chkBilingual.Text = "Review YAML";
         _chkBilingual.AutoSize = true;
         _chkBilingual.Checked = true;
-        _chkBilingual.Margin = new Padding(0, 5, 6, 0);
+        _chkBilingual.Margin = new Padding(0, 5, 5, 2);
 
         _chkFresh.Text = "Fresh";
         _chkFresh.AutoSize = true;
-        _chkFresh.Margin = new Padding(0, 5, 10, 0);
+        _chkFresh.Margin = new Padding(0, 5, 8, 2);
 
         _btnStart.Text = "Start Translation";
-        _btnStart.Width = 116;
-        _btnStart.Height = 27;
+        _btnStart.AutoSize = true;
+        _btnStart.AutoSizeMode = AutoSizeMode.GrowAndShrink;
+        _btnStart.Padding = new Padding(7, 1, 7, 1);
+        _btnStart.Margin = new Padding(0, 1, 4, 2);
         _btnStart.Enabled = false;
         _btnStart.Click += (_, _) => LaunchJob(glossaryOnly: false);
 
         _btnGlossaryOnly.Text = "Mine Glossary";
-        _btnGlossaryOnly.Width = 96;
-        _btnGlossaryOnly.Height = 27;
+        _btnGlossaryOnly.AutoSize = true;
+        _btnGlossaryOnly.AutoSizeMode = AutoSizeMode.GrowAndShrink;
+        _btnGlossaryOnly.Padding = new Padding(5, 1, 5, 1);
+        _btnGlossaryOnly.Margin = new Padding(0, 1, 4, 2);
         _btnGlossaryOnly.Enabled = false;
         _btnGlossaryOnly.Click += (_, _) => LaunchJob(glossaryOnly: true);
 
         _btnStop.Text = "Stop";
-        _btnStop.Width = 64;
-        _btnStop.Height = 27;
+        _btnStop.AutoSize = true;
+        _btnStop.AutoSizeMode = AutoSizeMode.GrowAndShrink;
+        _btnStop.Padding = new Padding(7, 1, 7, 1);
+        _btnStop.Margin = new Padding(0, 1, 0, 2);
         _btnStop.Enabled = false;
         _btnStop.Click += async (_, _) => await _bridge.StopAsync();
 
-        bar.Controls.AddRange(new Control[]
+        _inputBarFlow.Controls.AddRange(new Control[]
         {
             lblCh, _txtChapters, lblSkip, _txtSkip, lblGl, _cmbGlossary, _chkBilingual, _chkFresh,
             _btnStart, _btnGlossaryOnly, _btnStop
         });
 
-        grid.Controls.Add(_dropPanel, 0, 0);
-        grid.Controls.Add(bar, 0, 1);
-        box.Controls.Add(grid);
+        // Fill first, then Top so DropPanel takes exact top height and Flow fills below it.
+        box.Controls.Add(_inputBarFlow);
+        box.Controls.Add(_dropPanel);
         return box;
     }
 
     private Control BuildProgressGroup()
     {
-        var box = new GroupBox { Text = "Translation Progress", Dock = DockStyle.Fill, Padding = new Padding(8, 4, 8, 6) };
-        var grid = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 2, RowCount = 6 };
-        grid.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 105));
-        grid.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
-        grid.RowStyles.Add(new RowStyle(SizeType.Absolute, 30)); // Active stage/model strip
-        grid.RowStyles.Add(new RowStyle(SizeType.Absolute, 22)); // Current stage text + model
-        grid.RowStyles.Add(new RowStyle(SizeType.Absolute, 26)); // Overall bar
-        grid.RowStyles.Add(new RowStyle(SizeType.Absolute, 26)); // Current stage bar
-        grid.RowStyles.Add(new RowStyle(SizeType.Absolute, 24)); // Total Elapsed & Expected Until Done
-        grid.RowStyles.Add(new RowStyle(SizeType.Absolute, 22)); // Stage Chunks / Speed / Stage Elapsed & ETA
+        var box = new GroupBox { Text = "Translation Progress", Height = 154, Padding = new Padding(8, 2, 8, 5) };
 
-        _stepStrip.Dock = DockStyle.Fill;
+        _stepStrip.Dock = DockStyle.Top;
+        _stepStrip.Height = 26;
+        _stepStrip.AutoSize = false;
+        _stepStrip.WrapContents = true;
         _stepStrip.FlowDirection = FlowDirection.LeftToRight;
-        _stepStrip.WrapContents = false;
-        _stepStrip.AutoScroll = true;
         BuildStepLabels(new[]
         {
             "Glossary Mining",
@@ -476,84 +782,102 @@ public sealed class MainForm : Form
             "Judge & Synthesize",
             "Editorial Pass"
         });
-        grid.Controls.Add(_stepStrip, 0, 0);
-        grid.SetColumnSpan(_stepStrip, 2);
 
-        var infoRow = new Panel { Dock = DockStyle.Fill };
+        var grid = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 2, RowCount = 5 };
+        grid.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
+        grid.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
+        grid.RowStyles.Add(new RowStyle(SizeType.Percent, 19)); // Status + Model
+        grid.RowStyles.Add(new RowStyle(SizeType.Percent, 22)); // Overall bar
+        grid.RowStyles.Add(new RowStyle(SizeType.Percent, 22)); // Stage bar
+        grid.RowStyles.Add(new RowStyle(SizeType.Percent, 19)); // Total Elapsed & ETA / Budget
+        grid.RowStyles.Add(new RowStyle(SizeType.Percent, 18)); // Stage metrics
+
+        var infoRow = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 2, RowCount = 1, Margin = new Padding(0) };
+        infoRow.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 58));
+        infoRow.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 42));
+        infoRow.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
+
         _lblStage.Text = "Status: Idle";
-        _lblStage.Font = new Font("Segoe UI", 9f, FontStyle.Bold);
-        _lblStage.AutoSize = true;
-        _lblStage.Location = new Point(0, 2);
+        _lblStage.Font = _fontBold;
+        _lblStage.Dock = DockStyle.Fill;
+        _lblStage.TextAlign = ContentAlignment.MiddleLeft;
+        _lblStage.AutoEllipsis = true;
 
         _lblModel.Text = "";
-        _lblModel.Dock = DockStyle.Right;
-        _lblModel.AutoSize = true;
+        _lblModel.Dock = DockStyle.Fill;
+        _lblModel.TextAlign = ContentAlignment.MiddleRight;
+        _lblModel.AutoEllipsis = true;
         _lblModel.ForeColor = Color.FromArgb(30, 90, 170);
-        infoRow.Controls.Add(_lblStage);
-        infoRow.Controls.Add(_lblModel);
-        grid.Controls.Add(infoRow, 0, 1);
+        infoRow.Controls.Add(_lblStage, 0, 0);
+        infoRow.Controls.Add(_lblModel, 1, 0);
+        grid.Controls.Add(infoRow, 0, 0);
         grid.SetColumnSpan(infoRow, 2);
 
-        grid.Controls.Add(new Label { Text = "Overall:", Dock = DockStyle.Fill, TextAlign = ContentAlignment.MiddleLeft }, 0, 2);
+        grid.Controls.Add(new Label { Text = "Overall:", AutoSize = true, Dock = DockStyle.Fill, TextAlign = ContentAlignment.MiddleLeft, Margin = new Padding(0, 1, 8, 1) }, 0, 1);
         _barOverall.Dock = DockStyle.Fill;
+        _barOverall.Font = _fontSmall;
         _barOverall.FillColor = Color.FromArgb(46, 145, 72);
-        _barOverall.Margin = new Padding(0, 3, 0, 3);
-        grid.Controls.Add(_barOverall, 1, 2);
+        _barOverall.Margin = new Padding(0, 2, 0, 2);
+        grid.Controls.Add(_barOverall, 1, 1);
 
-        grid.Controls.Add(new Label { Text = "Current Stage:", Dock = DockStyle.Fill, TextAlign = ContentAlignment.MiddleLeft }, 0, 3);
+        grid.Controls.Add(new Label { Text = "Current Stage:", AutoSize = true, Dock = DockStyle.Fill, TextAlign = ContentAlignment.MiddleLeft, Margin = new Padding(0, 1, 8, 1) }, 0, 2);
         _barStage.Dock = DockStyle.Fill;
+        _barStage.Font = _fontSmall;
         _barStage.FillColor = Color.FromArgb(40, 120, 210);
-        _barStage.Margin = new Padding(0, 3, 0, 3);
-        grid.Controls.Add(_barStage, 1, 3);
+        _barStage.Margin = new Padding(0, 2, 0, 2);
+        grid.Controls.Add(_barStage, 1, 2);
 
         _lblTotalTime.Text = "Total Elapsed: 00:00  |  Expected Until Done: -";
-        _lblTotalTime.Font = new Font("Consolas", 9f, FontStyle.Bold);
+        _lblTotalTime.Font = _fontMonoBold;
         _lblTotalTime.ForeColor = Color.FromArgb(20, 75, 145);
         _lblTotalTime.Dock = DockStyle.Fill;
         _lblTotalTime.TextAlign = ContentAlignment.MiddleLeft;
-        grid.Controls.Add(_lblTotalTime, 0, 4);
+        _lblTotalTime.AutoEllipsis = true;
+        grid.Controls.Add(_lblTotalTime, 0, 3);
         grid.SetColumnSpan(_lblTotalTime, 2);
 
         _lblMetrics.Text = "Stage Chunks: 0 / 0  |  Speed: -  |  Stage Elapsed: 00:00  |  Stage ETA: -";
-        _lblMetrics.Font = new Font("Consolas", 8.5f);
+        _lblMetrics.Font = _fontMono;
         _lblMetrics.ForeColor = Color.FromArgb(65, 65, 70);
         _lblMetrics.Dock = DockStyle.Fill;
         _lblMetrics.TextAlign = ContentAlignment.MiddleLeft;
-        grid.Controls.Add(_lblMetrics, 0, 5);
+        _lblMetrics.AutoEllipsis = true;
+        grid.Controls.Add(_lblMetrics, 0, 4);
         grid.SetColumnSpan(_lblMetrics, 2);
 
+        // Fill first, then Top so stepStrip stays cleanly at top.
         box.Controls.Add(grid);
+        box.Controls.Add(_stepStrip);
         return box;
     }
 
     private Control BuildLogsGroup()
     {
-        var box = new GroupBox { Text = "Live Logs (Translations, Cross-Check, Merges, Edits & QA)", Dock = DockStyle.Fill, Padding = new Padding(8, 4, 8, 6) };
-        var grid = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 1, RowCount = 2 };
-        grid.RowStyles.Add(new RowStyle(SizeType.Absolute, 28));
-        grid.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
+        var box = new GroupBox { Text = "Live Logs (Translations, Cross-Check, Merges, Edits & QA)", Dock = DockStyle.Fill, Padding = new Padding(8, 2, 8, 5) };
 
         var bar = new FlowLayoutPanel
         {
-            Dock = DockStyle.Fill,
+            Dock = DockStyle.Top,
+            Height = 28,
             FlowDirection = FlowDirection.RightToLeft,
-            WrapContents = false
+            WrapContents = false,
+            Padding = new Padding(0)
         };
 
-        var btnClear = new Button { Text = "Clear", Width = 60, Height = 23 };
+        var btnClear = new Button { Text = "Clear", AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink, Padding = new Padding(6, 0, 6, 0), Margin = new Padding(3, 1, 0, 1) };
         btnClear.Click += (_, _) => { _logHistory.Clear(); _rtbLogs.Clear(); };
 
-        var btnCopy = new Button { Text = "Copy", Width = 60, Height = 23 };
+        var btnCopy = new Button { Text = "Copy", AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink, Padding = new Padding(6, 0, 6, 0), Margin = new Padding(3, 1, 3, 1) };
         btnCopy.Click += (_, _) => { if (!string.IsNullOrEmpty(_rtbLogs.Text)) Clipboard.SetText(_rtbLogs.Text); };
 
         _chkAutoScroll.Text = "Auto-scroll";
         _chkAutoScroll.AutoSize = true;
         _chkAutoScroll.Checked = true;
-        _chkAutoScroll.Margin = new Padding(8, 4, 4, 0);
+        _chkAutoScroll.Margin = new Padding(6, 4, 4, 1);
 
         _cmbLogFilter.DropDownStyle = ComboBoxStyle.DropDownList;
-        _cmbLogFilter.Width = 210;
-        _cmbLogFilter.Margin = new Padding(6, 1, 6, 0);
+        _cmbLogFilter.Width = 195;
+        _cmbLogFilter.Margin = new Padding(4, 1, 6, 1);
         _cmbLogFilter.Items.AddRange(new object[]
         {
             "All Logs (Full Detail)",
@@ -566,7 +890,7 @@ public sealed class MainForm : Form
         _cmbLogFilter.SelectedIndex = 0;
         _cmbLogFilter.SelectedIndexChanged += (_, _) => RebuildLogView();
 
-        var lblFilter = new Label { Text = "Filter:", AutoSize = true, Margin = new Padding(8, 5, 2, 0) };
+        var lblFilter = new Label { Text = "Filter:", AutoSize = true, Margin = new Padding(6, 5, 2, 1) };
 
         bar.Controls.AddRange(new Control[] { btnClear, btnCopy, _chkAutoScroll, _cmbLogFilter, lblFilter });
 
@@ -574,48 +898,52 @@ public sealed class MainForm : Form
         _rtbLogs.ReadOnly = true;
         _rtbLogs.BackColor = Color.White;
         _rtbLogs.ForeColor = Color.FromArgb(30, 30, 30);
-        _rtbLogs.Font = new Font("Consolas", 8.5f);
+        _rtbLogs.Font = _fontMono;
         _rtbLogs.WordWrap = true;
 
-        grid.Controls.Add(bar, 0, 0);
-        grid.Controls.Add(_rtbLogs, 0, 1);
-        box.Controls.Add(grid);
+        box.Controls.Add(_rtbLogs);
+        box.Controls.Add(bar);
         return box;
     }
 
     private Control BuildOutputsGroup()
     {
-        var box = new GroupBox { Text = "Output Files", Dock = DockStyle.Fill, Padding = new Padding(8, 4, 8, 6) };
-        var grid = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 1, RowCount = 2 };
-        grid.RowStyles.Add(new RowStyle(SizeType.Absolute, 30));
-        grid.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
+        var box = new GroupBox { Text = "Output Files (Drag divider above to resize)", Dock = DockStyle.Fill, Padding = new Padding(8, 2, 8, 5) };
 
         var bar = new FlowLayoutPanel
         {
-            Dock = DockStyle.Fill,
+            Dock = DockStyle.Top,
+            Height = 29,
             FlowDirection = FlowDirection.LeftToRight,
-            WrapContents = false
+            WrapContents = false,
+            Padding = new Padding(0)
         };
 
         _btnSaveAs.Text = "Save As (Download)...";
-        _btnSaveAs.Width = 145;
-        _btnSaveAs.Height = 25;
+        _btnSaveAs.AutoSize = true;
+        _btnSaveAs.AutoSizeMode = AutoSizeMode.GrowAndShrink;
+        _btnSaveAs.Padding = new Padding(6, 1, 6, 1);
+        _btnSaveAs.Margin = new Padding(0, 1, 5, 1);
         _btnSaveAs.Enabled = false;
         _btnSaveAs.Click += (_, _) => DownloadSelectedOutput();
 
         _btnOpenFile.Text = "Open File";
-        _btnOpenFile.Width = 82;
-        _btnOpenFile.Height = 25;
+        _btnOpenFile.AutoSize = true;
+        _btnOpenFile.AutoSizeMode = AutoSizeMode.GrowAndShrink;
+        _btnOpenFile.Padding = new Padding(6, 1, 6, 1);
+        _btnOpenFile.Margin = new Padding(0, 1, 5, 1);
         _btnOpenFile.Enabled = false;
         _btnOpenFile.Click += (_, _) => OpenSelectedOutput(folderOnly: false);
 
         _btnOpenFolder.Text = "Open Folder";
-        _btnOpenFolder.Width = 92;
-        _btnOpenFolder.Height = 25;
+        _btnOpenFolder.AutoSize = true;
+        _btnOpenFolder.AutoSizeMode = AutoSizeMode.GrowAndShrink;
+        _btnOpenFolder.Padding = new Padding(6, 1, 6, 1);
+        _btnOpenFolder.Margin = new Padding(0, 1, 5, 1);
         _btnOpenFolder.Enabled = false;
         _btnOpenFolder.Click += (_, _) => OpenSelectedOutput(folderOnly: true);
 
-        var btnRefresh = new Button { Text = "Refresh", Width = 70, Height = 25 };
+        var btnRefresh = new Button { Text = "Refresh", AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink, Padding = new Padding(6, 1, 6, 1), Margin = new Padding(0, 1, 0, 1) };
         btnRefresh.Click += (_, _) => RefreshOutputList();
 
         bar.Controls.AddRange(new Control[] { _btnSaveAs, _btnOpenFile, _btnOpenFolder, btnRefresh });
@@ -625,17 +953,18 @@ public sealed class MainForm : Form
         _lvOutputs.FullRowSelect = true;
         _lvOutputs.MultiSelect = false;
         _lvOutputs.GridLines = true;
-        _lvOutputs.Columns.Add("Type", 130);
-        _lvOutputs.Columns.Add("File Name", 310);
-        _lvOutputs.Columns.Add("Size", 80);
-        _lvOutputs.Columns.Add("Modified", 130);
-        _lvOutputs.Columns.Add("Path", 340);
+        typeof(Control).GetProperty("DoubleBuffered", BindingFlags.Instance | BindingFlags.NonPublic)?.SetValue(_lvOutputs, true);
+        _lvOutputs.Columns.Add("Type", 120);
+        _lvOutputs.Columns.Add("File Name", 240);
+        _lvOutputs.Columns.Add("Size", 74);
+        _lvOutputs.Columns.Add("Modified", 118);
+        _lvOutputs.Columns.Add("Path", 240);
         _lvOutputs.SelectedIndexChanged += (_, _) => UpdateOutputButtons();
         _lvOutputs.DoubleClick += (_, _) => OpenSelectedOutput(folderOnly: false);
+        _lvOutputs.Resize += (_, _) => ResizeOutputColumns();
 
-        grid.Controls.Add(bar, 0, 0);
-        grid.Controls.Add(_lvOutputs, 0, 1);
-        box.Controls.Add(grid);
+        box.Controls.Add(_lvOutputs);
+        box.Controls.Add(bar);
         return box;
     }
 
@@ -643,11 +972,11 @@ public sealed class MainForm : Form
     private static string StageDisplayName(string stageKey) => stageKey switch
     {
         "Glossary Mining" => "Glossary",
-        "Translate (fidelity)" => "Translation 1 (Fidelity)",
-        "Translate (literary)" => "Translation 2 (Literary)",
-        "Translate (balanced)" => "Translation 3 (Balanced)",
-        "Judge & Synthesize" => "Judge (Cross-Check & Merge)",
-        "Editorial Pass" => "Editor (Polish & Replace)",
+        "Translate (fidelity)" => "T1 (Fidelity)",
+        "Translate (literary)" => "T2 (Literary)",
+        "Translate (balanced)" => "T3 (Balanced)",
+        "Judge & Synthesize" => "Judge (Merge)",
+        "Editorial Pass" => "Editor (Polish)",
         _ => stageKey
     };
 
@@ -673,9 +1002,10 @@ public sealed class MainForm : Form
             var lbl = new Label
             {
                 Text = StageDisplayName(key),
+                Font = _fontSmall,
                 AutoSize = true,
-                Padding = new Padding(6, 3, 6, 3),
-                Margin = new Padding(0, 1, 0, 1),
+                Padding = new Padding(5, 2, 5, 2),
+                Margin = new Padding(0, 1, 0, 2),
                 BackColor = Color.FromArgb(236, 238, 242),
                 ForeColor = Color.FromArgb(90, 95, 105),
                 BorderStyle = BorderStyle.FixedSingle
@@ -699,19 +1029,19 @@ public sealed class MainForm : Form
                     lbl.Text = $"[RUNNING] {name}";
                     lbl.BackColor = Color.FromArgb(40, 120, 210);
                     lbl.ForeColor = Color.White;
-                    lbl.Font = new Font("Segoe UI", 8.5f, FontStyle.Bold);
+                    lbl.Font = _fontSmallBold;
                     break;
                 case "done":
                     lbl.Text = $"[DONE] {name}";
                     lbl.BackColor = Color.FromArgb(215, 240, 220);
                     lbl.ForeColor = Color.FromArgb(25, 105, 45);
-                    lbl.Font = new Font("Segoe UI", 8.5f);
+                    lbl.Font = _fontSmall;
                     break;
                 default:
                     lbl.Text = name;
                     lbl.BackColor = Color.FromArgb(236, 238, 242);
                     lbl.ForeColor = Color.FromArgb(90, 95, 105);
-                    lbl.Font = new Font("Segoe UI", 8.5f);
+                    lbl.Font = _fontSmall;
                     break;
             }
         }
@@ -1250,6 +1580,7 @@ public sealed class MainForm : Form
             }
         }
         UpdateOutputButtons();
+        ResizeOutputColumns();
     }
 
     private void AddOrUpdateOutputItem(string kind, string fullPath)
@@ -1287,6 +1618,7 @@ public sealed class MainForm : Form
         _lvOutputs.Items.Insert(0, item);
         item.Selected = true;
         UpdateOutputButtons();
+        ResizeOutputColumns();
     }
 
     private void DownloadSelectedOutput()
