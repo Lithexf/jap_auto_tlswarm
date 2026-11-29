@@ -38,9 +38,14 @@ def translator_config_hash(cfg: Config, t: TranslatorSpec) -> str:
     })
 
 
-def _chunk_prompt_hash(base_hash: str, chunk_jp: str, terms: list) -> str:
-    """Per-chunk hash incorporating matched glossary entries so editing one name only invalidates affected chunks."""
-    return stable_hash({"base": base_hash, "jp": chunk_jp, "gl": [(tm.jp, tm.en) for tm in terms]})
+def _chunk_prompt_hash(base_hash: str, chunk_jp: str, terms: list, phrases: list = ()) -> str:
+    """Per-chunk hash incorporating matched glossary + phrase memory so edits only invalidate affected chunks."""
+    return stable_hash({
+        "base": base_hash,
+        "jp": chunk_jp,
+        "gl": [(tm.jp, tm.en) for tm in terms],
+        "ph": [(p.jp, p.en) for p in phrases],
+    })
 
 
 def _translate_single_para(
@@ -103,6 +108,7 @@ def _translate_chunk(
     terms: list,
     context: list[str],
     *,
+    phrases: list = (),
     t_tag: str = "T1",
     chunk_num: int = 0,
 ) -> tuple[dict[int, str], list[tuple[int, str]], int, float]:
@@ -121,7 +127,7 @@ def _translate_chunk(
     for attempt in range(MAX_ATTEMPTS):
         temp = min(0.85, t.temperature + attempt * 0.08)
         if spec.prompt_style == "translategemma":
-            msgs = translategemma_messages(style=cfg.style, terms=terms, items=items, hint=hint)
+            msgs = translategemma_messages(style=cfg.style, terms=terms, items=items, phrases=phrases, hint=hint)
         else:
             msgs = translator_messages(
                 profile=t.profile,
@@ -129,6 +135,7 @@ def _translate_chunk(
                 terms=terms,
                 context=context,
                 items=items,
+                phrases=phrases,
                 hint=hint,
                 no_system=spec.no_system,
             )
@@ -246,6 +253,7 @@ def run_translator(
     force: bool = False,
     translator_index: int = 1,
     keep_loaded: bool = False,
+    kb=None,
 ) -> None:
     """Run one translator across every unfinished chunk in the book (single model load)."""
     chunks = store.chunks()
@@ -253,18 +261,25 @@ def run_translator(
     bmap = {b.id: b for b in blocks}
     base_hash = translator_config_hash(cfg, translator)
     ctx_window = int(cfg.section("chunking").get("context_paragraphs", 4))
+    kb_cfg = cfg.section("knowledge")
+    kb_min_conf = float(kb_cfg.get("min_confidence", 0.68))
+    kb_limit = int(kb_cfg.get("max_phrases_per_chunk", 8))
     t_tag = f"T{translator_index}"
     ui_lvl = t_tag if translator_index in (1, 2, 3) else "INFO"
 
+    book_title = store.get_meta("title") or ""
     done_map = store.done_hashes("translate", translator.name)
-    chunk_hashes: dict[int, tuple[str, list]] = {}
+    chunk_hashes: dict[int, tuple[str, list, list]] = {}
     pending: list[Chunk] = []
     for c in chunks:
         c_blocks = [bmap[bid] for bid in c.block_ids]
         c_jp = "\n".join(b.jp for b in c_blocks)
         c_terms = glossary.match_text(c_jp)
-        c_hash = _chunk_prompt_hash(base_hash, c_jp, c_terms)
-        chunk_hashes[c.id] = (c_hash, c_terms)
+        c_phrases = kb.match_phrases(
+            c_jp, jp_lines=[b.jp for b in c_blocks], min_confidence=kb_min_conf, limit=kb_limit, exclude_book=book_title
+        ) if kb is not None else []
+        c_hash = _chunk_prompt_hash(base_hash, c_jp, c_terms, c_phrases)
+        chunk_hashes[c.id] = (c_hash, c_terms, c_phrases)
         if force or done_map.get(c.id) != c_hash:
             pending.append(c)
 
@@ -302,13 +317,15 @@ def run_translator(
                 c_idx = chunk_pos.get(chunk.id, chunk.id + 1)
                 t0 = time.time()
                 chunk_blocks = [bmap[bid] for bid in chunk.block_ids]
-                c_hash, terms = chunk_hashes[chunk.id]
+                c_hash, terms, phrases = chunk_hashes[chunk.id]
                 context = rolling_context(blocks, chunk.block_ids, existing, ctx_window)
                 term_hint = ""
                 if terms:
                     top_t = ", ".join(f"{tm.jp}={tm.en}" for tm in terms[:4])
                     extra = f" +{len(terms) - 4}" if len(terms) > 4 else ""
                     term_hint = f" | glossary: {top_t}{extra}"
+                if phrases:
+                    term_hint += f" | KB phrases: {len(phrases)}"
 
                 events.log_ui(
                     log,
@@ -325,7 +342,7 @@ def run_translator(
                 )
 
                 texts, flags, eval_tokens, eval_s = _translate_chunk(
-                    client, active, translator, cfg, chunk_blocks, terms, context, t_tag=t_tag, chunk_num=c_idx
+                    client, active, translator, cfg, chunk_blocks, terms, context, phrases=phrases, t_tag=t_tag, chunk_num=c_idx
                 )
                 elapsed = time.time() - t0
                 store.save_chunk_result(
@@ -378,6 +395,7 @@ def run_ensemble(
     glossary: Glossary,
     force: bool = False,
     next_stage_model: tuple[str, int] | None = None,
+    kb=None,
 ) -> None:
     """Run all enabled translators sequentially (stage-major; reuses VRAM if adjacent stages share a model)."""
     translators = cfg.translators
@@ -396,4 +414,5 @@ def run_ensemble(
             force=force,
             translator_index=idx,
             keep_loaded=keep,
+            kb=kb,
         )

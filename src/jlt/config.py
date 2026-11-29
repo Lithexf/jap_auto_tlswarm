@@ -72,6 +72,14 @@ DEFAULTS: dict[str, Any] = {
         "batch_size": 25,
         "review_pause": False,
     },
+    "knowledge": {
+        "enabled": True,
+        "dir": "data/knowledge",
+        "auto_learn": True,
+        "min_confidence": 0.68,
+        "max_phrases_per_chunk": 8,
+        "max_phrase_jp_chars": 52,
+    },
     "judge": {"enabled": True, "model": None, "fallback_model": None, "temperature": 0.2, "min_similarity": 0.2},
     "editor": {
         "enabled": True,
@@ -95,7 +103,8 @@ DEFAULTS: dict[str, Any] = {
         "title_page": True,
         "toc": True,
         "glossary_appendix": False,
-        "bilingual_review": False,
+        "bilingual_review": True,
+        "review_format": "yaml",
     },
     "estimate": {"tokens_per_second": 35},
 }

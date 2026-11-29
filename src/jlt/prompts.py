@@ -82,6 +82,18 @@ def glossary_block(terms: Sequence) -> str:
     return "GLOSSARY (use these renderings exactly; gender tells you which pronouns to use):\n" + "\n".join(lines)
 
 
+def phrase_memory_block(phrases: Sequence) -> str:
+    if not phrases:
+        return ""
+    lines = []
+    for p in phrases:
+        line = f"- {p.jp} → {p.en}"
+        if getattr(p, "notes", ""):
+            line += f" ({p.notes})"
+        lines.append(line)
+    return "PHRASE MEMORY (established local translations from prior verified decisions — stay consistent where context fits):\n" + "\n".join(lines)
+
+
 def context_block(context: Sequence[str], final: bool = False) -> str:
     if not context:
         return ""
@@ -116,11 +128,12 @@ def translator_messages(
     terms: Sequence,
     context: Sequence[str],
     items: Sequence[Item],
+    phrases: Sequence = (),
     hint: str = "",
     no_system: bool = False,
 ) -> list[dict]:
     system = TRANSLATOR_SYSTEM.format(profile=PROFILES.get(profile, PROFILES["balanced"]), style_rules=_numbered(style_rules(style), 7))
-    parts = [p for p in (_notes(style), glossary_block(terms), context_block(context)) if p]
+    parts = [p for p in (_notes(style), glossary_block(terms), phrase_memory_block(phrases), context_block(context)) if p]
     src = "\n".join(f"[{n}] {jp}" for n, _k, jp in items)
     parts.append(f"JAPANESE ({len(items)} line{'s' if len(items) != 1 else ''}):\n{src}")
     nums = ", ".join(f"[{n}]" for n, _, _ in items)
@@ -133,11 +146,13 @@ def translator_messages(
     return [{"role": "system", "content": system}, {"role": "user", "content": user_text}]
 
 
-def translategemma_messages(*, style: dict, terms: Sequence, items: Sequence[Item], hint: str = "") -> list[dict]:
+def translategemma_messages(*, style: dict, terms: Sequence, items: Sequence[Item], phrases: Sequence = (), hint: str = "") -> list[dict]:
     """TranslateGemma expects a fixed single-turn user prompt; numbered lines keep sentence alignment deterministic."""
     extra = ""
     if terms:
         extra += " Use these English renderings for names and terms: " + "; ".join(f"{t.jp} = {t.en}" for t in terms) + "."
+    if phrases:
+        extra += " Preferred established phrases: " + "; ".join(f"{p.jp} = {p.en}" for p in phrases[:4]) + "."
     hon = style.get("honorifics", "drop")
     if hon == "drop":
         extra += " Drop Japanese honorific suffixes (-san, -chan, -kun, -sama, -senpai) and translate kinship terms like お兄ちゃん naturally in US English."
@@ -183,11 +198,12 @@ def judge_messages(
     context: Sequence[str],
     items: Sequence[dict],
     translators: Sequence[tuple[str, str]],
+    phrases: Sequence = (),
     hint: str = "",
 ) -> list[dict]:
     """items: [{num, kind, jp, candidates: [(letter, text)], flags: [str]}]; translators: [(letter, profile)]."""
     system = JUDGE_SYSTEM.format(style_rules="\n".join(f"- {r}" for r in style_rules(style)))
-    parts = [p for p in (_notes(style), glossary_block(terms), context_block(context, final=True)) if p]
+    parts = [p for p in (_notes(style), glossary_block(terms), phrase_memory_block(phrases), context_block(context, final=True)) if p]
     parts.append("CANDIDATES: " + "; ".join(f"{L} = {PROFILE_LABELS.get(p, p)} translator" for L, p in translators))
     blocks = []
     for it in items:

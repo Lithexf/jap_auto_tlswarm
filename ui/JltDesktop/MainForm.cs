@@ -388,7 +388,7 @@ public sealed class MainForm : Form
         _cmbGlossary.DropDownStyle = ComboBoxStyle.DropDownList;
         _cmbGlossary.Margin = new Padding(0, 2, 8, 0);
 
-        _chkBilingual.Text = "Bilingual";
+        _chkBilingual.Text = "Review YAML";
         _chkBilingual.AutoSize = true;
         _chkBilingual.Checked = true;
         _chkBilingual.Margin = new Padding(0, 5, 6, 0);
@@ -536,7 +536,7 @@ public sealed class MainForm : Form
             "Translations (T1 & T2)",
             "Cross-Check & Merge (Judge)",
             "Edits & Replacements",
-            "Glossary Only",
+            "Glossary & Knowledge Base",
             "QA, Warnings & Errors"
         });
         _cmbLogFilter.SelectedIndex = 0;
@@ -1158,11 +1158,28 @@ public sealed class MainForm : Form
         var outDir = Path.Combine(_bridge.RepoRoot, "output");
         if (Directory.Exists(outDir))
         {
-            foreach (var f in Directory.GetFiles(outDir, "*.docx").OrderByDescending(File.GetLastWriteTime))
+            var files = Directory.GetFiles(outDir, "*.docx")
+                .Concat(Directory.GetFiles(outDir, "*_review.yaml"))
+                .Concat(Directory.GetFiles(outDir, "*_review.json"))
+                .OrderByDescending(File.GetLastWriteTime);
+            foreach (var f in files)
             {
                 if (!seen.Add(f)) continue;
-                var kind = f.EndsWith("_review.docx", StringComparison.OrdinalIgnoreCase) ? "review_docx" : "docx";
+                var kind = f.EndsWith("_review.yaml", StringComparison.OrdinalIgnoreCase) ? "review_yaml"
+                    : f.EndsWith("_review.json", StringComparison.OrdinalIgnoreCase) ? "review_json"
+                    : f.EndsWith("_review.docx", StringComparison.OrdinalIgnoreCase) ? "review_docx"
+                    : "docx";
                 AddOrUpdateOutputItem(kind, f);
+            }
+        }
+        var kbDir = Path.Combine(_bridge.RepoRoot, "data", "knowledge");
+        if (Directory.Exists(kbDir))
+        {
+            foreach (var (name, kind) in new[] { ("phrase_memory.yaml", "kb_phrases"), ("learned_glossary.yaml", "kb_glossary") })
+            {
+                var p = Path.Combine(kbDir, name);
+                if (File.Exists(p) && seen.Add(p))
+                    AddOrUpdateOutputItem(kind, p);
             }
         }
         UpdateOutputButtons();
@@ -1175,9 +1192,13 @@ public sealed class MainForm : Form
         var typeLabel = kind switch
         {
             "docx" => "DOCX Manuscript",
+            "review_yaml" => "Review Trace (YAML)",
+            "review_json" => "Review Trace (JSON)",
             "review_docx" => "Bilingual Review",
             "review_md" => "QA Report (MD)",
             "glossary" => "Glossary (YAML)",
+            "kb_phrases" => "KB Phrase Memory",
+            "kb_glossary" => "KB Learned Glossary",
             _ => "Output File"
         };
 
@@ -1280,7 +1301,7 @@ public sealed class MainForm : Form
         1 => normLevel is "T1" or "T2" or "T3" or "STAGE" or "SUCCESS",
         2 => normLevel is "JUDGE" or "MERGE" or "QA" or "STAGE" or "SUCCESS",
         3 => normLevel is "EDIT" or "MERGE" or "QA" or "STAGE" or "SUCCESS",
-        4 => normLevel is "GLOSSARY" or "STAGE" or "SUCCESS",
+        4 => normLevel is "GLOSSARY" or "KB" or "STAGE" or "SUCCESS",
         5 => normLevel is "QA" or "WARNING" or "ERROR" or "CRITICAL",
         _ => true
     };
@@ -1331,6 +1352,7 @@ public sealed class MainForm : Form
             "SUCCESS" => Color.FromArgb(25, 115, 45),
             "STAGE" => Color.FromArgb(25, 90, 175),
             "GLOSSARY" => Color.FromArgb(15, 120, 130),
+            "KB" => Color.FromArgb(0, 130, 95),
             "T1" => Color.FromArgb(0, 105, 145),
             "T2" => Color.FromArgb(95, 50, 165),
             "T3" => Color.FromArgb(45, 95, 145),

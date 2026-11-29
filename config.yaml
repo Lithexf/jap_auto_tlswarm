@@ -59,6 +59,14 @@ glossary:
   batch_size: 25                # regex candidates classified per LLM call
   review_pause: false           # stop after building glossary.yaml so you can edit it, then `resume`
 
+knowledge:
+  enabled: true                 # Self-refining local glossary + phrase memory (data/knowledge/)
+  dir: "data/knowledge"         # Stores knowledge.db + human-editable learned_glossary.yaml & phrase_memory.yaml
+  auto_learn: true              # Automatically harvest verified terms, phrases & Judge/Editor decisions after each run
+  min_confidence: 0.68          # Minimum confidence required before injecting learned phrases into future prompts
+  max_phrases_per_chunk: 8      # Max relevant learned phrases injected per chunk
+  max_phrase_jp_chars: 52       # Max JP length for learned expression/phrase entries
+
 # Every model used anywhere is declared once here and referenced by alias.
 #   prompt_style: chat (system+user prompt, tagged paragraphs) | translategemma (fixed MT template)
 #   think: false disables "thinking" on hybrid-reasoning models (ignored automatically if unsupported)
@@ -138,7 +146,8 @@ export:
   title_page: true
   toc: true                     # Word asks to update fields on first open: click Yes
   glossary_appendix: false      # append a Glossary table at the end of the DOCX
-  bilingual_review: false       # also write <book>_review.docx (JP | EN | notes table)
+  bilingual_review: true        # also write readable review trace alongside the .docx
+  review_format: yaml           # yaml (human-readable) | json | both | docx | all
 
 estimate:
   tokens_per_second: 42         # measured blended speed on Intel Arc B580 (used by `inspect`)

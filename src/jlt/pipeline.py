@@ -9,9 +9,10 @@ from pathlib import Path
 from . import events
 from .chunker import build_chunks, flatten
 from .config import Config
-from .export_docx import export_bilingual_docx, export_docx, write_review_report
+from .export_docx import export_bilingual_docx, export_docx, export_review_trace, write_review_report
 from .glossary import Glossary, GlossaryTerm, build_glossary
 from .ingest import Book, load_document, load_text, select_chapters
+from .knowledge import KnowledgeBase
 from .ollama_client import OllamaClient, OllamaError, OllamaUnavailable
 from .progress import InterruptedRun, StageTracker, close_logging, console, print_summary_table, setup_logging, shutdown_guard
 from .prompts import translategemma_messages, translator_messages
@@ -100,6 +101,16 @@ def ingest_into_store(
     }
 
 
+def open_knowledge_base(cfg: Config) -> KnowledgeBase | None:
+    kcfg = cfg.section("knowledge")
+    if not kcfg.get("enabled", True):
+        return None
+    kb_dir = cfg.resolve_path(kcfg.get("dir", "data/knowledge"))
+    kb = KnowledgeBase(kb_dir)
+    kb.sync_from_yaml()
+    return kb
+
+
 def _ensure_glossary(
     *,
     cfg: Config,
@@ -108,6 +119,7 @@ def _ensure_glossary(
     proj_dir: Path,
     rebuild: bool = False,
     keep_loaded: bool = False,
+    kb: KnowledgeBase | None = None,
 ) -> tuple[Glossary, bool]:
     """Return (glossary, was_freshly_built)."""
     gcfg = cfg.section("glossary")
@@ -139,6 +151,7 @@ def _ensure_glossary(
                 spec=active,
                 glossary_path=glossary_path,
                 progress_cb=cb,
+                kb=kb,
             )
     store.set_meta("glossary_built", "1")
     console.print(f"[green]✓[/green] Glossary built: [bold]{len(gl)}[/bold] terms saved to {glossary_path}")
@@ -170,6 +183,7 @@ def run_project(
     store = Store(proj_dir / "project.db")
     t_start = time.time()
     client: OllamaClient | None = None
+    kb: KnowledgeBase | None = open_knowledge_base(cfg)
     try:
         if book is not None:
             stats = ingest_into_store(
@@ -271,7 +285,7 @@ def run_project(
         keep_after_gl = bool(gl_spec and not will_pause_glossary and (gl_spec.tag, gl_spec.num_ctx) == first_tr_key)
 
         glossary, freshly_built = _ensure_glossary(
-            cfg=cfg, store=store, client=client, proj_dir=proj_dir, rebuild=rebuild_glossary, keep_loaded=keep_after_gl
+            cfg=cfg, store=store, client=client, proj_dir=proj_dir, rebuild=rebuild_glossary, keep_loaded=keep_after_gl, kb=kb
         )
         if stop_after == "glossary" or (freshly_built and not no_pause and cfg.section("glossary").get("review_pause", False)):
             unload_resident(client)
@@ -292,6 +306,7 @@ def run_project(
             glossary=glossary,
             force=force,
             next_stage_model=judge_key if judge_enabled else edit_key,
+            kb=kb,
         )
         if stop_after == "translate":
             return None
@@ -304,6 +319,7 @@ def run_project(
             glossary=glossary,
             force=force,
             keep_loaded=bool(judge_key and judge_key == edit_key),
+            kb=kb,
         )
         if stop_after == "judge":
             return None
@@ -313,8 +329,8 @@ def run_project(
         if stop_after == "edit":
             return None
 
-        # Stage 5: DOCX Export & Review Report
-        return export_project(cfg=cfg, store=store, proj_dir=proj_dir, out_path=out_path, bilingual=bilingual)
+        # Stage 5: DOCX Export, Readable YAML/JSON Review Trace & Knowledge Base Learning
+        return export_project(cfg=cfg, store=store, proj_dir=proj_dir, out_path=out_path, bilingual=bilingual, kb=kb, glossary=glossary)
 
     except InterruptedRun:
         console.print(f"[yellow]Progress safely checkpointed in {proj_dir / 'project.db'}. Resume anytime with:[/yellow]")
@@ -323,6 +339,8 @@ def run_project(
     finally:
         if client is not None:
             unload_resident(client)
+        if kb is not None:
+            kb.close()
         elapsed_m = (time.time() - t_start) / 60
         log.info("Session ended after %.1f min", elapsed_m)
         store.close()
@@ -337,7 +355,10 @@ def export_project(
     out_path: Path | None = None,
     bilingual: bool | None = None,
     preferred_stage: str | None = None,
+    kb: KnowledgeBase | None = None,
+    glossary: Glossary | None = None,
 ) -> Path:
+    ecfg = cfg.section("export")
     out_dir = cfg.resolve_path(cfg.section("paths").get("output_dir", "output"))
     final_path = Path(out_path) if out_path else (out_dir / f"{proj_dir.name}.docx")
     export_docx(store=store, cfg=cfg, out_path=final_path, preferred_stage=preferred_stage)
@@ -350,12 +371,52 @@ def export_project(
     console.print(f"[dim]Review report ({n_flags} flagged block(s)): {report_path}[/dim]")
     events.emit("output", kind="review_md", path=str(report_path), label=f"QA Review Report ({n_flags} flags)")
 
-    want_bi = cfg.section("export").get("bilingual_review", False) if bilingual is None else bilingual
-    if want_bi:
-        bi_path = final_path.with_name(f"{final_path.stem}_review.docx")
-        export_bilingual_docx(store=store, cfg=cfg, out_path=bi_path, preferred_stage=preferred_stage)
-        console.print(f"[green]✓ Bilingual review DOCX:[/green] {bi_path}")
-        events.emit("output", kind="review_docx", path=str(bi_path), label=f"Bilingual Review ({bi_path.name})")
+    want_review = ecfg.get("bilingual_review", True) if bilingual is None else bilingual
+    rev_fmt = str(ecfg.get("review_format", "yaml")).lower()
+    if want_review:
+        if rev_fmt in ("yaml", "yml", "both", "all"):
+            y_path = final_path.with_name(f"{final_path.stem}_review.yaml")
+            export_review_trace(store=store, cfg=cfg, out_path=y_path, fmt="yaml", preferred_stage=preferred_stage)
+            console.print(f"[green]✓ Review trace (YAML):[/green] {y_path}")
+            events.emit("output", kind="review_yaml", path=str(y_path), label=f"Review Trace YAML ({y_path.name})")
+        if rev_fmt in ("json", "both", "all"):
+            j_path = final_path.with_name(f"{final_path.stem}_review.json")
+            export_review_trace(store=store, cfg=cfg, out_path=j_path, fmt="json", preferred_stage=preferred_stage)
+            console.print(f"[green]✓ Review trace (JSON):[/green] {j_path}")
+            events.emit("output", kind="review_json", path=str(j_path), label=f"Review Trace JSON ({j_path.name})")
+        if rev_fmt in ("docx", "all"):
+            bi_path = final_path.with_name(f"{final_path.stem}_review.docx")
+            export_bilingual_docx(store=store, cfg=cfg, out_path=bi_path, preferred_stage=preferred_stage)
+            console.print(f"[green]✓ Bilingual review DOCX:[/green] {bi_path}")
+            events.emit("output", kind="review_docx", path=str(bi_path), label=f"Bilingual Review ({bi_path.name})")
+
+    # Extend & refine local Knowledge Base with verified terms, phrases, and Judge/Editor decisions!
+    kcfg = cfg.section("knowledge")
+    if kcfg.get("enabled", True) and kcfg.get("auto_learn", True):
+        owns_kb = kb is None
+        active_kb = kb if kb is not None else open_knowledge_base(cfg)
+        try:
+            if active_kb is not None:
+                lstats = active_kb.learn_from_store(
+                    store,
+                    book_name=proj_dir.name,
+                    glossary=glossary,
+                    max_phrase_jp_chars=int(kcfg.get("max_phrase_jp_chars", 52)),
+                )
+                msg = (
+                    f"Knowledge Base updated: +{lstats.terms_added} term(s) ({lstats.terms_refined} refined), "
+                    f"+{lstats.phrases_added} phrase(s) ({lstats.phrases_refined} refined) -> "
+                    f"total {lstats.total_terms} terms, {lstats.total_phrases} phrases"
+                )
+                events.log_ui(log, "KB", "%s", msg)
+                if not events.is_enabled():
+                    console.print(f"[cyan]✓ {msg}[/cyan]")
+                events.emit("output", kind="kb_phrases", path=str(active_kb.phrases_yaml_path), label=f"Phrase Memory ({lstats.total_phrases} phrases)")
+                events.emit("output", kind="kb_glossary", path=str(active_kb.glossary_yaml_path), label=f"Learned Glossary ({lstats.total_terms} terms)")
+        finally:
+            if owns_kb and active_kb is not None:
+                active_kb.close()
+
     events.emit(
         "done",
         ok=True,
@@ -364,6 +425,63 @@ def export_project(
         total_elapsed_s=round(events.total_elapsed_seconds(), 1),
     )
     return final_path
+
+
+def show_knowledge_status(cfg: Config) -> None:
+    kb = open_knowledge_base(cfg)
+    if kb is None:
+        console.print("Knowledge base is disabled in config.yaml.")
+        return
+    try:
+        info = kb.summary()
+        console.print(
+            f"[bold]Local Knowledge Base:[/bold] {info['db_path']}\n"
+            f"  Terms:   [bold]{info['terms_total']}[/bold] ({info['terms_locked']} locked) -> {info['glossary_yaml']}\n"
+            f"  Phrases: [bold]{info['phrases_total']}[/bold] ({info['phrases_locked']} locked) -> {info['phrases_yaml']}"
+        )
+        if info["top_phrases"]:
+            rows = [
+                [p["jp"][:36], p["en"][:48], p["category"], f"{p['confidence']:.2f}", str(p["confirmed_count"]), p["source_stage"]]
+                for p in info["top_phrases"]
+            ]
+            print_summary_table("Top Learned Phrases", ["Japanese", "English", "Category", "Conf", "Seen", "Source"], rows)
+        if info["recent_runs"]:
+            rrows = [
+                [r["created_at"], r["project"], f"+{r['terms_added']}/{r['terms_refined']}", f"+{r['phrases_added']}/{r['phrases_refined']}"]
+                for r in info["recent_runs"]
+            ]
+            print_summary_table("Recent Learning Runs", ["Date", "Project", "Terms (+/ref)", "Phrases (+/ref)"], rrows)
+    finally:
+        kb.close()
+
+
+def learn_project_into_kb(cfg: Config, target: str) -> None:
+    """Retroactively harvest discoveries & phrases from an existing project into data/knowledge/."""
+    pdir = resolve_project_dir(cfg, target)
+    store = Store(pdir / "project.db")
+    kb = open_knowledge_base(cfg)
+    try:
+        if kb is None:
+            console.print("Knowledge base is disabled in config.yaml.")
+            return
+        gl_path = pdir / "glossary.yaml"
+        gl = Glossary.load_yaml(gl_path) if gl_path.exists() else None
+        stats = kb.learn_from_store(
+            store,
+            book_name=pdir.name,
+            glossary=gl,
+            max_phrase_jp_chars=int(cfg.section("knowledge").get("max_phrase_jp_chars", 52)),
+        )
+        console.print(
+            f"[green]✓ Learned from {pdir.name}:[/green] +{stats.terms_added} term(s) ({stats.terms_refined} refined), "
+            f"+{stats.phrases_added} phrase(s) ({stats.phrases_refined} refined) -> "
+            f"total [bold]{stats.total_terms}[/bold] terms, [bold]{stats.total_phrases}[/bold] phrases."
+        )
+        console.print(f"  YAML mirrors updated:\n    {kb.glossary_yaml_path}\n    {kb.phrases_yaml_path}")
+    finally:
+        if kb is not None:
+            kb.close()
+        store.close()
 
 
 def inspect_document(cfg: Config, input_path: Path, chapters_spec: str | None = None, skip_spec: str | None = None) -> None:

@@ -251,11 +251,23 @@ def build_glossary(
     spec: ModelSpec,
     glossary_path: Path,
     progress_cb=None,
+    kb=None,
 ) -> Glossary:
-    """Build or refresh glossary.yaml from user seeds, regex mining, and LLM extraction."""
+    """Build or refresh glossary.yaml from Knowledge Base seeds, user seeds, regex mining, and LLM extraction."""
     gcfg = cfg.section("glossary")
     blocks = store.blocks()
     glossary = Glossary()
+
+    # 0. Seed from local Knowledge Base (only terms that actually occur in this book!).
+    kb_count = 0
+    if kb is not None:
+        full_jp = "\n".join(b.jp for b in blocks if b.kind != "scene_break")
+        min_conf = float(cfg.section("knowledge").get("min_confidence", 0.65))
+        for t in kb.matching_glossary_terms(full_jp, min_confidence=min_conf):
+            glossary.upsert(t, prefer_existing_locked=False)
+            kb_count += 1
+        if kb_count:
+            events.log_ui(log, "KB", "Seeded %d matching term(s) from local Knowledge Base.", kb_count)
 
     # 1. Load existing project glossary.yaml (preserves user edits & locks).
     existing_count = 0

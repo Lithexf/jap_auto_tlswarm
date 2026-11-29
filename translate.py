@@ -18,12 +18,14 @@ from jlt.parallel_glossary import mine_parallel_glossary
 from jlt.pipeline import (
     export_project,
     inspect_document,
+    learn_project_into_kb,
     load_book_from_args,
     project_dir,
     resolve_project_dir,
     run_bench,
     run_doctor,
     run_project,
+    show_knowledge_status,
     show_status,
 )
 from jlt.progress import console
@@ -121,11 +123,19 @@ def build_parser() -> argparse.ArgumentParser:
     mp.add_argument("--no-style", action="store_true", help="Skip official house-style extraction")
 
     # export
-    ex = sub.add_parser("export", help="Export a project's current translations to .docx without calling Ollama.")
+    ex = sub.add_parser("export", help="Export a project's current translations to .docx + readable review trace without calling Ollama.")
     ex.add_argument("project", help="Project name (under work/) or path to project folder")
     ex.add_argument("--out", "-o", default=None, help="Output .docx path")
     ex.add_argument("--bilingual", action="store_true", default=None)
+    ex.add_argument("--review-format", choices=["yaml", "json", "both", "docx", "all"], default=None)
     ex.add_argument("--stage", default=None, help="Force a specific stage (edit | judge | translate:<name>)")
+
+    # knowledge (local self-refining phrase & glossary memory)
+    kb_p = sub.add_parser("knowledge", help="Inspect or extend the local self-refining phrase & glossary Knowledge Base.")
+    kb_sub = kb_p.add_subparsers(dest="kb_cmd", required=True)
+    kb_sub.add_parser("status", help="Show learned terms, phrases, and recent learning runs.")
+    kb_l = kb_sub.add_parser("learn", help="Harvest verified terms, phrases & decisions from an existing project.")
+    kb_l.add_argument("project", help="Project name (under work/) or path to project folder")
 
     # inspect
     ins = sub.add_parser("inspect", help="Inspect a document's chapters, chunks, and estimated runtime (no GPU needed).")
@@ -191,7 +201,16 @@ def main(argv: list[str] | None = None) -> int:
             )
             return 0
 
+        if args.cmd == "knowledge":
+            if args.kb_cmd == "status":
+                show_knowledge_status(cfg)
+            elif args.kb_cmd == "learn":
+                learn_project_into_kb(cfg, args.project)
+            return 0
+
         if args.cmd == "export":
+            if args.review_format:
+                cfg.section("export")["review_format"] = args.review_format
             pdir = resolve_project_dir(cfg, args.project)
             store = Store(pdir / "project.db")
             try:

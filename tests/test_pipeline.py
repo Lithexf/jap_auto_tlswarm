@@ -392,6 +392,8 @@ class TestEndToEndMockedPipeline(unittest.TestCase):
         with tempfile.TemporaryDirectory() as td:
             proj = Path(td) / "work" / "test_book"
             out_docx = Path(td) / "out" / "test_book.docx"
+            cfg.section("knowledge")["dir"] = str(Path(td) / "kb")
+            cfg.section("export")["review_format"] = "both"
             fake = FakeOllama(fail_first_judge=True)
 
             with patch("jlt.pipeline.OllamaClient.from_config", return_value=fake):
@@ -399,9 +401,27 @@ class TestEndToEndMockedPipeline(unittest.TestCase):
 
             self.assertEqual(result_path, out_docx)
             self.assertTrue(out_docx.exists())
-            self.assertTrue(out_docx.with_name("test_book_review.docx").exists())
+            review_yaml = out_docx.with_name("test_book_review.yaml")
+            review_json = out_docx.with_name("test_book_review.json")
+            self.assertTrue(review_yaml.exists())
+            self.assertTrue(review_json.exists())
             self.assertTrue((proj / "glossary.yaml").exists())
             self.assertTrue((proj / "review.md").exists())
+
+            # Verify readable YAML & JSON review traces include candidates, judge, editor & discoveries
+            import yaml as _yaml
+            ydata = _yaml.safe_load(review_yaml.read_text(encoding="utf-8"))
+            jdata = json.loads(review_json.read_text(encoding="utf-8"))
+            self.assertEqual(ydata["metadata"]["paragraphs"], jdata["metadata"]["paragraphs"])
+            self.assertIn("MERGE", ydata["judge_statistics"])
+            self.assertTrue(ydata["glossary_discoveries"])
+            self.assertTrue(any("candidates" in d and "judge" in d and "editor" in d for d in ydata["decisions"]))
+
+            # Verify local Knowledge Base was automatically extended & exported to YAML
+            kb_dir = Path(td) / "kb"
+            self.assertTrue((kb_dir / "knowledge.db").exists())
+            self.assertTrue((kb_dir / "learned_glossary.yaml").exists())
+            self.assertTrue((kb_dir / "phrase_memory.yaml").exists())
 
             # Verify glossary honorific stripping & hallucination filtering
             gl_text = (proj / "glossary.yaml").read_text(encoding="utf-8")
@@ -449,6 +469,7 @@ class TestEndToEndMockedPipeline(unittest.TestCase):
         with tempfile.TemporaryDirectory() as td:
             proj = Path(td) / "work" / "reuse_test"
             out_docx = Path(td) / "out" / "reuse_test.docx"
+            cfg.section("knowledge")["dir"] = str(Path(td) / "kb")
             fake = FakeOllama()
             with patch("jlt.pipeline.OllamaClient.from_config", return_value=fake):
                 run_project(cfg=cfg, proj_dir=proj, book=book, out_path=out_docx)
@@ -485,6 +506,7 @@ class TestEndToEndMockedPipeline(unittest.TestCase):
             with tempfile.TemporaryDirectory() as td:
                 proj = Path(td) / "work" / "test_logs"
                 out_docx = Path(td) / "out" / "test_logs.docx"
+                cfg.section("knowledge")["dir"] = str(Path(td) / "kb")
                 fake = FakeOllama()
                 with redirect_stdout(buf):
                     with patch("jlt.pipeline.OllamaClient.from_config", return_value=fake):
@@ -511,6 +533,50 @@ class TestEndToEndMockedPipeline(unittest.TestCase):
         progress_evts = [e for e in evts if e["type"] == "progress"]
         self.assertTrue(progress_evts)
         self.assertTrue(all("total_elapsed_s" in e and e["total_eta_s"] is not None for e in progress_evts))
+
+    def test_knowledge_base_refinement_and_cross_book_memory(self):
+        from jlt.knowledge import KnowledgeBase
+
+        with tempfile.TemporaryDirectory() as td:
+            kb_dir = Path(td) / "kb"
+            with KnowledgeBase(kb_dir) as kb:
+                # 1. Insert initial learned term & phrase from Book 1
+                self.assertEqual(kb.upsert_term(jp="エミリア様", en="Emilia", kind="person", book_name="Vol1"), "added")
+                self.assertEqual(
+                    kb.upsert_phrase(jp="なるほど、そういうことか。", en="I see, so that's how it is.", source_stage="judge", book_name="Vol1"),
+                    "added",
+                )
+                # 2. Confirming again in Book 2 refines & boosts confidence
+                self.assertEqual(
+                    kb.upsert_phrase(
+                        jp="なるほど、そういうことか。",
+                        en="I see—so that's how it is.",
+                        source_stage="edit",
+                        confidence=0.84,
+                        book_name="Vol2",
+                    ),
+                    "refined",
+                )
+                # 3. Export YAML, pin a manual locked override, and sync back
+                gl_y, ph_y = kb.export_yaml()
+                self.assertTrue(gl_y.exists() and ph_y.exists())
+                text = ph_y.read_text(encoding="utf-8")
+                ph_y.write_text(text.replace("I see—so that's how it is.", "Ah, so that's what it means.") + "  locked: true\n", encoding="utf-8")
+                kb.sync_from_yaml()
+
+                # Locked phrase must NOT be overwritten by auto-learning
+                self.assertEqual(
+                    kb.upsert_phrase(jp="なるほど、そういうことか。", en="Different auto text.", confidence=0.95, book_name="Vol3"),
+                    "unchanged",
+                )
+                # Cross-book retrieval matches exact & fuzzy short lines, excluding self-book only when unlocked
+                hits = kb.match_phrases("彼は「なるほど、そういうことか。」と呟いた。", exclude_book="Vol3")
+                self.assertTrue(hits)
+                self.assertEqual(hits[0].en, "Ah, so that's what it means.")
+                # Term matching strips honorifics and only returns terms present in the target text
+                t_hits = kb.matching_glossary_terms("エミリアは笑った。")
+                self.assertEqual([t.en for t in t_hits], ["Emilia"])
+                self.assertEqual(kb.matching_glossary_terms("スバルは走った。"), [])
 
 
 if __name__ == "__main__":

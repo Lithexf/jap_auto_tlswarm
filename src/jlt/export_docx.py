@@ -3,8 +3,10 @@ from __future__ import annotations
 
 from collections import Counter, defaultdict
 from dataclasses import dataclass
+import json
 from pathlib import Path
 import re
+import time
 
 from docx import Document
 from docx.enum.style import WD_STYLE_TYPE
@@ -13,10 +15,11 @@ from docx.enum.text import WD_ALIGN_PARAGRAPH, WD_BREAK
 from docx.oxml import OxmlElement, parse_xml
 from docx.oxml.ns import nsdecls, qn
 from docx.shared import Cm, Inches, Pt, RGBColor
+import yaml
 
 from .config import Config
 from .store import SBlock, Store
-from .textutil import smart_typography
+from .textutil import similarity, smart_typography
 
 PAGE_SIZES = {
     "A4": (Cm(21.0), Cm(29.7), Cm(2.5), Cm(2.5)),
@@ -442,3 +445,139 @@ def write_review_report(*, store: Store, cfg: Config, out_path: Path, preferred_
     out_path.parent.mkdir(parents=True, exist_ok=True)
     out_path.write_text("\n".join(lines), encoding="utf-8")
     return out_path, len(flagged_ids)
+
+
+def build_review_trace(
+    *,
+    store: Store,
+    cfg: Config,
+    preferred_stage: str | None = None,
+) -> dict:
+    """Build a complete, structured dictionary of glossary discoveries, candidates, judge merges, edits, and QA flags."""
+    final_texts, used_stage = resolve_texts(store, cfg, preferred_stage)
+    translator_maps = {t.name: store.translations("translate", t.name) for t in cfg.translators}
+    judge_texts = store.translations("judge", "")
+    judge_choices = store.translations("judge", "base")
+    judge_issues = store.translations("judge", "issues")
+    edit_texts = store.translations("edit", "")
+    flag_map: dict[int, list[str]] = defaultdict(list)
+    for fl in store.flags():
+        flag_map[fl["block_id"]].append(f"[{fl['stage']}] {fl['message']}")
+
+    merged_final = merge_split_blocks(store.blocks(), final_texts, use_smart_typo=False)
+    bmap = store.block_map()
+
+    judge_tally = Counter(v.upper() for v in judge_choices.values() if v)
+    decisions: list[dict] = []
+    flagged_paras = 0
+    edited_count = 0
+
+    for mb in merged_final:
+        if mb.kind == "scene_break":
+            continue
+        lead = bmap.get(mb.block_ids[0])
+        pid = lead.sent_id.rsplit(".s", 1)[0] if (lead and lead.sent_id and ".s" in lead.sent_id) else (lead.sent_id if lead and lead.sent_id else f"B{mb.block_ids[0]}")
+
+        cands_out: dict[str, str] = {}
+        for tname, cmap in translator_maps.items():
+            joined_c = " ".join((cmap.get(bid) or "").strip() for bid in mb.block_ids).strip()
+            if joined_c:
+                cands_out[tname] = joined_c
+
+        j_text = " ".join((judge_texts.get(bid) or "").strip() for bid in mb.block_ids).strip()
+        j_choices_list = [judge_choices.get(bid, "") for bid in mb.block_ids if judge_choices.get(bid)]
+        j_choice_str = j_choices_list[0] if len(set(j_choices_list)) == 1 else (", ".join(j_choices_list) if j_choices_list else "")
+        j_notes = [judge_issues[bid] for bid in mb.block_ids if judge_issues.get(bid)]
+
+        e_lead = (edit_texts.get(mb.block_ids[0]) or "").strip()
+        e_changed = bool(e_lead and j_text and e_lead != j_text)
+        if e_changed:
+            edited_count += 1
+
+        p_flags: list[str] = []
+        for bid in mb.block_ids:
+            p_flags.extend(flag_map.get(bid, []))
+        if p_flags:
+            flagged_paras += 1
+
+        entry: dict = {
+            "id": pid,
+            "chapter": mb.chapter + 1,
+            "kind": mb.kind,
+            "jp": mb.jp,
+            "final": mb.en,
+        }
+        if cands_out:
+            entry["candidates"] = cands_out
+        if j_text or j_choice_str or j_notes:
+            j_obj: dict = {}
+            if j_choice_str:
+                j_obj["choice"] = j_choice_str
+            if j_text:
+                j_obj["text"] = j_text
+            if j_notes:
+                j_obj["issues"] = "; ".join(j_notes)
+            entry["judge"] = j_obj
+        if e_lead:
+            e_obj: dict = {"text": e_lead, "changed": e_changed}
+            if j_text and e_changed:
+                e_obj["similarity"] = round(similarity(j_text, e_lead), 3)
+            entry["editor"] = e_obj
+        if p_flags:
+            entry["flags"] = p_flags
+        decisions.append(entry)
+
+    gl_rows = store.glossary_rows()
+    gl_list = []
+    for r in gl_rows:
+        item = {"jp": r["jp"], "en": r["en"], "kind": r.get("kind") or "term", "count": int(r.get("count") or 0)}
+        if r.get("gender") and r["gender"] not in ("unknown", "n/a"):
+            item["gender"] = r["gender"]
+        if r.get("notes"):
+            item["notes"] = r["notes"]
+        if r.get("locked"):
+            item["locked"] = True
+        gl_list.append(item)
+
+    return {
+        "metadata": {
+            "title_jp": store.get_meta("title") or "",
+            "title_en": store.get_meta("title_en") or "",
+            "used_stage": used_stage,
+            "chapters": len(store.chapters()),
+            "paragraphs": len(decisions),
+            "edited_paragraphs": edited_count,
+            "flagged_paragraphs": flagged_paras,
+            "glossary_terms": len(gl_list),
+            "exported_at": time.strftime("%Y-%m-%d %H:%M:%S"),
+        },
+        "judge_statistics": dict(sorted(judge_tally.items())),
+        "glossary_discoveries": gl_list,
+        "decisions": decisions,
+    }
+
+
+def export_review_trace(
+    *,
+    store: Store,
+    cfg: Config,
+    out_path: Path,
+    fmt: str = "yaml",
+    preferred_stage: str | None = None,
+) -> Path:
+    """Export a clean, human- & machine-readable YAML or JSON trace of all translations, merges, edits, and discoveries."""
+    trace = build_review_trace(store=store, cfg=cfg, preferred_stage=preferred_stage)
+    out_path.parent.mkdir(parents=True, exist_ok=True)
+    if fmt.lower() == "json":
+        out_path.write_text(json.dumps(trace, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+    else:
+        header = (
+            "# Translation Review Trace (Readable YAML)\n"
+            "# Contains discovered glossary terms, T1/T2 candidates, Judge cross-check/merge decisions,\n"
+            "# Editor refinements, and QA flags for every paragraph.\n\n"
+        )
+        out_path.write_text(
+            header + yaml.safe_dump(trace, allow_unicode=True, sort_keys=False, width=120),
+            encoding="utf-8",
+        )
+    return out_path

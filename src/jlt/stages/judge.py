@@ -37,11 +37,12 @@ def judge_config_hash(cfg: Config) -> str:
     })
 
 
-def _judge_chunk_hash(base_hash: str, chunk_jp: str, terms: list, cands_payload: list) -> str:
+def _judge_chunk_hash(base_hash: str, chunk_jp: str, terms: list, cands_payload: list, phrases: list = ()) -> str:
     return stable_hash({
         "base": base_hash,
         "jp": chunk_jp,
         "gl": [(tm.jp, tm.en) for tm in terms],
+        "ph": [(p.jp, p.en) for p in phrases],
         "cands": cands_payload,
     })
 
@@ -55,6 +56,7 @@ def _judge_chunk(
     candidate_maps: list[tuple[str, str, dict[int, str]]],  # (letter, profile, {bid: text})
     terms: list,
     context: list[str],
+    phrases: list = (),
     chunk_num: int = 0,
     total_chunks: int = 0,
     chapter_num: int = 1,
@@ -116,7 +118,7 @@ def _judge_chunk(
 
     for attempt in range(3):
         msgs = judge_messages(
-            style=cfg.style, terms=terms, context=context, items=items, translators=translators_legend, hint=hint
+            style=cfg.style, terms=terms, context=context, items=items, translators=translators_legend, phrases=phrases, hint=hint
         )
         try:
             res = client.chat(
@@ -326,6 +328,7 @@ def run_judge(
     glossary: Glossary,
     force: bool = False,
     keep_loaded: bool = False,
+    kb=None,
 ) -> None:
     """Run Stage 3 across all unfinished chunks with automatic fallback model on VRAM spill / OOM."""
     jcfg = cfg.section("judge")
@@ -338,6 +341,9 @@ def run_judge(
     bmap = {b.id: b for b in blocks}
     base_hash = judge_config_hash(cfg)
     ctx_window = int(cfg.section("chunking").get("context_paragraphs", 4))
+    kb_cfg = cfg.section("knowledge")
+    kb_min_conf = float(kb_cfg.get("min_confidence", 0.68))
+    kb_limit = int(kb_cfg.get("max_phrases_per_chunk", 8))
 
     letters = string.ascii_uppercase
     candidate_maps = [
@@ -345,16 +351,20 @@ def run_judge(
         for i, t in enumerate(cfg.translators)
     ]
 
+    book_title = store.get_meta("title") or ""
     done_map = store.done_hashes("judge", "")
-    chunk_meta: dict[int, tuple[str, list]] = {}
+    chunk_meta: dict[int, tuple[str, list, list]] = {}
     pending: list[Chunk] = []
     for c in chunks:
         c_blocks = [bmap[bid] for bid in c.block_ids]
         c_jp = "\n".join(b.jp for b in c_blocks)
         c_terms = glossary.match_text(c_jp)
+        c_phrases = kb.match_phrases(
+            c_jp, jp_lines=[b.jp for b in c_blocks], min_confidence=kb_min_conf, limit=kb_limit, exclude_book=book_title
+        ) if kb is not None else []
         c_cands = [[cmap.get(bid, "") for bid in c.block_ids] for _, _, cmap in candidate_maps]
-        c_hash = _judge_chunk_hash(base_hash, c_jp, c_terms, c_cands)
-        chunk_meta[c.id] = (c_hash, c_terms)
+        c_hash = _judge_chunk_hash(base_hash, c_jp, c_terms, c_cands, c_phrases)
+        chunk_meta[c.id] = (c_hash, c_terms, c_phrases)
         if force or done_map.get(c.id) != c_hash:
             pending.append(c)
 
@@ -380,7 +390,7 @@ def run_judge(
                 c_idx = chunk_pos.get(chunk.id, chunk.id + 1)
                 t0 = time.time()
                 chunk_blocks = [bmap[bid] for bid in chunk.block_ids]
-                c_hash, terms = chunk_meta[chunk.id]
+                c_hash, terms, phrases = chunk_meta[chunk.id]
                 context = rolling_context(blocks, chunk.block_ids, existing, ctx_window)
 
                 finals, issues, choices, flags, eval_tokens, eval_s = _judge_chunk(
@@ -391,6 +401,7 @@ def run_judge(
                     candidate_maps=candidate_maps,
                     terms=terms,
                     context=context,
+                    phrases=phrases,
                     chunk_num=c_idx,
                     total_chunks=len(chunks),
                     chapter_num=chunk.chapter + 1,
