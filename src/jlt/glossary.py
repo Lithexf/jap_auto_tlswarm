@@ -1,22 +1,23 @@
 """Dynamic glossary: regex candidate mining, LLM extraction/classification, YAML persistence, chunk matching."""
 from __future__ import annotations
 
+import json
 import logging
 import re
 import time
-from collections import Counter
+from collections import Counter, defaultdict
 from dataclasses import asdict, dataclass
 from pathlib import Path
 from typing import Sequence
 
 import yaml
 
-from . import events
+from . import events, jp_dict
 from .config import Config, ModelSpec
 from .ollama_client import OllamaClient, OllamaError
 from .prompts import GLOSSARY_SCHEMA, glossary_classify_messages, glossary_extract_messages
 from .store import SBlock, Store
-from .textutil import has_japanese, parse_json_loose
+from .textutil import has_japanese, parse_json_loose, similarity
 
 log = logging.getLogger("jlt.glossary")
 
@@ -38,8 +39,14 @@ _HONORIFIC_RE = re.compile(
 )
 _BRACKET_TERM_RE = re.compile(r"『([^『』\n]{2,18})』|《([^《》\n]{2,18})》")
 
+_EN_HONORIFIC_TAIL_RE = re.compile(r"(?:-(?:san|kun|chan|sama|dono|senpai|tan|chin))+$", re.I)
+
 _STOP_TERMS = {
     "それ", "これ", "あれ", "どれ", "ここ", "そこ", "あそこ", "みんな", "あなた", "わたし", "おれ", "ぼく",
+    "僕", "俺", "私", "貴方", "彼女", "彼", "自分", "あいつ", "こいつ", "そいつ", "お前", "君", "わし", "あたし", "うち",
+    "僕たち", "俺たち", "私たち", "彼ら", "彼女ら", "誰か", "みんな",
+    "教室", "病院", "学校", "高校", "中学", "大学", "保健室", "喫茶店", "公園", "駅", "家", "部屋",
+    "階段", "廊下", "屋上", "図書館", "体育の授業", "受験勉強", "陸上部", "文化祭", "お化け屋敷",
     "ページ", "テーブル", "ベッド", "ドア", "カーテン", "ソファ", "ナイフ", "グラス", "カップ", "シャツ",
     "スカート", "ジャケット", "ブーツ", "ポケット", "バッグ", "カード", "ゲーム", "レベル", "スキル",
     "ステータス", "パーティー", "イメージ", "タイミング", "パターン", "ポイント", "バランス", "エネルギー",
@@ -185,12 +192,15 @@ def mine_candidates(blocks: Sequence[SBlock], min_occurrences: int = 3, max_cand
     """Find recurring katakana sequences, honorific-attached names, and bracketed terms with a short snippet."""
     counts: Counter = Counter()
     snippets: dict[str, str] = {}
+    honorific_backed: set[str] = set()
 
-    def record(term: str, para: str) -> None:
+    def record(term: str, para: str, *, from_honorific: bool = False) -> None:
         term = term.strip("・ \u3000").lstrip("ー")
         if len(term) < 2 or term in _STOP_TERMS:
             return
         counts[term] += 1
+        if from_honorific:
+            honorific_backed.add(term)
         if term not in snippets:
             idx = para.find(term)
             start = max(0, idx - 30)
@@ -204,14 +214,28 @@ def mine_candidates(blocks: Sequence[SBlock], min_occurrences: int = 3, max_cand
         for m in _KATAKANA_RE.finditer(text):
             record(m.group(0), text)
         for m in _HONORIFIC_RE.finditer(text):
-            record(m.group(1), text)
+            record(m.group(1), text, from_honorific=True)
         for m in _BRACKET_TERM_RE.finditer(text):
             term = m.group(1) or m.group(2)
             if term:
                 record(term, text)
 
-    # Also compute exact full-book occurrence counts so frequency sorting is accurate.
-    kept = [(t, c) for t, c in counts.items() if c >= min_occurrences]
+    # Also mine bare kanji proper nouns (固有名詞) using offline SudachiPy dictionary!
+    for term, cnt, snip in jp_dict.mine_proper_nouns(
+        blocks, min_occurrences=min_occurrences, max_candidates=max_candidates, stop_terms=_STOP_TERMS
+    ):
+        if term not in counts:
+            counts[term] = cnt
+            snippets[term] = snip
+        else:
+            counts[term] = max(counts[term], cnt)
+
+    # Filter out common dictionary words/pronouns via offline SudachiPy POS tags (always keep honorific-backed names!).
+    kept = [
+        (t, c)
+        for t, c in counts.items()
+        if c >= min_occurrences and (t in honorific_backed or not jp_dict.is_common_word(t))
+    ]
     kept.sort(key=lambda x: (-x[1], -len(x[0])))
     return [(t, c, snippets[t]) for t, c in kept[:max_candidates]]
 
@@ -291,6 +315,17 @@ def build_glossary(
             glossary.upsert(t, prefer_existing_locked=False)
             user_count += 1
 
+    # Load author-provided EPUB furigana readings (if ingested from an EPUB with <ruby> tags).
+    ruby_readings: dict[str, str] = {}
+    raw_ruby = store.get_meta("ruby_readings")
+    if raw_ruby:
+        try:
+            loaded_rr = json.loads(raw_ruby)
+            if isinstance(loaded_rr, dict):
+                ruby_readings = {str(k): str(v) for k, v in loaded_rr.items() if k and v}
+        except Exception:
+            pass
+
     min_occ = int(gcfg.get("min_occurrences", 3))
     eff_min_occ = min(min_occ, 2) if total_jp_chars < 4000 else min_occ
     max_terms = int(gcfg.get("max_terms", 200))
@@ -298,6 +333,36 @@ def build_glossary(
     n_samples = int(gcfg.get("sample_chunks", 10))
 
     candidates = [c for c in mine_candidates(blocks, min_occurrences=eff_min_occ, max_candidates=max_terms) if c[0] not in glossary.terms]
+    # Also surface recurring kanji terms that carry author-provided EPUB furigana readings!
+    if ruby_readings:
+        seen_c = {c[0] for c in candidates}
+        for r_jp in ruby_readings:
+            if r_jp in seen_c or r_jp in glossary.terms or r_jp in _STOP_TERMS or len(r_jp) < 2:
+                continue
+            r_cnt = _count_occurrences(blocks, r_jp)
+            if r_cnt >= eff_min_occ:
+                snip = ""
+                for b in blocks:
+                    idx = b.jp.find(r_jp)
+                    if idx >= 0:
+                        snip = b.jp[max(0, idx - 30) : min(len(b.jp), idx + len(r_jp) + 40)].replace("\n", " ")
+                        break
+                candidates.append((r_jp, r_cnt, snip))
+                seen_c.add(r_jp)
+        candidates.sort(key=lambda x: (-x[1], -len(x[0])))
+        candidates = candidates[:max_terms]
+
+    # Build combined reading hints (EPUB <ruby> + offline SudachiPy proper-noun dict + deterministic Hepburn romaji!)
+    reading_hints: dict[str, str] = {}
+    for k, kana in ruby_readings.items():
+        hep = jp_dict.kana_to_hepburn(kana)
+        reading_hints[k] = f"{kana} (Hepburn: {hep})" if hep else kana
+    for c_jp, _c_cnt, _c_snip in candidates:
+        if c_jp not in reading_hints:
+            kana, hep, _src = jp_dict.lookup_reading(c_jp, ruby_readings=ruby_readings)
+            if kana:
+                reading_hints[c_jp] = f"{kana} (Hepburn: {hep})" if hep else kana
+
     passages = _sample_passages(blocks, n_samples)
     batches = [candidates[i:i + batch_size] for i in range(0, len(candidates), batch_size)]
     total_steps = len(batches) + len(passages)
@@ -306,12 +371,17 @@ def build_glossary(
     events.log_ui(
         log,
         "GLOSSARY",
-        "Starting glossary mining: %d locked/seed term(s) loaded, %d new regex candidate(s) in %d batch(es), %d sample passage(s).",
+        "Starting glossary mining: %d locked/seed term(s) loaded, %d reading hint(s) (EPUB ruby + offline dict), %d new candidate(s) in %d batch(es), %d sample passage(s).",
         len(glossary),
+        len(reading_hints),
         len(candidates),
         len(batches),
         len(passages),
     )
+
+    drop_hon = str(cfg.style.get("honorifics", "drop")).lower() == "drop"
+    en_votes: dict[str, Counter] = defaultdict(Counter)
+    en_canon: dict[tuple[str, str], GlossaryTerm] = {}
 
     def ingest_items(raw_items: list, source_tag: str) -> list[GlossaryTerm]:
         added: list[GlossaryTerm] = []
@@ -320,14 +390,25 @@ def build_glossary(
                 continue
             jp = strip_honorific(str(it.get("jp") or "").strip())
             en = str(it.get("en") or "").strip()
+            if drop_hon and en:
+                en = _EN_HONORIFIC_TAIL_RE.sub("", en).strip()
             kind = str(it.get("kind") or "term").strip().lower()
             if not jp or not en or kind == "common" or jp in _STOP_TERMS:
                 continue
             if has_japanese(en) or (len(jp) == 1 and _KANA1_RE.match(jp)):
                 continue
+            # Reject ordinary Japanese pronouns & common nouns/phrases detected by offline SudachiPy dictionary!
+            if jp_dict.is_common_word(jp, ruby_readings=ruby_readings):
+                continue
             cnt = _count_occurrences(blocks, jp)
             if cnt < 1:
                 continue
+            # Deterministic Hepburn guardrail: if author EPUB <ruby> gave an exact single-word reading for a person,
+            # prevent LLM misspelling (e.g. 羽川 はねかわ -> Hanekawa, never Hagawa/Hahaka).
+            if kind == "person":
+                _rk, hep, rsrc = jp_dict.lookup_reading(jp, ruby_readings=ruby_readings)
+                if rsrc == "epub_ruby" and hep and " " not in hep and " " not in en and similarity(en, hep) < 0.55:
+                    en = hep
             raw_notes = str(it.get("notes") or "").strip()
             if raw_notes.lower() in ("n/a", "none", "null", "-", "—"):
                 raw_notes = ""
@@ -342,9 +423,21 @@ def build_glossary(
                 locked=False,
                 count=cnt,
             )
-            glossary.upsert(term)
-            if not existed_locked:
-                added.append(term)
+            if existed_locked:
+                glossary.upsert(term)
+                continue
+            # Majority vote across batches/passages (bonus weight when classify batch had official furigana/dict reading).
+            weight = 2 if (source_tag == "regex+llm" and jp in reading_hints) else 1
+            key_low = en.lower()
+            en_votes[jp][key_low] += weight
+            en_canon.setdefault((jp, key_low), term)
+            best_key, _best_w = en_votes[jp].most_common(1)[0]
+            winner = en_canon[(jp, best_key)]
+            winner.count = max(winner.count, cnt)
+            if winner.gender in ("", "unknown") and term.gender in ("male", "female"):
+                winner.gender = term.gender
+            glossary.upsert(winner)
+            added.append(term)
         return added
 
     for b_idx, batch in enumerate(batches, 1):
@@ -353,7 +446,11 @@ def build_glossary(
         t0 = time.time()
         try:
             res = client.chat(
-                spec, glossary_classify_messages(batch, cfg.style), temperature=0.1, fmt=GLOSSARY_SCHEMA, num_predict=1536
+                spec,
+                glossary_classify_messages(batch, cfg.style, ruby_readings=reading_hints),
+                temperature=0.1,
+                fmt=GLOSSARY_SCHEMA,
+                num_predict=1536,
             )
             data = parse_json_loose(res.text)
             added = ingest_items(data.get("terms") or [], "regex+llm")
@@ -383,9 +480,14 @@ def build_glossary(
         if budget is not None:
             budget.check("Glossary Mining")
         t0 = time.time()
+        p_rubies = {k: v for k, v in reading_hints.items() if k in passage} if reading_hints else None
         try:
             res = client.chat(
-                spec, glossary_extract_messages(passage, cfg.style), temperature=0.1, fmt=GLOSSARY_SCHEMA, num_predict=1024
+                spec,
+                glossary_extract_messages(passage, cfg.style, ruby_readings=p_rubies),
+                temperature=0.1,
+                fmt=GLOSSARY_SCHEMA,
+                num_predict=1024,
             )
             data = parse_json_loose(res.text)
             added = ingest_items(data.get("terms") or [], "llm")

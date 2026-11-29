@@ -404,6 +404,7 @@ class FakeOllama:
 class TestEndToEndMockedPipeline(unittest.TestCase):
     def test_full_pipeline_stage_major_and_resume(self):
         cfg = load_config("config.yaml")
+        cfg.section("glossary")["web_lookup"] = False
         cfg.section("export")["glossary_appendix"] = True
         sample_jp = (
             "第一章　静かな広間\n\n"
@@ -488,6 +489,7 @@ class TestEndToEndMockedPipeline(unittest.TestCase):
 
     def test_adjacent_stage_model_reuse_and_bench(self):
         cfg = load_config("config.yaml")
+        cfg.section("glossary")["web_lookup"] = False
         # Disable selective 3rd translator here so Translator 2 (literary) is directly adjacent to Judge.
         for t in cfg.all_translators:
             if t.selective:
@@ -505,11 +507,10 @@ class TestEndToEndMockedPipeline(unittest.TestCase):
             with patch("jlt.pipeline.OllamaClient.from_config", return_value=fake):
                 run_project(cfg=cfg, proj_dir=proj, book=book, out_path=out_docx)
 
-            # Because Translator 2 and Judge shared judge14b, judge14b should NOT be reloaded between them!
+            # Because Translator 2 and Judge shared judge14b (and Glossary uses qwen35_9b), judge14b loads ONCE (not twice)!
             judge_tag = cfg.model(cfg.section("judge")["model"]).tag
             loads_of_judge = [ev for ev in fake.events if ev == ("load", judge_tag)]
-            # Once for Glossary, once for T2+Judge combined = 2 loads (not 3!)
-            self.assertEqual(len(loads_of_judge), 2)
+            self.assertEqual(len(loads_of_judge), 1)
 
             # Verify Stage 0 GPU hardware validation (`bench`)
             fake_bench = FakeOllama()
@@ -524,6 +525,7 @@ class TestEndToEndMockedPipeline(unittest.TestCase):
         from jlt import events
 
         cfg = load_config("config.yaml")
+        cfg.section("glossary")["web_lookup"] = False
         sample_jp = (
             "第一章　静かな広間\n\n"
             "エミリアは静かに窓の外を見つめていた。\n\n"
@@ -652,6 +654,7 @@ class TestEndToEndMockedPipeline(unittest.TestCase):
         from jlt import events
 
         cfg = load_config("config.yaml")
+        cfg.section("glossary")["web_lookup"] = False
         cfg.section("chunking")["max_chars"] = 60  # force multiple chunks so time budget triggers mid-run
         sample_jp = (
             "第一章　静かな広間\n\n"
@@ -767,6 +770,7 @@ class TestEndToEndMockedPipeline(unittest.TestCase):
 
     def test_chapter_scope_expansion_preserves_existing_work(self):
         cfg = load_config("config.yaml")
+        cfg.section("glossary")["web_lookup"] = False
         sample_jp = (
             "第一章　静かな広間\n\n"
             "エミリアは静かに窓の外を見つめていた。夜明けが近かった。風がカーテンを揺らし、銀髪が淡い光を受けた。\n\n"
@@ -895,6 +899,9 @@ class TestEndToEndMockedPipeline(unittest.TestCase):
             self.assertTrue(out_docx.exists())
 
     def test_auto_series_isolation_editor_label_and_title_reuse(self):
+        from collections import Counter, defaultdict
+        from bs4 import BeautifulSoup
+        from jlt.ingest.epub import _extract_ruby_readings
         from jlt.pipeline import resolve_user_glossary
         from jlt.stages.edit import strip_editor_label
         from jlt.stages.translate import same_core_title
@@ -903,21 +910,21 @@ class TestEndToEndMockedPipeline(unittest.TestCase):
         cfg = load_config("config.yaml")
         self.assertEqual(cfg.section("glossary").get("user_file"), "auto")
 
-        # 1. Brand-new non-Mushoku/Re:Zero book (Bakemonogatari) gets NO wrong-series glossary or TM!
+        # 1. Brand-new unknown book gets NO wrong-series glossary or TM!
         self.assertIsNone(
             resolve_user_glossary(
                 cfg,
-                title="化物語 （上）",
-                project_name="01_化物語_上",
-                sample_text="阿良々木暦は戦場ヶ原ひたぎと階段ですれ違った。",
+                title="異世界カフェ日記",
+                project_name="isekai_cafe_vol1",
+                sample_text="山田太郎は小さな街の喫茶店で静かに珈琲を淹れていた。",
             )
         )
         self.assertEqual(
-            detect_series(title="化物語 （上）", project_name="01_化物語_上", sample_text="阿良々木暦と戦場ヶ原ひたぎ"),
+            detect_series(title="異世界カフェ日記", project_name="isekai_cafe_vol1", sample_text="山田太郎は珈琲を淹れた。"),
             "",
         )
 
-        # 2. Mushoku Tensei & Re:Zero automatically match their official glossaries & TM series!
+        # 2. Mushoku Tensei, Re:Zero, and Monogatari automatically match their official glossaries!
         m_gl = resolve_user_glossary(cfg, title="無職転生 ～蛇足編～ 4", project_name="無職転生_蛇足編_4")
         self.assertIsNotNone(m_gl)
         self.assertEqual(m_gl.name, "mushoku_official.yaml")
@@ -926,14 +933,97 @@ class TestEndToEndMockedPipeline(unittest.TestCase):
         self.assertIsNotNone(r_gl)
         self.assertEqual(r_gl.name, "rezero_official.yaml")
 
-        # 3. Editor strips echoed prompt labels ("edited paragraph ")
+        mono_gl = resolve_user_glossary(cfg, title="化物語 （上）", project_name="01_化物語_上")
+        self.assertIsNotNone(mono_gl)
+        self.assertEqual(mono_gl.name, "monogatari_official.yaml")
+        loaded_mono = Glossary.load_yaml(mono_gl)
+        self.assertEqual(loaded_mono.terms["羽川翼"].en, "Tsubasa Hanekawa")
+        self.assertEqual(loaded_mono.terms["戦場ヶ原ひたぎ"].en, "Hitagi Senjogahara")
+        self.assertEqual(loaded_mono.terms["阿良々木暦"].en, "Koyomi Araragi")
+        self.assertEqual(loaded_mono.terms["忍野メメ"].en, "Meme Oshino")
+
+        # 3. Compound adjacent <ruby> furigana extraction recovers full kanji name readings!
+        html = (
+            "<p><ruby>羽<rt>はね</rt></ruby><ruby>川<rt>かわ</rt></ruby>と"
+            "<ruby>阿<rt>あ</rt></ruby><ruby>良<rt>ら</rt></ruby><ruby>々<rt>ら</rt></ruby><ruby>木<rt>ぎ</rt></ruby>と"
+            "<ruby>忍<rt>おし</rt></ruby><ruby>野<rt>の</rt></ruby></p>"
+        )
+        rc: dict[str, Counter] = defaultdict(Counter)
+        _extract_ruby_readings(BeautifulSoup(html, "lxml"), rc)
+        extracted = {k: v.most_common(1)[0][0] for k, v in rc.items()}
+        self.assertEqual(extracted.get("羽川"), "はねかわ")
+        self.assertEqual(extracted.get("阿良々木"), "あららぎ")
+        self.assertEqual(extracted.get("忍野"), "おしの")
+
+        # 4. Editor strips echoed prompt labels ("edited paragraph ")
         self.assertEqual(strip_editor_label("edited paragraph Hello world."), "Hello world.")
         self.assertEqual(strip_editor_label("Revised Paragraph: Hello world."), "Hello world.")
         self.assertEqual(strip_editor_label("Already clean sentence."), "Already clean sentence.")
 
-        # 4. Filename slug matching core book title reuses title_en cleanly
+        # 5. Filename slug matching core book title reuses title_en cleanly
         self.assertTrue(same_core_title("01_化物語_上", "化物語 （上）"))
         self.assertFalse(same_core_title("無職転生_蛇足編_4_理不尽な孫の手", "無職転生 ～蛇足編～ 4"))
+
+    def test_offline_jp_dict_web_glossary_and_qwen_glossary_model(self):
+        from jlt import jp_dict
+        from jlt.web_glossary import _split_character_entries, _titles_match, clean_series_queries, fetch_web_glossary
+
+        cfg = load_config("config.yaml")
+        self.assertEqual(cfg.section("glossary").get("model"), "qwen35_9b")
+        self.assertTrue(cfg.section("glossary").get("web_lookup"))
+
+        # 1. Offline SudachiPy + pykakasi dictionary & deterministic Hepburn romaji
+        self.assertTrue(jp_dict.is_available())
+        rr = {"羽川": "はねかわ", "翼": "つばさ", "阿良々木": "あららぎ"}
+        for common in ("教室", "病院", "僕", "彼女", "陸上部", "文化祭", "受験勉強", "体育の授業", "クラスの委員長"):
+            self.assertTrue(jp_dict.is_common_word(common, ruby_readings=rr), f"Expected common word: {common}")
+        for prop in ("戦場ヶ原", "羽川", "羽川翼", "阿良々木", "忍野", "ロキシー", "エミリア", "火憐", "撫子", "臥煙"):
+            self.assertFalse(jp_dict.is_common_word(prop, ruby_readings=rr), f"Expected proper noun: {prop}")
+        self.assertTrue(jp_dict.has_rare_kanji("臥煙"))
+        self.assertTrue(jp_dict.has_rare_kanji("火憐"))
+        self.assertFalse(jp_dict.has_rare_kanji("教室"))
+
+        _k1, h1, s1 = jp_dict.lookup_reading("戦場ヶ原", ruby_readings=rr)
+        self.assertEqual(s1, "sudachi_proper")
+        self.assertEqual(h1, "Senjougahara")
+        _k2, h2, s2 = jp_dict.lookup_reading("羽川翼", ruby_readings=rr)
+        self.assertEqual(s2, "epub_ruby")
+        self.assertEqual(h2, "Hanekawa Tsubasa")
+
+        # 2. Web glossary query cleanup, title verification, and character splitting (mocked offline)
+        self.assertEqual(clean_series_queries("化物語 （上）", "01_化物語_上"), ["化物語"])
+        self.assertTrue(_titles_match("化物語", "化物語"))
+        self.assertFalse(_titles_match("化物語", "全く関係ない物語"))
+
+        entries = {t.jp: t.en for t in _split_character_entries("戦場ヶ原ひたぎ", "Hitagi Senjougahara", gender="female")}
+        self.assertEqual(entries.get("戦場ヶ原ひたぎ"), "Hitagi Senjougahara")
+        self.assertEqual(entries.get("戦場ヶ原"), "Senjougahara")
+        self.assertEqual(entries.get("ひたぎ"), "Hitagi")
+
+        entries2 = {t.jp: t.en for t in _split_character_entries("羽川翼", "Tsubasa Hanekawa", gender="female", ruby_readings=rr)}
+        self.assertEqual(entries2.get("羽川翼"), "Tsubasa Hanekawa")
+        self.assertEqual(entries2.get("羽川"), "Hanekawa")
+        self.assertNotIn("翼", entries2)  # 1-kanji given names skipped to prevent false substring hits
+
+        # Mocked fetch_web_glossary writes cache YAML and reuses it with 0 network calls on 2nd invocation
+        mock_terms = _split_character_entries("猫猫", "Maomao", gender="female") + _split_character_entries("壬氏", "Jinshi", gender="male")
+        with tempfile.TemporaryDirectory() as td:
+            cdir = Path(td) / "web_cache"
+            with patch("jlt.web_glossary._query_anilist", return_value=("The Apothecary Diaries", mock_terms)) as m_ani, \
+                 patch("jlt.web_glossary._query_wikipedia_title", return_value=None):
+                p1, t1, n1 = fetch_web_glossary(title="薬屋のひとりごと 1", cache_dir=cdir)
+                self.assertIsNotNone(p1)
+                self.assertTrue(p1.exists())
+                self.assertEqual(t1, "The Apothecary Diaries")
+                self.assertEqual(n1, 2)
+                self.assertEqual(m_ani.call_count, 1)
+
+                # Second call hits local cache -> zero extra network calls!
+                p2, t2, n2 = fetch_web_glossary(title="薬屋のひとりごと 2", cache_dir=cdir)
+                self.assertEqual(p2, p1)
+                self.assertEqual(t2, "The Apothecary Diaries")
+                self.assertEqual(n2, 2)
+                self.assertEqual(m_ani.call_count, 1)
 
 
 if __name__ == "__main__":

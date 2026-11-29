@@ -518,30 +518,66 @@ GLOSSARY_SYSTEM = (
 
 def _glossary_rules(style: dict) -> str:
     order = "Family Given" if style.get("name_order") == "japanese" else "Given Family"
+    hon_note = (
+        "NEVER attach honorific suffixes (-san, -kun, -chan, -sama, -senpai, -dono) to `en`. "
+        if style.get("honorifics", "drop") == "drop"
+        else ""
+    )
     return (
         f"Rendering rules: jp = exact Japanese text WITHOUT any honorific suffix (さん/ちゃん/くん/君/様/先輩/殿...). "
+        f"{hon_note}"
         f"Japanese personal names in {order} order, romanised in modified Hepburn without macrons "
-        "(e.g. 菜月昴 → Subaru Natsuki); katakana names and words of foreign origin by their natural English spelling "
+        "(e.g. 菜月昴 → Subaru Natsuki, 羽川翼 → Tsubasa Hanekawa, 阿良々木暦 → Koyomi Araragi); "
+        "katakana names and words of foreign origin by their natural English spelling "
         "(エミリア → Emilia, ロズワール → Roswaal); invented terms by a natural English equivalent or a clean romanisation. "
+        "NEVER include pronouns (僕, 俺, 私, 彼女, 彼, 自分) or ordinary everyday nouns (教室, 病院, 学校, 保健室, 喫茶店, 体育の授業, 受験勉強). "
         "For people give gender male/female/unknown (n/a for non-people). Notes: a few words (role, relation), or empty."
     )
 
 
-def glossary_extract_messages(passage: str, style: dict) -> list[dict]:
+def _ruby_hint_block(ruby_readings: dict[str, str] | None) -> str:
+    if not ruby_readings:
+        return ""
+    lines = [f"- {jp} = {kana}" for jp, kana in list(ruby_readings.items())[:40]]
+    return (
+        "OFFICIAL FURIGANA READINGS FROM THIS BOOK (author-provided exact readings — "
+        "MUST use these to romanize kanji names accurately; NEVER guess a different reading):\n"
+        + "\n".join(lines)
+        + "\n\n"
+    )
+
+
+def glossary_extract_messages(
+    passage: str,
+    style: dict,
+    ruby_readings: dict[str, str] | None = None,
+) -> list[dict]:
+    ruby_block = _ruby_hint_block(ruby_readings)
     user = (
         "List every proper noun and recurring special term in the passage below: character names (full names, given "
-        "names, surnames, nicknames), places, organisations, titles and ranks, magic/skills, creatures and invented items. "
-        "Use the Japanese exactly as written (without honorific suffixes). Skip ordinary vocabulary.\n"
-        f"{_glossary_rules(style)}\n\nPASSAGE:\n{passage}"
+        "names, surnames, nicknames), specific named places/schools, organisations, titles and ranks, magic/skills, "
+        "creatures and invented items. Use the Japanese exactly as written (without honorific suffixes). "
+        "Skip ALL pronouns and ordinary vocabulary.\n"
+        f"{_glossary_rules(style)}\n\n{ruby_block}PASSAGE:\n{passage}"
     )
     return [{"role": "system", "content": GLOSSARY_SYSTEM}, {"role": "user", "content": user}]
 
 
-def glossary_classify_messages(candidates: Sequence[tuple[str, int, str]], style: dict) -> list[dict]:
-    lines = [f"{i}. {term}  (seen {count}×) context: {snip}" for i, (term, count, snip) in enumerate(candidates, 1)]
+def glossary_classify_messages(
+    candidates: Sequence[tuple[str, int, str]],
+    style: dict,
+    ruby_readings: dict[str, str] | None = None,
+) -> list[dict]:
+    rr = ruby_readings or {}
+    lines = []
+    for i, (term, count, snip) in enumerate(candidates, 1):
+        reading = rr.get(term, "")
+        rd_hint = f"  [official reading: {reading}]" if reading else ""
+        lines.append(f"{i}. {term}{rd_hint}  (seen {count}×) context: {snip}")
     user = (
         "These terms were found repeatedly in the novel. For EACH one return an entry. If it is ordinary vocabulary "
-        "(a common loanword such as テーブル, or a common noun such as お母さん) set kind to \"common\".\n"
+        "(a common loanword such as テーブル, a pronoun such as 僕/私/彼女, or a common noun such as 教室/病院/お母さん) "
+        "set kind to \"common\". When an `[official reading: ...]` is provided, romanize directly from that reading.\n"
         f"{_glossary_rules(style)}\n\nTERMS:\n" + "\n".join(lines)
     )
     return [{"role": "system", "content": GLOSSARY_SYSTEM}, {"role": "user", "content": user}]

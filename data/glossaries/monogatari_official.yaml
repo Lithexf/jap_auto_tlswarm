@@ -1,0 +1,650 @@
+# Official Monogatari Series Glossary & House Style (Vertical / Kodansha USA Verified)
+# Covers First Season, Second Season, Final Season, Off Season, and Monster Season
+# by Nisio Isin (西尾維新), illustrated by Vofan.
+#
+# Every entry is `locked: true` so auto-extraction never overwrites verified official spellings.
+# Single-kanji given names that collide with common Japanese words (e.g. 暦/忍/翼/扇/育) are
+# intentionally paired with family names to avoid false substring matches.
+
+style_notes: >-
+  Follow the official Vertical / Kodansha USA Monogatari Series house style: omit routine Japanese
+  honorifics (-san, -kun, -chan, -senpai) and convey character relationships through tone and sharp,
+  witty English banter. Use Western name order (Koyomi Araragi, Hitagi Senjogahara, Tsubasa Hanekawa)
+  without macrons. Preserve Nisio Isin's trademark rapid-fire dialogue, dry first-person sarcasm,
+  self-deprecating digressions, and clever English wordplay rather than stiff literalism or footnotes.
+  Translate 怪異 as "aberration" (or "oddity" when more colloquial).
+
+style_guide:
+  honorifics_policy: >-
+    Routine honorifics (-san, -kun, -chan, -senpai) are dropped in favor of natural English voice;
+    Araragi's teasing banter with Senjogahara, Hachikuji, and Kanbaru carries the interpersonal nuance.
+  naming_conventions: >-
+    Western name order without macrons (Koyomi Araragi, Hitagi Senjogahara, Tsubasa Hanekawa,
+    Mayoi Hachikuji, Suruga Kanbaru, Nadeko Sengoku, Meme Oshino, Shinobu Oshino, Deishu Kaiki).
+  prose_and_tone: >-
+    First-person witty, verbose, self-aware narration with fast-paced comedic repartee and sudden
+    shifts into eerie supernatural tension.
+
+terms:
+# ── Main Cast (Bakemonogatari & First Season) ──────────────────────────────────
+- jp: 阿良々木暦
+  en: Koyomi Araragi
+  kind: person
+  gender: male
+  notes: protagonist and narrator, third-year student at Naoetsu High School
+  locked: true
+- jp: 阿良々木
+  en: Araragi
+  kind: person
+  gender: male
+  notes: protagonist's family name (read Araragi)
+  locked: true
+- jp: 戦場ヶ原ひたぎ
+  en: Hitagi Senjogahara
+  kind: person
+  gender: female
+  notes: Koyomi's sharp-tongued classmate afflicted by the Heavy Crab
+  locked: true
+- jp: 戦場ヶ原
+  en: Senjogahara
+  kind: person
+  gender: female
+  notes: Hitagi's family name (read Senjogahara)
+  locked: true
+- jp: ひたぎ
+  en: Hitagi
+  kind: person
+  gender: female
+  notes: Hitagi Senjogahara's given name
+  locked: true
+- jp: 羽川翼
+  en: Tsubasa Hanekawa
+  kind: person
+  gender: female
+  notes: class president of Koyomi's class, model student
+  locked: true
+- jp: 羽川
+  en: Hanekawa
+  kind: person
+  gender: female
+  notes: Tsubasa's family name (read Hanekawa)
+  locked: true
+- jp: ブラック羽川
+  en: Black Hanekawa
+  kind: person
+  gender: female
+  notes: Tsubasa Hanekawa's cat-aberration alter ego
+  locked: true
+- jp: 八九寺真宵
+  en: Mayoi Hachikuji
+  kind: person
+  gender: female
+  notes: fifth-grade ghost girl afflicted by the Lost Cow
+  locked: true
+- jp: 八九寺
+  en: Hachikuji
+  kind: person
+  gender: female
+  notes: Mayoi's family name (read Hachikuji)
+  locked: true
+- jp: 真宵
+  en: Mayoi
+  kind: person
+  gender: female
+  notes: Mayoi Hachikuji's given name
+  locked: true
+- jp: 神原駿河
+  en: Suruga Kanbaru
+  kind: person
+  gender: female
+  notes: Koyomi's underclassman, star basketball player, afflicted by the Rainy Devil
+  locked: true
+- jp: 神原
+  en: Kanbaru
+  kind: person
+  gender: female
+  notes: Suruga's family name (read Kanbaru)
+  locked: true
+- jp: 駿河
+  en: Suruga
+  kind: person
+  gender: female
+  notes: Suruga Kanbaru's given name
+  locked: true
+- jp: 千石撫子
+  en: Nadeko Sengoku
+  kind: person
+  gender: female
+  notes: shy middle-school girl, friend of Tsukihi, afflicted by the Constricting Snake
+  locked: true
+- jp: 千石
+  en: Sengoku
+  kind: person
+  gender: female
+  notes: Nadeko's family name (read Sengoku)
+  locked: true
+- jp: 撫子
+  en: Nadeko
+  kind: person
+  gender: female
+  notes: Nadeko Sengoku's given name
+  locked: true
+- jp: 忍野メメ
+  en: Meme Oshino
+  kind: person
+  gender: male
+  notes: eccentric aberration specialist living in the abandoned cram school
+  locked: true
+- jp: 忍野忍
+  en: Shinobu Oshino
+  kind: person
+  gender: female
+  notes: former legendary vampire living in Koyomi's shadow
+  locked: true
+- jp: 忍野扇
+  en: Ougi Oshino
+  kind: person
+  gender: female
+  notes: mysterious underclassman claiming to be Meme Oshino's niece
+  locked: true
+- jp: 忍野
+  en: Oshino
+  kind: person
+  gender: male
+  notes: Meme Oshino's family name (read Oshino)
+  locked: true
+- jp: メメ
+  en: Meme
+  kind: person
+  gender: male
+  notes: Meme Oshino's given name
+  locked: true
+- jp: キスショット・アセロラオリオン・ハートアンダーブレード
+  en: Kiss-shot Acerola-orion Heart-under-blade
+  kind: person
+  gender: female
+  notes: Shinobu Oshino's true vampire name
+  locked: true
+- jp: キスショット
+  en: Kiss-shot
+  kind: person
+  gender: female
+  notes: short form of Kiss-shot Acerola-orion Heart-under-blade
+  locked: true
+
+# ── Araragi Family & Fire Sisters ──────────────────────────────────────────────
+- jp: 阿良々木火憐
+  en: Karen Araragi
+  kind: person
+  gender: female
+  notes: Koyomi's taller, athletic younger sister (older of the Fire Sisters)
+  locked: true
+- jp: 火憐
+  en: Karen
+  kind: person
+  gender: female
+  notes: Karen Araragi's given name
+  locked: true
+- jp: 阿良々木月火
+  en: Tsukihi Araragi
+  kind: person
+  gender: female
+  notes: Koyomi's youngest sister (younger of the Fire Sisters)
+  locked: true
+- jp: 月火
+  en: Tsukihi
+  kind: person
+  gender: female
+  notes: Tsukihi Araragi's given name
+  locked: true
+- jp: ファイヤーシスターズ
+  en: Fire Sisters
+  kind: organization
+  notes: Karen and Tsukihi Araragi's self-proclaimed justice duo
+  locked: true
+
+# ── Specialists, Vampires & Supporting Cast (Second / Final / Off / Monster) ───
+- jp: 貝木泥舟
+  en: Deishu Kaiki
+  kind: person
+  gender: male
+  notes: cynical con artist and aberration specialist
+  locked: true
+- jp: 貝木
+  en: Kaiki
+  kind: person
+  gender: male
+  notes: Deishu Kaiki's family name (read Kaiki)
+  locked: true
+- jp: 泥舟
+  en: Deishu
+  kind: person
+  gender: male
+  notes: Deishu Kaiki's given name
+  locked: true
+- jp: 影縫余弦
+  en: Yozuru Kagenui
+  kind: person
+  gender: female
+  notes: Kyoto-accented specialist hunting immortal aberrations
+  locked: true
+- jp: 影縫
+  en: Kagenui
+  kind: person
+  gender: female
+  notes: Yozuru Kagenui's family name (read Kagenui)
+  locked: true
+- jp: 余弦
+  en: Yozuru
+  kind: person
+  gender: female
+  notes: Yozuru Kagenui's given name
+  locked: true
+- jp: 斧乃木余接
+  en: Yotsugi Ononoki
+  kind: person
+  gender: female
+  notes: Yozuru Kagenui's deadpan shikigami doll
+  locked: true
+- jp: 斧乃木
+  en: Ononoki
+  kind: person
+  gender: female
+  notes: Yotsugi Ononoki's family name (read Ononoki)
+  locked: true
+- jp: 余接
+  en: Yotsugi
+  kind: person
+  gender: female
+  notes: Yotsugi Ononoki's given name
+  locked: true
+- jp: 臥煙伊豆湖
+  en: Izuko Gaen
+  kind: person
+  gender: female
+  notes: senior specialist who claims to know everything
+  locked: true
+- jp: 臥煙
+  en: Gaen
+  kind: person
+  gender: female
+  notes: Izuko Gaen's family name (read Gaen)
+  locked: true
+- jp: 伊豆湖
+  en: Izuko
+  kind: person
+  gender: female
+  notes: Izuko Gaen's given name
+  locked: true
+- jp: 臥煙遠江
+  en: Tooe Gaen
+  kind: person
+  gender: female
+  notes: Suruga Kanbaru's late mother, Izuko Gaen's older sister
+  locked: true
+- jp: 遠江
+  en: Tooe
+  kind: person
+  gender: female
+  notes: Tooe Gaen's given name
+  locked: true
+- jp: 老倉育
+  en: Sodachi Oikura
+  kind: person
+  gender: female
+  notes: Koyomi's estranged childhood acquaintance and former class president
+  locked: true
+- jp: 老倉
+  en: Oikura
+  kind: person
+  gender: female
+  notes: Sodachi Oikura's family name (read Oikura)
+  locked: true
+- jp: 沼地蠟花
+  en: Rouka Numachi
+  kind: person
+  gender: female
+  notes: Suruga Kanbaru's former middle-school basketball rival
+  locked: true
+- jp: 沼地蝋花
+  en: Rouka Numachi
+  kind: person
+  gender: female
+  notes: simplified kanji variant of Rouka Numachi
+  locked: true
+- jp: 沼地
+  en: Numachi
+  kind: person
+  gender: female
+  notes: Rouka Numachi's family name
+  locked: true
+- jp: 手折正弦
+  en: Tadatsuru Teori
+  kind: person
+  gender: male
+  notes: origami-wielding immortal-aberration specialist
+  locked: true
+- jp: 手折
+  en: Teori
+  kind: person
+  gender: male
+  notes: Tadatsuru Teori's family name
+  locked: true
+- jp: 正弦
+  en: Tadatsuru
+  kind: person
+  gender: male
+  notes: Tadatsuru Teori's given name
+  locked: true
+- jp: 死屍累生死郎
+  en: Seishirou Shishirui
+  kind: person
+  gender: male
+  notes: Kiss-shot's first minion, ancient samurai vampire
+  locked: true
+- jp: 死屍累
+  en: Shishirui
+  kind: person
+  gender: male
+  notes: Seishirou Shishirui's family name
+  locked: true
+- jp: 生死郎
+  en: Seishirou
+  kind: person
+  gender: male
+  notes: Seishirou Shishirui's given name
+  locked: true
+- jp: エピソード
+  en: Episode
+  kind: person
+  gender: male
+  notes: half-vampire vampire hunter
+  locked: true
+- jp: ドラマツルギー
+  en: Dramaturgy
+  kind: person
+  gender: male
+  notes: giant vampire hunter
+  locked: true
+- jp: ドラマトルギー
+  en: Dramaturgy
+  kind: person
+  gender: male
+  notes: alternate katakana spelling of Dramaturgy
+  locked: true
+- jp: ギロチンカッター
+  en: Guillotine Cutter
+  kind: person
+  gender: male
+  notes: human vampire hunter from Kizumonogatari
+  locked: true
+- jp: 日笠星雨
+  en: Seiu Higasa
+  kind: person
+  gender: female
+  notes: Kanbaru's basketball teammate
+  locked: true
+- jp: 日笠
+  en: Higasa
+  kind: person
+  gender: female
+  notes: Higasa's family name
+  locked: true
+- jp: デストピア・ヴィルトゥオーゾ・スーサイドマスター
+  en: Deathtopia Virtuoso Suicide-Master
+  kind: person
+  gender: female
+  notes: ancient pure-blood vampire who turned Kiss-shot
+  locked: true
+- jp: トロピカレスク・ホームアヴェイヴ・ドッグストリングス
+  en: Tropicalesque Home-A-Wave Dog-Strings
+  kind: person
+  gender: male
+  notes: Suicide-Master's vampire servant
+  locked: true
+- jp: 食飼命日子
+  en: Meniko Hamukai
+  kind: person
+  gender: female
+  notes: Koyomi's university friend in Monster Season
+  locked: true
+- jp: 食飼
+  en: Hamukai
+  kind: person
+  gender: female
+  notes: Meniko Hamukai's family name
+  locked: true
+- jp: 命日子
+  en: Meniko
+  kind: person
+  gender: female
+  notes: Meniko Hamukai's given name
+  locked: true
+- jp: 再埼みとめ
+  en: Mitome Saisaki
+  kind: person
+  gender: female
+  notes: character from Monster Season
+  locked: true
+
+# ── Aberrations, Artifacts & Supernatural Terms ────────────────────────────────
+- jp: 怪異
+  en: aberration
+  kind: term
+  notes: supernatural phenomenon / oddity (Vertical uses "aberration")
+  locked: true
+- jp: 怪異殺し
+  en: Aberration Killer
+  kind: title
+  notes: title of Kiss-shot and the sword Kokorowatari
+  locked: true
+- jp: 重し蟹
+  en: Heavy Crab
+  kind: creature
+  notes: crab deity aberration that took Hitagi Senjogahara's weight
+  locked: true
+- jp: おもし蟹
+  en: Heavy Crab
+  kind: creature
+  notes: kana variant of Heavy Crab
+  locked: true
+- jp: 迷い牛
+  en: Lost Cow
+  kind: creature
+  notes: aberration that causes people to lose their way (Mayoi Snail)
+  locked: true
+- jp: レイニー・デヴィル
+  en: Rainy Devil
+  kind: creature
+  notes: demon aberration bound to Suruga Kanbaru's left arm
+  locked: true
+- jp: レイニーデヴィル
+  en: Rainy Devil
+  kind: creature
+  notes: variant spelling of Rainy Devil
+  locked: true
+- jp: 蛇切り縄
+  en: Jagirinawa
+  kind: creature
+  notes: snake-constricting curse affecting Nadeko Sengoku
+  locked: true
+- jp: クチナワ
+  en: Kuchinawa
+  kind: creature
+  notes: snake god of Kitashirahebi Shrine
+  locked: true
+- jp: 障り猫
+  en: Sawarineko
+  kind: creature
+  notes: meddlesome/hindering cat aberration possessing Tsubasa Hanekawa
+  locked: true
+- jp: 苛虎
+  en: Kako
+  kind: creature
+  notes: fiery envy-born tiger aberration in Tsubasa Tiger
+  locked: true
+- jp: 囲い火蜂
+  en: Wraith Bee
+  kind: creature
+  notes: bee aberration in Karen Bee
+  locked: true
+- jp: 死出の鳥
+  en: cuckoo
+  kind: creature
+  notes: phoenix/cuckoo aberration of Tsukihi Araragi (Shide no Tori)
+  locked: true
+- jp: 妖刀『心渡』
+  en: Demon Sword Kokorowatari
+  kind: item
+  notes: aberration-slaying sword stored inside Shinobu
+  locked: true
+- jp: 心渡
+  en: Kokorowatari
+  kind: item
+  notes: Kiss-shot's aberration-slaying blade
+  locked: true
+- jp: 夢渡
+  en: Yumewatari
+  kind: item
+  notes: replica aberration-slaying blade
+  locked: true
+- jp: くらやみ
+  en: Darkness
+  kind: creature
+  notes: force that erases aberrations failing to fulfill their nature
+  locked: true
+- jp: アンリミテッド・ルールブック
+  en: Unlimited Rulebook
+  kind: skill
+  notes: Yotsugi Ononoki's signature explosive finger technique
+  locked: true
+
+# ── Locations, Schools & Series Titles ─────────────────────────────────────────
+- jp: 私立直江津高校
+  en: Naoetsu Private High School
+  kind: place
+  notes: Koyomi, Hitagi, and Tsubasa's high school
+  locked: true
+- jp: 直江津高校
+  en: Naoetsu High School
+  kind: place
+  notes: Koyomi's high school (read Naoetsu)
+  locked: true
+- jp: 直江津
+  en: Naoetsu
+  kind: place
+  notes: name of Koyomi's high school
+  locked: true
+- jp: 公立清風中学
+  en: Seifu Public Junior High
+  kind: place
+  notes: Senjogahara's former middle school
+  locked: true
+- jp: 清風中学
+  en: Seifu Junior High
+  kind: place
+  notes: Senjogahara's former middle school
+  locked: true
+- jp: 学習塾跡
+  en: abandoned cram school
+  kind: place
+  notes: ruined cram school building where Meme Oshino and Shinobu stay
+  locked: true
+- jp: 浪白公園
+  en: Namishiro Park
+  kind: place
+  notes: local park where Koyomi meets Mayoi Hachikuji
+  locked: true
+- jp: 北白蛇神社
+  en: Kitashirahebi Shrine
+  kind: place
+  notes: mountain shrine associated with Nadeko Sengoku and snake aberrations
+  locked: true
+- jp: ミスタードーナツ
+  en: Mister Donut
+  kind: place
+  notes: Shinobu's favorite donut shop
+  locked: true
+- jp: 物語シリーズ
+  en: Monogatari Series
+  kind: title
+  notes: series name
+  locked: true
+- jp: 化物語
+  en: Bakemonogatari
+  kind: title
+  notes: Monster Tale (First Season Vol. 1)
+  locked: true
+- jp: 傷物語
+  en: Kizumonogatari
+  kind: title
+  notes: Wound Tale (prequel)
+  locked: true
+- jp: 偽物語
+  en: Nisemonogatari
+  kind: title
+  notes: Fake Tale
+  locked: true
+- jp: 猫物語
+  en: Nekomonogatari
+  kind: title
+  notes: Cat Tale
+  locked: true
+- jp: 傾物語
+  en: Kabukimonogatari
+  kind: title
+  notes: Dandy Tale
+  locked: true
+- jp: 花物語
+  en: Hanamonogatari
+  kind: title
+  notes: Flower Tale
+  locked: true
+- jp: 囮物語
+  en: Otorimonogatari
+  kind: title
+  notes: Decoy Tale
+  locked: true
+- jp: 鬼物語
+  en: Onimonogatari
+  kind: title
+  notes: Demon Tale
+  locked: true
+- jp: 恋物語
+  en: Koimonogatari
+  kind: title
+  notes: Love Tale
+  locked: true
+- jp: 憑物語
+  en: Tsukimonogatari
+  kind: title
+  notes: Possession Tale
+  locked: true
+- jp: 暦物語
+  en: Koyomimonogatari
+  kind: title
+  notes: Calendar Tale
+  locked: true
+- jp: 終物語
+  en: Owarimonogatari
+  kind: title
+  notes: End Tale
+  locked: true
+- jp: 西尾維新
+  en: Nisio Isin
+  kind: person
+  gender: male
+  notes: author of the Monogatari Series
+  locked: true
+- jp: ヴオファン
+  en: Vofan
+  kind: person
+  gender: male
+  notes: illustrator of the Monogatari Series
+  locked: true
+- jp: VOFAN
+  en: Vofan
+  kind: person
+  gender: male
+  notes: illustrator of the Monogatari Series
+  locked: true

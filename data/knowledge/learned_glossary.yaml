@@ -7,7 +7,7 @@ terms:
   en: Clive
   kind: person
   confidence: 1.0
-  seen: 219
+  seen: 220
   gender: male
   notes: Clive Grimoire
   locked: true
@@ -15,7 +15,7 @@ terms:
   en: Lucy
   kind: person
   confidence: 1.0
-  seen: 149
+  seen: 150
   gender: female
   notes: Lucy Greyrat
   locked: true
@@ -23,7 +23,7 @@ terms:
   en: Rudeus
   kind: person
   confidence: 1.0
-  seen: 99
+  seen: 100
   gender: male
   notes: protagonist
   locked: true
@@ -31,7 +31,7 @@ terms:
   en: Lara
   kind: person
   confidence: 1.0
-  seen: 91
+  seen: 92
   gender: female
   notes: Rudeus & Roxy's eldest daughter (Lara Greyrat)
   locked: true
@@ -39,7 +39,7 @@ terms:
   en: Aisha
   kind: person
   confidence: 1.0
-  seen: 85
+  seen: 86
   gender: female
   notes: Lilia's daughter, Rudeus's half-sister
   locked: true
@@ -47,14 +47,14 @@ terms:
   en: Asura
   kind: place
   confidence: 1.0
-  seen: 85
+  seen: 86
   notes: Asura Kingdom
   locked: true
 - jp: アルス
   en: Ars
   kind: person
   confidence: 1.0
-  seen: 51
+  seen: 52
   gender: male
   notes: Rudeus & Eris's son (Ars Greyrat)
   locked: true
@@ -62,14 +62,14 @@ terms:
   en: Asura Kingdom
   kind: place
   confidence: 1.0
-  seen: 49
+  seen: 50
   notes: major human kingdom
   locked: true
 - jp: ペルギウス
   en: Perugius
   kind: person
   confidence: 1.0
-  seen: 49
+  seen: 50
   gender: male
   notes: Armored Dragon King Perugius Dola
   locked: true
@@ -77,42 +77,42 @@ terms:
   en: Ranoa
   kind: place
   confidence: 1.0
-  seen: 49
+  seen: 50
   notes: Kingdom of Ranoa
   locked: true
 - jp: ラノア魔法大学
   en: Ranoa University of Magic
   kind: place
   confidence: 1.0
-  seen: 39
+  seen: 40
   notes: magic university
   locked: true
 - jp: ミリス
   en: Millis
   kind: place
   confidence: 1.0
-  seen: 33
+  seen: 34
   notes: Millis Continent / Holy Country
   locked: true
 - jp: 王立学校
   en: Royal Academy
   kind: place
   confidence: 1.0
-  seen: 29
+  seen: 30
   notes: Asura Royal Academy
   locked: true
 - jp: アスラ王立学校
   en: Asura Royal Academy
   kind: place
   confidence: 1.0
-  seen: 27
+  seen: 28
   notes: royal school in Asura Kingdom
   locked: true
 - jp: ナナホシ
   en: Nanahoshi
   kind: person
   confidence: 1.0
-  seen: 27
+  seen: 28
   gender: female
   notes: Shizuka Nanahoshi, Japanese summonee
   locked: true
@@ -120,14 +120,14 @@ terms:
   en: Greyrat
   kind: person
   confidence: 1.0
-  seen: 25
+  seen: 26
   notes: family surname
   locked: true
 - jp: 赤ママ
   en: Red Mama
   kind: title
   confidence: 1.0
-  seen: 25
+  seen: 26
   gender: female
   notes: Nickname for a character, likely a mother figure.
   locked: true
@@ -135,7 +135,7 @@ terms:
   en: Elinalise
   kind: person
   confidence: 1.0
-  seen: 21
+  seen: 22
   gender: female
   notes: Elinalise Dragonroad, Sylphie's grandmother, Cliff's wife
   locked: true
@@ -143,14 +143,14 @@ terms:
   en: Lucy's Melancholy
   kind: title
   confidence: 1.0
-  seen: 19
+  seen: 20
   notes: Redundancy Vol. 4 chapter focusing on Lucy Greyrat's marriage to Clive Grimoire
   locked: true
 - jp: ジーク
   en: Sieg
   kind: person
   confidence: 1.0
-  seen: 17
+  seen: 18
   gender: male
   notes: Sieghart Saladin Greyrat, Rudeus & Sylphie's son
   locked: true
@@ -158,7 +158,7 @@ terms:
   en: Orsted
   kind: person
   confidence: 1.0
-  seen: 15
+  seen: 16
   gender: male
   notes: Dragon God
   locked: true
@@ -168,21 +168,21 @@ terms:
   en: Greyrat family
   kind: organization
   confidence: 1.0
-  seen: 15
+  seen: 16
   notes: noble house
   locked: true
 - jp: ナナホシのグルメ
   en: Nanahoshi's Gourmet
   kind: title
   confidence: 1.0
-  seen: 15
+  seen: 16
   notes: Redundancy Vol. 4 chapter told from Nanahoshi's perspective on Chaos Breaker
   locked: true
 - jp: レオ
   en: Leo
   kind: creature
   confidence: 1.0
-  seen: 15
+  seen: 16
   gender: male
   notes: Sacred Beast, Greyrat family guardian dog
   locked: true
@@ -190,7 +190,7 @@ terms:
   en: Blue Mama
   kind: person
   confidence: 1.0
-  seen: 13
+  seen: 14
   gender: female
   notes: children's nickname for Roxy
   locked: true
@@ -198,7 +198,7 @@ terms:
   en: Cliff
   kind: person
   confidence: 1.0
-  seen: 11
+  seen: 12
   gender: male
   notes: Cliff Grimoire
   locked: true
@@ -206,7 +206,7 @@ terms:
   en: Sylvaril
   kind: person
   confidence: 1.0
-  seen: 11
+  seen: 12
   gender: female
   notes: Perugius's familiar, Sylvaril of the Void
   locked: true
@@ -214,14 +214,14 @@ terms:
   en: Church of Millis
   kind: organization
   confidence: 1.0
-  seen: 11
+  seen: 12
   notes: Millis religion
   locked: true
 - jp: ルロイ
   en: Leroy
   kind: person
   confidence: 1.0
-  seen: 11
+  seen: 12
   gender: male
   notes: Leroy Greyrat, Ars & Aisha's son
   locked: true
@@ -229,7 +229,7 @@ terms:
   en: Ariel
   kind: person
   confidence: 1.0
-  seen: 9
+  seen: 10
   gender: female
   notes: Ariel Anemoi Asura
   locked: true
@@ -237,14 +237,14 @@ terms:
   en: Chaos Breaker
   kind: place
   confidence: 1.0
-  seen: 9
+  seen: 10
   notes: Perugius's floating fortress
   locked: true
 - jp: シルフィ
   en: Sylphie
   kind: person
   confidence: 1.0
-  seen: 9
+  seen: 10
   gender: female
   notes: Sylphiette's nickname
   locked: true
@@ -252,7 +252,7 @@ terms:
   en: Man-God
   kind: person
   confidence: 1.0
-  seen: 9
+  seen: 10
   gender: male
   notes: enigmatic entity in dreams
   locked: true
@@ -260,14 +260,14 @@ terms:
   en: Water Saint-tier
   kind: skill
   confidence: 1.0
-  seen: 9
+  seen: 10
   notes: magic tier
   locked: true
 - jp: 獣族
   en: beastfolk
   kind: creature
   confidence: 1.0
-  seen: 9
+  seen: 10
   notes: A race or group of creatures
   locked: true
   alternates:
@@ -276,7 +276,7 @@ terms:
   en: Clive Grimoire
   kind: person
   confidence: 1.0
-  seen: 7
+  seen: 8
   gender: male
   notes: Cliff & Elinalise's son
   locked: true
@@ -284,21 +284,21 @@ terms:
   en: Holy Country of Millis
   kind: place
   confidence: 1.0
-  seen: 7
+  seen: 8
   notes: holy nation
   locked: true
 - jp: ラプラス戦役
   en: Laplace War
   kind: term
   confidence: 1.0
-  seen: 7
+  seen: 8
   notes: historical war
   locked: true
 - jp: リーリャ
   en: Lilia
   kind: person
   confidence: 1.0
-  seen: 7
+  seen: 8
   gender: female
   notes: Greyrat maid / Aisha's mother
   locked: true
@@ -306,7 +306,7 @@ terms:
   en: Lucy Greyrat
   kind: person
   confidence: 1.0
-  seen: 7
+  seen: 8
   gender: female
   notes: Rudeus & Sylphie's eldest daughter
   locked: true
@@ -314,7 +314,7 @@ terms:
   en: Shizuka Nanahoshi
   kind: person
   confidence: 1.0
-  seen: 7
+  seen: 8
   gender: female
   notes: Protagonist's full name
   locked: true
@@ -322,21 +322,21 @@ terms:
   en: Water King-tier
   kind: skill
   confidence: 1.0
-  seen: 7
+  seen: 8
   notes: magic tier
   locked: true
 - jp: 水聖級魔術
   en: Water Saint-tier magic
   kind: skill
   confidence: 1.0
-  seen: 7
+  seen: 8
   notes: magic tier
   locked: true
 - jp: 治癒魔術
   en: Healing magic
   kind: skill
   confidence: 1.0
-  seen: 7
+  seen: 8
   notes: magic school
   locked: true
   alternates:
@@ -345,21 +345,21 @@ terms:
   en: black tea
   kind: item
   confidence: 1.0
-  seen: 7
+  seen: 8
   notes: beverage (NOT green tea)
   locked: true
 - jp: アスラ王国王立学校
   en: Asura Royal Academy
   kind: place
   confidence: 1.0
-  seen: 5
+  seen: 6
   notes: royal school in Asura Kingdom
   locked: true
 - jp: アリエル・アネモイ・アスラ
   en: Ariel Anemoi Asura
   kind: person
   confidence: 1.0
-  seen: 5
+  seen: 6
   gender: female
   notes: Queen/King of the Asura Kingdom
   locked: true
@@ -367,28 +367,28 @@ terms:
   en: Yellowsnake
   kind: organization
   confidence: 1.0
-  seen: 5
+  seen: 6
   notes: House Yellowsnake
   locked: true
 - jp: イエロースネーク家
   en: Yellowsnake family
   kind: organization
   confidence: 1.0
-  seen: 5
+  seen: 6
   notes: high noble house managing Asura's treasury
   locked: true
 - jp: ウォーターボール
   en: Waterball
   kind: skill
   confidence: 1.0
-  seen: 5
+  seen: 6
   notes: basic water spell
   locked: true
 - jp: エドワード
   en: Edward
   kind: person
   confidence: 1.0
-  seen: 5
+  seen: 6
   gender: male
   notes: Prince Edward Anemoi Asura
   locked: true
@@ -396,7 +396,7 @@ terms:
   en: Edward Anemoi Asura
   kind: person
   confidence: 1.0
-  seen: 5
+  seen: 6
   gender: male
   notes: Prince of Asura, Ariel's son
   locked: true
@@ -404,7 +404,7 @@ terms:
   en: Elizabeth
   kind: person
   confidence: 1.0
-  seen: 5
+  seen: 6
   gender: female
   notes: Elizabeth Topcoat
   locked: true
@@ -412,7 +412,7 @@ terms:
   en: Elizabeth Topcoat
   kind: person
   confidence: 1.0
-  seen: 5
+  seen: 6
   gender: female
   notes: noble academy student
   locked: true
@@ -420,7 +420,7 @@ terms:
   en: Eris
   kind: person
   confidence: 1.0
-  seen: 5
+  seen: 6
   gender: female
   notes: Rudeus's third wife
   locked: true
@@ -428,14 +428,14 @@ terms:
   en: katsu sandwich
   kind: item
   confidence: 1.0
-  seen: 5
+  seen: 6
   notes: breaded pork cutlet sandwich
   locked: true
 - jp: カラヴァッジョ
   en: Caravaggio
   kind: creature
   confidence: 1.0
-  seen: 5
+  seen: 6
   gender: male
   notes: horse
   locked: true
@@ -443,7 +443,7 @@ terms:
   en: Carter
   kind: person
   confidence: 1.0
-  seen: 5
+  seen: 6
   gender: male
   notes: Carter Yellowsnake
   locked: true
@@ -451,7 +451,7 @@ terms:
   en: Carter Yellowsnake
   kind: person
   confidence: 1.0
-  seen: 5
+  seen: 6
   gender: male
   notes: head of House Yellowsnake
   locked: true
@@ -459,14 +459,14 @@ terms:
   en: Cumulonimbus
   kind: skill
   confidence: 1.0
-  seen: 5
+  seen: 6
   notes: Saint-tier water spell
   locked: true
 - jp: ギレーヌ
   en: Ghislaine
   kind: person
   confidence: 1.0
-  seen: 5
+  seen: 6
   gender: female
   notes: Sword King, beastfolk swordswoman
   locked: true
@@ -474,7 +474,7 @@ terms:
   en: Chris
   kind: person
   confidence: 1.0
-  seen: 5
+  seen: 6
   gender: female
   notes: Christina Greyrat's nickname
   locked: true
@@ -482,7 +482,7 @@ terms:
   en: Christina Greyrat
   kind: person
   confidence: 1.0
-  seen: 5
+  seen: 6
   gender: female
   notes: Rudeus & Eris's youngest daughter
   locked: true
@@ -490,7 +490,7 @@ terms:
   en: Cliff Grimoire
   kind: person
   confidence: 1.0
-  seen: 5
+  seen: 6
   gender: male
   notes: Rudeus's friend, Elinalise's husband
   locked: true
@@ -498,14 +498,14 @@ terms:
   en: Great Tentacle
   kind: creature
   confidence: 1.0
-  seen: 5
+  seen: 6
   notes: monster
   locked: true
 - jp: ザノバ
   en: Zanoba
   kind: person
   confidence: 1.0
-  seen: 5
+  seen: 6
   gender: male
   notes: Zanoba Shirone, Rudeus's friend
   locked: true
@@ -513,7 +513,7 @@ terms:
   en: Sylphiette
   kind: person
   confidence: 1.0
-  seen: 5
+  seen: 6
   gender: female
   notes: Rudeus's first wife
   locked: true
@@ -521,21 +521,21 @@ terms:
   en: Superd
   kind: creature
   confidence: 1.0
-  seen: 5
+  seen: 6
   notes: Superd race
   locked: true
 - jp: スペルド族
   en: Superd
   kind: creature
   confidence: 1.0
-  seen: 5
+  seen: 6
   notes: demon warrior race
   locked: true
 - jp: ゼニス
   en: Zenith
   kind: person
   confidence: 1.0
-  seen: 5
+  seen: 6
   gender: female
   notes: Rudeus's mother
   locked: true
@@ -543,7 +543,7 @@ terms:
   en: Somal
   kind: person
   confidence: 1.0
-  seen: 5
+  seen: 6
   gender: male
   notes: Buena village boy
   locked: true
@@ -551,21 +551,21 @@ terms:
   en: Topcoat
   kind: organization
   confidence: 1.0
-  seen: 5
+  seen: 6
   notes: House Topcoat
   locked: true
 - jp: トップコート家
   en: Topcoat family
   kind: organization
   confidence: 1.0
-  seen: 5
+  seen: 6
   notes: Asura noble house
   locked: true
 - jp: ノルン
   en: Norn
   kind: person
   confidence: 1.0
-  seen: 5
+  seen: 6
   gender: female
   notes: Zenith's daughter, Rudeus's sister
   locked: true
@@ -573,7 +573,7 @@ terms:
   en: Paul
   kind: person
   confidence: 1.0
-  seen: 5
+  seen: 6
   gender: male
   notes: Rudeus's father
   locked: true
@@ -581,7 +581,7 @@ terms:
   en: Paul Greyrat
   kind: person
   confidence: 1.0
-  seen: 5
+  seen: 6
   gender: male
   notes: Rudeus's father
   locked: true
@@ -589,56 +589,56 @@ terms:
   en: Healing
   kind: skill
   confidence: 1.0
-  seen: 5
+  seen: 6
   notes: healing spell
   locked: true
 - jp: フィットア
   en: Fittoa
   kind: place
   confidence: 1.0
-  seen: 5
+  seen: 6
   notes: Fittoa Region
   locked: true
 - jp: フィットア領
   en: Fittoa Region
   kind: place
   confidence: 1.0
-  seen: 5
+  seen: 6
   notes: region in Asura Kingdom
   locked: true
 - jp: ブエナ
   en: Buena
   kind: place
   confidence: 1.0
-  seen: 5
+  seen: 6
   notes: Buena Village
   locked: true
 - jp: ブエナ村
   en: Buena Village
   kind: place
   confidence: 1.0
-  seen: 5
+  seen: 6
   notes: village in Fittoa Region
   locked: true
 - jp: ミグルド
   en: Migurd
   kind: creature
   confidence: 1.0
-  seen: 5
+  seen: 6
   notes: Migurd race
   locked: true
 - jp: ミグルド族
   en: Migurd
   kind: creature
   confidence: 1.0
-  seen: 5
+  seen: 6
   notes: Roxy's demon race
   locked: true
 - jp: リリ
   en: Lily
   kind: person
   confidence: 1.0
-  seen: 5
+  seen: 6
   gender: female
   notes: Rudeus & Roxy's second daughter (Lily Greyrat)
   locked: true
@@ -646,7 +646,7 @@ terms:
   en: Rudy
   kind: person
   confidence: 1.0
-  seen: 5
+  seen: 6
   gender: male
   notes: Rudeus's nickname
   locked: true
@@ -654,7 +654,7 @@ terms:
   en: Luke
   kind: person
   confidence: 1.0
-  seen: 5
+  seen: 6
   gender: male
   notes: Luke Notos Greyrat, Ariel's knight
   locked: true
@@ -662,7 +662,7 @@ terms:
   en: Rudeus Greyrat
   kind: person
   confidence: 1.0
-  seen: 5
+  seen: 6
   gender: male
   notes: protagonist
   locked: true
@@ -670,14 +670,14 @@ terms:
   en: Roa
   kind: place
   confidence: 1.0
-  seen: 5
+  seen: 6
   notes: capital city of Fittoa Region
   locked: true
 - jp: ロキシー
   en: Roxy
   kind: person
   confidence: 1.0
-  seen: 5
+  seen: 6
   gender: female
   notes: Rudeus's second wife & magic mentor
   locked: true
@@ -685,7 +685,7 @@ terms:
   en: Viola
   kind: person
   confidence: 1.0
-  seen: 5
+  seen: 6
   gender: female
   notes: Viola Yellowsnake
   locked: true
@@ -693,7 +693,7 @@ terms:
   en: Viola Yellowsnake
   kind: person
   confidence: 1.0
-  seen: 5
+  seen: 6
   gender: female
   notes: valedictorian, Edward's fiancée
   locked: true
@@ -701,56 +701,56 @@ terms:
   en: The Three Swordsmen and the Labyrinth
   kind: title
   confidence: 1.0
-  seen: 5
+  seen: 6
   notes: in-world storybook
   locked: true
 - jp: 上級魔術
   en: Advanced-tier magic
   kind: skill
   confidence: 1.0
-  seen: 5
+  seen: 6
   notes: magic tier
   locked: true
 - jp: 中央大陸
   en: Central Continent
   kind: place
   confidence: 1.0
-  seen: 5
+  seen: 6
   notes: main continent
   locked: true
 - jp: 中級魔術
   en: Intermediate-tier magic
   kind: skill
   confidence: 1.0
-  seen: 5
+  seen: 6
   notes: magic tier
   locked: true
 - jp: 初級魔術
   en: Beginner-tier magic
   kind: skill
   confidence: 1.0
-  seen: 5
+  seen: 6
   notes: magic tier
   locked: true
 - jp: 剣神流
   en: Sword God Style
   kind: skill
   confidence: 1.0
-  seen: 5
+  seen: 6
   notes: offensive sword school
   locked: true
 - jp: 北神流
   en: North God Style
   kind: skill
   confidence: 1.0
-  seen: 5
+  seen: 6
   notes: unorthodox sword school
   locked: true
 - jp: 占命魔術
   en: Divination magic
   kind: skill
   confidence: 1.0
-  seen: 5
+  seen: 6
   notes: fate/prophecy magic
   locked: true
   alternates:
@@ -759,28 +759,28 @@ terms:
   en: summoning magic
   kind: skill
   confidence: 1.0
-  seen: 5
+  seen: 6
   notes: magic school
   locked: true
 - jp: 攻撃魔術
   en: attack magic
   kind: skill
   confidence: 1.0
-  seen: 5
+  seen: 6
   notes: magic category
   locked: true
 - jp: 水神流
   en: Water God Style
   kind: skill
   confidence: 1.0
-  seen: 5
+  seen: 6
   notes: defensive sword school
   locked: true
 - jp: 治療魔術
   en: Healing magic
   kind: skill
   confidence: 1.0
-  seen: 5
+  seen: 6
   notes: magic school
   locked: true
   alternates:
@@ -789,199 +789,199 @@ terms:
   en: mixed magic
   kind: skill
   confidence: 1.0
-  seen: 5
+  seen: 6
   notes: combined-element magic
   locked: true
 - jp: 長耳族
   en: Elves
   kind: creature
   confidence: 1.0
-  seen: 5
+  seen: 6
   notes: elf race
   locked: true
 - jp: 魔導鎧
   en: Magic Armor
   kind: item
   confidence: 1.0
-  seen: 5
+  seen: 6
   notes: Rudeus's mana-powered armor
   locked: true
 - jp: 魔族
   en: demonic races
   kind: creature
   confidence: 1.0
-  seen: 5
+  seen: 6
   notes: demon races
   locked: true
 - jp: パパ
   en: Papa
   kind: title
   confidence: 0.98
-  seen: 113
+  seen: 114
   gender: male
   notes: Nickname for a character, likely a father figure.
 - jp: アイシャ姉
   en: Aisha-nee
   kind: person
   confidence: 0.98
-  seen: 79
+  seen: 80
   gender: female
   notes: Aisha (姉 = older sister)
 - jp: 魔術
   en: Magic
   kind: skill
   confidence: 0.98
-  seen: 61
+  seen: 62
   notes: A skill or ability
 - jp: 生徒会
   en: Student Council
   kind: organization
   confidence: 0.98
-  seen: 57
+  seen: 58
   notes: The student government of the school
 - jp: 卒業式
   en: Graduation Ceremony
   kind: place
   confidence: 0.98
-  seen: 43
+  seen: 44
   notes: The event taking place in the passage
 - jp: トーナメント
   en: Tournament
   kind: organization
   confidence: 0.98
-  seen: 35
+  seen: 36
   notes: The competition Lucy won
 - jp: 味噌煮込みうどん
   en: Miso Nikomi Udon
   kind: item
   confidence: 0.98
-  seen: 33
+  seen: 34
   notes: Invented food item
 - jp: 梅
   en: ume (plum)
   kind: item
   confidence: 0.98
-  seen: 31
+  seen: 32
 - jp: 焼きおにぎり
   en: grilled rice ball
   kind: item
   confidence: 0.98
-  seen: 29
+  seen: 30
 - jp: ルーシー姉
   en: Lucy-nee
   kind: title
   confidence: 0.98
-  seen: 27
+  seen: 28
   gender: female
   notes: Nickname for a character, likely a sister figure.
 - jp: おかか
   en: okaka (dried bonito flakes)
   kind: item
   confidence: 0.98
-  seen: 25
+  seen: 26
 - jp: 首席
   en: Vice President
   kind: title
   confidence: 0.98
-  seen: 25
+  seen: 26
   notes: Lucy's position in the student council
 - jp: 麺
   en: Noodles
   kind: item
   confidence: 0.98
-  seen: 21
+  seen: 22
   notes: Invented food item
 - jp: お椀
   en: Bowl
   kind: item
   confidence: 0.98
-  seen: 19
+  seen: 20
   notes: Invented item
 - jp: 当主
   en: Head of the Family
   kind: title
   confidence: 0.98
-  seen: 19
+  seen: 20
   notes: Title for the head of a family or clan.
 - jp: 剣術
   en: Swordsmanship
   kind: skill
   confidence: 0.98
-  seen: 13
+  seen: 14
   notes: A skill or ability
 - jp: ルード傭兵団
   en: Rood Mercenary Corps
   kind: organization
   confidence: 0.98
-  seen: 11
+  seen: 12
   notes: Mercenary group, possibly a subordinate organization of Orstead-sama.
 - jp: 土鍋
   en: Earthenware Pot
   kind: item
   confidence: 0.98
-  seen: 11
+  seen: 12
   notes: Invented item
 - jp: ラノア王国
   en: Ranoa Kingdom
   kind: place
-  confidence: 0.95
-  seen: 9
+  confidence: 0.98
+  seen: 10
 - jp: 七輪
   en: hibachi (portable brazier)
   kind: item
-  confidence: 0.95
-  seen: 9
+  confidence: 0.98
+  seen: 10
 - jp: 転移魔術
   en: Dimensional Transfer Magic
   kind: skill
-  confidence: 0.95
-  seen: 9
+  confidence: 0.98
+  seen: 10
   notes: Magic for transferring between worlds
 - jp: おたま
   en: Ladle
   kind: item
-  confidence: 0.92
-  seen: 7
+  confidence: 0.98
+  seen: 8
   notes: Invented item
 - jp: アスラ貴族
   en: Asura nobility
   kind: organization
-  confidence: 0.92
-  seen: 7
+  confidence: 0.98
+  seen: 8
 - jp: チャンピオン
   en: Champion
   kind: title
-  confidence: 0.92
-  seen: 7
+  confidence: 0.98
+  seen: 8
   notes: Lucy's title after winning the tournament
 - jp: 儀式
   en: Ritual
   kind: term
-  confidence: 0.92
-  seen: 7
+  confidence: 0.98
+  seen: 8
   notes: A ceremony or ritual Lala will undergo
 - jp: 救世主
   en: Savior
   kind: title
-  confidence: 0.92
-  seen: 7
+  confidence: 0.98
+  seen: 8
   notes: A title or role Lala is destined for
 - jp: 時間のスケアコート
   en: Time Scarecrow
   kind: person
-  confidence: 0.92
-  seen: 7
+  confidence: 0.98
+  seen: 8
   gender: male
   notes: Pergius's subordinate with time-stopping ability
 - jp: 時間停止能力
   en: Time Stop Ability
   kind: skill
-  confidence: 0.92
-  seen: 7
+  confidence: 0.98
+  seen: 8
   notes: Ability to stop time
 - jp: 菜箸
   en: Chopsticks
   kind: item
-  confidence: 0.92
-  seen: 7
+  confidence: 0.98
+  seen: 8
   notes: Invented item

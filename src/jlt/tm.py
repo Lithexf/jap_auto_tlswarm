@@ -106,6 +106,19 @@ def detect_series(
         or any(k in sample for k in ("ナツキ・スバル", "ロズワール", "魔女教", "死に戻り"))
     ):
         return "rezero"
+    if (
+        any(
+            k in book_hay
+            for k in (
+                "monogatari", "物語シリーズ", "化物語", "傷物語", "偽物語", "猫物語",
+                "傾物語", "花物語", "囮物語", "鬼物語", "恋物語", "憑物語",
+                "暦物語", "終物語", "愚物語", "業物語", "撫物語", "結物語",
+                "忍物語", "宵物語", "余物語", "扇物語", "死物語", "戦物語", "短物語",
+            )
+        )
+        or any(k in sample for k in ("阿良々木", "戦場ヶ原", "羽川翼", "忍野メメ", "八九寺真宵"))
+    ):
+        return "monogatari"
 
     # 2. Only fall back to an explicitly chosen glossary file (ignoring 'auto' / 'none').
     gl_raw = (glossary_file or "").strip()
@@ -115,6 +128,8 @@ def detect_series(
             return "mushoku"
         if any(k in gl_low for k in ("rezero", "re_zero", "re:zero")):
             return "rezero"
+        if "monogatari" in gl_low:
+            return "monogatari"
         stem = Path(gl_raw).stem.lower()
         for suf in ("_official", "_glossary", "-official", "-glossary"):
             if stem.endswith(suf):

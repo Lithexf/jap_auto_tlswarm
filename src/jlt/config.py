@@ -73,6 +73,8 @@ DEFAULTS: dict[str, Any] = {
         "enabled": True,
         "model": None,
         "user_file": "auto",
+        "web_lookup": True,
+        "web_cache_dir": "data/glossaries/web_cache",
         "min_occurrences": 3,
         "max_terms": 200,
         "sample_chunks": 10,

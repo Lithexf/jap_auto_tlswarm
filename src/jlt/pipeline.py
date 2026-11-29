@@ -23,6 +23,7 @@ from .stages.translate import run_ensemble
 from .store import Store
 from .textutil import clean_model_output, has_japanese
 from .tm import OfficialTM, detect_series
+from .web_glossary import fetch_web_glossary
 
 log = logging.getLogger("jlt.pipeline")
 
@@ -111,6 +112,10 @@ def ingest_into_store(
         "chapters_spec": eff_chapters,
         "skip_spec": eff_skip,
     }
+    if book.ruby_readings:
+        import json
+
+        meta["ruby_readings"] = json.dumps(book.ruby_readings, ensure_ascii=False)
     if migrating:
         res = store.save_document_preserving_progress(meta=meta, chapter_titles=titles, blocks=blocks, chunks=chunks)
         # Re-scan newly added chapters for glossary terms (existing locked & mined terms are kept!)
@@ -432,7 +437,7 @@ def run_project(
                     float(hr.get("vram_reserve_gb", 1.8)),
                 )
 
-        # Stage 1b: Dynamic Glossary (+ auto-detected or explicit official series glossary & style_notes)
+        # Stage 1b: Dynamic Glossary (+ auto-detected official series glossary OR optional AniList/Wikipedia web lookup)
         book_title = store.get_meta("title") or ""
         sample_blocks = [b.jp for b in store.blocks() if b.kind != "scene_break"]
         sample_text = "\n".join(sample_blocks)[:10000]
@@ -442,6 +447,42 @@ def run_project(
             project_name=proj_dir.name,
             sample_text=sample_text,
         )
+        gcfg = cfg.section("glossary")
+        raw_uf = str(gcfg.get("user_file") or "").strip().lower()
+        if user_gl_path is None and gcfg.get("enabled", True) and gcfg.get("web_lookup", True) and raw_uf not in ("none", "null", "off"):
+            import json as _json
+
+            rr_dict: dict[str, str] = {}
+            raw_rr = store.get_meta("ruby_readings")
+            if raw_rr:
+                try:
+                    rr_dict = _json.loads(raw_rr)
+                except Exception:
+                    rr_dict = {}
+            cache_dir = cfg.resolve_path(gcfg.get("web_cache_dir", "data/glossaries/web_cache"))
+            web_path, web_title, web_n = fetch_web_glossary(
+                title=book_title,
+                project_name=proj_dir.name,
+                cache_dir=cache_dir,
+                name_order=str(cfg.style.get("name_order", "western")),
+                ruby_readings=rr_dict,
+            )
+            if web_path and web_path.exists():
+                user_gl_path = web_path
+                events.log_ui(
+                    log,
+                    "GLOSSARY",
+                    "Web lookup matched '%s' — loaded %d official cast/title term(s) (cached at %s).",
+                    web_title or book_title,
+                    web_n,
+                    web_path.name,
+                )
+            elif web_title and not store.get_meta("title_en"):
+                # Standalone classic/literary book with Wikipedia EN title (no character list)
+                events.log_ui(log, "GLOSSARY", "Web lookup matched official English title: %s -> %s", book_title, web_title)
+                if not any(ch.isdigit() or ch in "上下中巻" for ch in book_title):
+                    store.set_meta("title_en", web_title)
+
         if user_gl_path and user_gl_path.exists():
             events.log_ui(log, "GLOSSARY", "Series glossary active: %s", user_gl_path.name)
             extra_notes = Glossary.load_style_notes(user_gl_path)
@@ -450,11 +491,12 @@ def run_project(
                 if extra_notes not in cur_notes:
                     cfg.style["notes"] = f"{cur_notes} {extra_notes}".strip()
                     events.log_ui(log, "GLOSSARY", "Loaded series style notes from %s", user_gl_path.name)
-        elif str(cfg.section("glossary").get("user_file") or "").strip().lower() == "auto":
+        elif raw_uf == "auto":
             events.log_ui(
                 log,
                 "GLOSSARY",
-                "New/standalone series detected — mining fresh book-specific glossary & growing local Knowledge Base.",
+                "New/standalone series — using EPUB furigana + offline SudachiPy dictionary + %s to mine fresh glossary.",
+                cfg.model(gcfg["model"]).tag if gcfg.get("model") else "LLM",
             )
 
         # Determine adjacent-stage model reuse pairs to avoid redundant VRAM unload/reload.

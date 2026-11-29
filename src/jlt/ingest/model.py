@@ -27,6 +27,7 @@ class Book:
     author: str | None
     source: str
     chapters: list[Chapter] = field(default_factory=list)
+    ruby_readings: dict[str, str] = field(default_factory=dict)
 
     def stats(self) -> dict:
         paras = sum(1 for c in self.chapters for b in c.blocks if b.kind == "para")

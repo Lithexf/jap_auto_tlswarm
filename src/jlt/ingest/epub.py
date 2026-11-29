@@ -7,6 +7,7 @@ import re
 import warnings
 import xml.etree.ElementTree as ET
 import zipfile
+from collections import Counter, defaultdict
 from pathlib import Path, PurePosixPath
 
 from bs4 import BeautifulSoup, Comment, NavigableString, Tag
@@ -35,6 +36,68 @@ BLOCK_TAGS = LEAF_BLOCKS | set(HEADING_LEVELS) | {
 REMOVE_TAGS = ["rt", "rp", "rtc", "script", "style", "head", "title"]
 SKIP_TAGS = {"img", "svg", "image", "object", "video", "audio", "map", "math"}
 BR = "\u2028"  # internal line-break marker
+_KANA_READING_RE = re.compile(r"^[\u3041-\u3096\u30a1-\u30f6ー・\s\u3000]+$")
+_KANJI_RE = re.compile(r"[\u4e00-\u9fff々ヶ]")
+_BRIDGE_CHARS = {"ヶ", "ケ", "ノ", "の", "・"}
+
+
+def _ruby_parts(ruby_tag: Tag) -> tuple[str, str]:
+    """Extract (base_text, rt_reading) from a single <ruby> element without mutating it."""
+    rt_parts = [rt.get_text() for rt in ruby_tag.find_all("rt")]
+    rt = re.sub(r"[\s\u3000]+", "", "".join(rt_parts))
+    base_parts: list[str] = []
+    for desc in ruby_tag.descendants:
+        if isinstance(desc, NavigableString):
+            if any(getattr(p, "name", None) in ("rt", "rp", "rtc") for p in desc.parents):
+                continue
+            base_parts.append(str(desc))
+    base = re.sub(r"[\s\u3000]+", "", "".join(base_parts))
+    return base, rt
+
+
+def _extract_ruby_readings(soup: BeautifulSoup, counts: dict[str, Counter]) -> None:
+    """Harvest kanji->kana readings from single and contiguous adjacent <ruby> tags BEFORE stripping <rt>.
+
+    Japanese Kodansha/Kadokawa EPUBs commonly tag compound names character-by-character, e.g.
+    `<ruby>阿<rt>あ</rt></ruby><ruby>良<rt>ら</rt></ruby><ruby>々<rt>ら</rt></ruby><ruby>木<rt>ぎ</rt></ruby>`.
+    Joining adjacent <ruby> runs recovers the full name reading `阿良々木 -> あららぎ` automatically!
+    """
+    visited: set[int] = set()
+    for ruby in soup.find_all("ruby"):
+        if id(ruby) in visited:
+            continue
+        run_bases: list[str] = []
+        run_rts: list[str] = []
+        cur = ruby
+        while cur is not None:
+            if isinstance(cur, Tag) and (cur.name or "").lower() == "ruby":
+                visited.add(id(cur))
+                b, r = _ruby_parts(cur)
+                if b and r and _KANA_READING_RE.match(r):
+                    run_bases.append(b)
+                    run_rts.append(r)
+                    # Record multi-char individual ruby tag too (e.g. <ruby>戦場ヶ原<rt>せんじょうがはら</rt></ruby>)
+                    if len(b) >= 2 and _KANJI_RE.search(b):
+                        counts[b][r] += 1
+                else:
+                    break
+                cur = cur.next_sibling
+            elif isinstance(cur, NavigableString) and str(cur).strip() in _BRIDGE_CHARS:
+                nxt = cur.next_sibling
+                if isinstance(nxt, Tag) and (nxt.name or "").lower() == "ruby":
+                    bridge = str(cur).strip()
+                    run_bases.append(bridge)
+                    run_rts.append("が" if bridge in ("ヶ", "ケ") else bridge)
+                    cur = nxt
+                else:
+                    break
+            else:
+                break
+        if len(run_bases) >= 2:
+            full_base = "".join(run_bases)
+            full_rt = "".join(run_rts)
+            if 2 <= len(full_base) <= 14 and _KANJI_RE.search(full_base) and _KANA_READING_RE.match(full_rt):
+                counts[full_base][full_rt] += 1
 
 
 def _norm_ws(s: str) -> str:
@@ -248,8 +311,10 @@ def parse_epub(path: str | Path) -> Book:
         title, author, toc_href, toc_base, docs = _extract_spine_from_zip(p)
 
     chapters: list[Chapter] = []
+    ruby_counts: dict[str, Counter] = defaultdict(Counter)
     for name, content in docs:
         soup = BeautifulSoup(content, "lxml")
+        _extract_ruby_readings(soup, ruby_counts)
         for t in soup.find_all(REMOVE_TAGS):
             t.decompose()
         body = soup.body or soup
@@ -275,6 +340,7 @@ def parse_epub(path: str | Path) -> Book:
             continue
         chapters.append(Chapter(heading.text if heading else toc_title, blocks))
 
-    result = finalize(Book(title, author, str(p), chapters))
-    log.debug("EPUB parsed: %s", result.stats())
+    ruby_readings = {k: cnt.most_common(1)[0][0] for k, cnt in ruby_counts.items() if cnt}
+    result = finalize(Book(title, author, str(p), chapters, ruby_readings=ruby_readings))
+    log.debug("EPUB parsed: %s (%d ruby readings)", result.stats(), len(ruby_readings))
     return result

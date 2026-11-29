@@ -133,4 +133,10 @@ def select_chapters(
         if skipped and idx in skipped:
             continue
         kept.append(ch)
-    return Book(title=book.title, author=book.author, source=book.source, chapters=kept)
+    return Book(
+        title=book.title,
+        author=book.author,
+        source=book.source,
+        chapters=kept,
+        ruby_readings=dict(book.ruby_readings),
+    )

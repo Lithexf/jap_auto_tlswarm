@@ -58,8 +58,10 @@ style:
 
 glossary:
   enabled: true
-  model: judge14b               # alias from `models`
+  model: qwen35_9b              # Qwen 3.5 has much stronger CJK kanji/name reading accuracy than Phi-4
   user_file: "auto"             # auto (loads matching series glossary from data/glossaries/ only for that series) | path | null
+  web_lookup: true              # auto-fetch official English title & character cast from AniList / Wikipedia JP->EN (cached locally)
+  web_cache_dir: "data/glossaries/web_cache"
   min_occurrences: 3            # a term must appear this often in the book to be kept
   max_terms: 200
   sample_chunks: 10             # chunks sampled for LLM named-entity extraction
