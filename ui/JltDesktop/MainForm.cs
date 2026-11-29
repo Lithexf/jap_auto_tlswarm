@@ -198,7 +198,7 @@ public sealed class MainForm : Form
         ResumeLayout(true);
 
         LoadGlossaries();
-        RefreshOutputList();
+        UpdateOutputButtons();
 
         SizeChanged += (_, _) => OnFormResized();
         DpiChanged += (_, _) => BeginInvoke(OnFormResized);
@@ -431,6 +431,8 @@ public sealed class MainForm : Form
         foreach (ColumnHeader ch in _lvOutputs.Columns) colSum += ch.Width;
         if (colSum > _lvOutputs.ClientSize.Width + 6)
             issues.Add($"OutputsList columns overflow: sum={colSum} > clientWidth={_lvOutputs.ClientSize.Width}");
+        if (_lvOutputs.Items.Count != 0)
+            issues.Add($"OutputsList should start empty on fresh launch, found {_lvOutputs.Items.Count} item(s)");
 
         return issues;
     }
@@ -943,10 +945,18 @@ public sealed class MainForm : Form
         _btnOpenFolder.Enabled = false;
         _btnOpenFolder.Click += (_, _) => OpenSelectedOutput(folderOnly: true);
 
-        var btnRefresh = new Button { Text = "Refresh", AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink, Padding = new Padding(6, 1, 6, 1), Margin = new Padding(0, 1, 0, 1) };
-        btnRefresh.Click += (_, _) => RefreshOutputList();
+        var btnClearOut = new Button { Text = "Clear List", AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink, Padding = new Padding(6, 1, 6, 1), Margin = new Padding(0, 1, 5, 1) };
+        btnClearOut.Click += (_, _) => { _lvOutputs.Items.Clear(); UpdateOutputButtons(); };
 
-        bar.Controls.AddRange(new Control[] { _btnSaveAs, _btnOpenFile, _btnOpenFolder, btnRefresh });
+        var btnAllOutputs = new Button { Text = "Open Output Dir", AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink, Padding = new Padding(6, 1, 6, 1), Margin = new Padding(0, 1, 0, 1) };
+        btnAllOutputs.Click += (_, _) =>
+        {
+            var outRoot = Path.Combine(_bridge.RepoRoot, "output");
+            Directory.CreateDirectory(outRoot);
+            OpenPath(outRoot);
+        };
+
+        bar.Controls.AddRange(new Control[] { _btnSaveAs, _btnOpenFile, _btnOpenFolder, btnClearOut, btnAllOutputs });
 
         _lvOutputs.Dock = DockStyle.Fill;
         _lvOutputs.View = View.Details;
@@ -1213,6 +1223,8 @@ public sealed class MainForm : Form
     private void LaunchJob(bool glossaryOnly)
     {
         if (string.IsNullOrEmpty(_selectedFile)) return;
+        _lvOutputs.Items.Clear();
+        UpdateOutputButtons();
         _barOverall.Value = 0;
         _barStage.Value = 0;
         _lblStage.Text = glossaryOnly ? "Starting glossary mining..." : "Starting translation...";
@@ -1522,7 +1534,6 @@ public sealed class MainForm : Form
                     _lblStage.Text = "Stopped with errors";
                 }
                 UpdateTimingLabels();
-                RefreshOutputList();
                 break;
             }
         }
@@ -1542,47 +1553,9 @@ public sealed class MainForm : Form
             _lblStage.Text = $"Stopped (exit code {exitCode}) - checkpoint saved";
             AppendLog("WARNING", $"Process exited with code {exitCode}. Completed chunks are saved and will resume next time.");
         }
-        RefreshOutputList();
     }
 
-    // Outputs & Download
-    private void RefreshOutputList()
-    {
-        var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-        foreach (ListViewItem item in _lvOutputs.Items)
-            if (item.Tag is string p && File.Exists(p)) seen.Add(p);
-
-        var outDir = Path.Combine(_bridge.RepoRoot, "output");
-        if (Directory.Exists(outDir))
-        {
-            var files = Directory.GetFiles(outDir, "*.docx")
-                .Where(f => !f.EndsWith("_review.docx", StringComparison.OrdinalIgnoreCase))
-                .Concat(Directory.GetFiles(outDir, "*_review.yaml"))
-                .Concat(Directory.GetFiles(outDir, "*_review.json"))
-                .OrderByDescending(File.GetLastWriteTime);
-            foreach (var f in files)
-            {
-                if (!seen.Add(f)) continue;
-                var kind = f.EndsWith("_review.yaml", StringComparison.OrdinalIgnoreCase) ? "review_yaml"
-                    : f.EndsWith("_review.json", StringComparison.OrdinalIgnoreCase) ? "review_json"
-                    : "docx";
-                AddOrUpdateOutputItem(kind, f);
-            }
-        }
-        var kbDir = Path.Combine(_bridge.RepoRoot, "data", "knowledge");
-        if (Directory.Exists(kbDir))
-        {
-            foreach (var (name, kind) in new[] { ("phrase_memory.yaml", "kb_phrases"), ("learned_glossary.yaml", "kb_glossary") })
-            {
-                var p = Path.Combine(kbDir, name);
-                if (File.Exists(p) && seen.Add(p))
-                    AddOrUpdateOutputItem(kind, p);
-            }
-        }
-        UpdateOutputButtons();
-        ResizeOutputColumns();
-    }
-
+    // Outputs & Download (current session only — previous runs stay on disk without cluttering the list)
     private void AddOrUpdateOutputItem(string kind, string fullPath)
     {
         if (!File.Exists(fullPath)) return;

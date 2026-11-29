@@ -216,6 +216,9 @@ def run_project(
             )
             events.emit("project", name=proj_dir.name, proj_dir=str(proj_dir), resumed=True, **stats)
 
+        if not store.get_meta("project_name"):
+            store.set_meta("project_name", proj_dir.name)
+
         if stop_after == "ingest":
             return None
 
@@ -406,6 +409,30 @@ def run_project(
         close_logging()
 
 
+def sanitize_filename(name: str, fallback: str = "translation", max_len: int = 100) -> str:
+    """Turn a translated title/filename into a clean, Windows-safe folder & file stem."""
+    s = (name or "").strip()
+    # Replace colons cleanly with " - " so subtitles read naturally in folder/file names.
+    s = re.sub(r"\s*[:：]\s*", " - ", s)
+    # Strip forbidden filesystem characters and control chars.
+    s = re.sub(r'[<>:"/\\|?*\x00-\x1f]+', " ", s)
+    s = re.sub(r"\s+", " ", s).strip(" .-_")
+    if len(s) > max_len:
+        cut = s[:max_len].rsplit(" ", 1)[0].strip(" .-_")
+        s = cut or s[:max_len].strip(" .-_")
+    return s or fallback
+
+
+def resolve_output_stem(store: Store, proj_dir: Path) -> str:
+    """Return a clean English output stem when the input project/file name contains Japanese."""
+    raw = proj_dir.name
+    if has_japanese(raw):
+        translated = (store.get_meta("output_name_en") or store.get_meta("title_en") or "").strip()
+        if translated and not has_japanese(translated):
+            raw = translated
+    return sanitize_filename(raw, fallback=proj_dir.name)
+
+
 def export_project(
     *,
     cfg: Config,
@@ -419,7 +446,15 @@ def export_project(
 ) -> Path:
     ecfg = cfg.section("export")
     out_dir = cfg.resolve_path(cfg.section("paths").get("output_dir", "output"))
-    final_path = Path(out_path) if out_path else (out_dir / f"{proj_dir.name}.docx")
+    if out_path:
+        final_path = Path(out_path)
+        book_out_dir = final_path.parent
+    else:
+        out_stem = resolve_output_stem(store, proj_dir)
+        book_out_dir = out_dir / out_stem
+        final_path = book_out_dir / f"{out_stem}.docx"
+    book_out_dir.mkdir(parents=True, exist_ok=True)
+
     export_docx(store=store, cfg=cfg, out_path=final_path, preferred_stage=preferred_stage)
     console.print(f"[bold green]✓ Exported DOCX:[/bold green] {final_path}")
     events.emit("output", kind="docx", path=str(final_path), label=f"Translated Manuscript ({final_path.name})")
@@ -428,22 +463,31 @@ def export_project(
         store=store, cfg=cfg, out_path=proj_dir / "review.md", preferred_stage=preferred_stage
     )
     console.print(f"[dim]Review report ({n_flags} flagged block(s)): {report_path}[/dim]")
-    events.emit("output", kind="review_md", path=str(report_path), label=f"QA Review Report ({n_flags} flags)")
 
     want_review = ecfg.get("bilingual_review", True) if bilingual is None else bilingual
     rev_fmt = str(ecfg.get("review_format", "yaml")).lower()
     if want_review:
         # Never export a review/decision table as .docx — always structured YAML (or JSON).
         if rev_fmt in ("yaml", "yml", "both") or rev_fmt not in ("json",):
-            y_path = final_path.with_name(f"{final_path.stem}_review.yaml")
+            y_path = book_out_dir / f"{final_path.stem}_review.yaml"
             export_review_trace(store=store, cfg=cfg, out_path=y_path, fmt="yaml", preferred_stage=preferred_stage)
             console.print(f"[green]✓ Review trace (YAML):[/green] {y_path}")
             events.emit("output", kind="review_yaml", path=str(y_path), label=f"Review Trace YAML ({y_path.name})")
         if rev_fmt in ("json", "both"):
-            j_path = final_path.with_name(f"{final_path.stem}_review.json")
+            j_path = book_out_dir / f"{final_path.stem}_review.json"
             export_review_trace(store=store, cfg=cfg, out_path=j_path, fmt="json", preferred_stage=preferred_stage)
             console.print(f"[green]✓ Review trace (JSON):[/green] {j_path}")
             events.emit("output", kind="review_json", path=str(j_path), label=f"Review Trace JSON ({j_path.name})")
+
+    # Copy project glossary YAML alongside the book outputs so all YAMLs + DOCX live together in one folder.
+    proj_glossary = proj_dir / "glossary.yaml"
+    if proj_glossary.exists():
+        import shutil
+
+        gl_out = book_out_dir / f"{final_path.stem}_glossary.yaml"
+        if proj_glossary.resolve() != gl_out.resolve():
+            shutil.copy2(proj_glossary, gl_out)
+        events.emit("output", kind="glossary", path=str(gl_out), label=f"Book Glossary YAML ({gl_out.name})")
 
     # Extend & refine local Knowledge Base with verified terms, phrases, and Judge/Editor decisions!
     kcfg = cfg.section("knowledge")

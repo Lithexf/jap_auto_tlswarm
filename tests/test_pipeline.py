@@ -309,6 +309,10 @@ class FakeOllama:
         sys_msg = messages[0]["content"] if len(messages) > 1 else ""
         user_msg = messages[-1]["content"]
 
+        # Book filename translation
+        if "book filename" in user_msg.lower():
+            return ChatResult(text="Mushoku Tensei: Redundancy Vol. 4 - Rifujin na Magonote", eval_tokens=10, eval_seconds=0.1)
+
         # Book title translation
         if "book title" in user_msg.lower():
             return ChatResult(text="Dawn of the Kingdom", eval_tokens=5, eval_seconds=0.1)
@@ -684,22 +688,55 @@ class TestEndToEndMockedPipeline(unittest.TestCase):
             unloads = [ev for ev in fake.events if ev[0] == "unload"]
             self.assertEqual(len(loads), len(unloads))
 
-            # Resume without a time limit -> completes the remaining work and exports ONLY manuscript .docx + review .yaml
+            # Resume without a time limit -> completes the remaining work into a named per-book output subfolder!
             calls_after_pause = fake.chat_calls
+            cfg.section("paths")["output_dir"] = str(Path(td) / "out")
             with patch("jlt.pipeline.OllamaClient.from_config", return_value=fake):
                 final_path = run_project(
                     cfg=cfg,
                     proj_dir=proj,
                     book=None,
-                    out_path=out_docx,
+                    out_path=None,
                     bilingual=True,
                     max_runtime_hours=0,
                 )
-            self.assertEqual(final_path, out_docx)
+            expected_dir = Path(td) / "out" / "sched_book"
+            expected_docx = expected_dir / "sched_book.docx"
+            self.assertEqual(final_path, expected_docx)
             self.assertGreater(fake.chat_calls, calls_after_pause)
-            self.assertTrue(out_docx.exists())
-            self.assertTrue(out_docx.with_name("sched_book_review.yaml").exists())
-            self.assertFalse(out_docx.with_name("sched_book_review.docx").exists())
+            self.assertTrue(expected_docx.exists())
+            self.assertTrue((expected_dir / "sched_book_review.yaml").exists())
+            self.assertTrue((expected_dir / "sched_book_glossary.yaml").exists())
+            self.assertFalse((expected_dir / "sched_book_review.docx").exists())
+
+    def test_japanese_filename_translated_for_output_folder_and_files(self):
+        from jlt.pipeline import sanitize_filename
+
+        self.assertEqual(
+            sanitize_filename('Mushoku Tensei: Redundancy Vol. 4 / "Test"?'),
+            "Mushoku Tensei - Redundancy Vol. 4 Test",
+        )
+
+        cfg = load_config("config.yaml")
+        sample_jp = "第一章　始まり\n\nエミリアは静かに窓の外を見つめていた。"
+        book = load_text(sample_jp, title="無職転生 ～蛇足編～ 4")
+
+        with tempfile.TemporaryDirectory() as td:
+            proj = Path(td) / "work" / "無職転生_蛇足編_4_理不尽な孫の手"
+            cfg.section("paths")["output_dir"] = str(Path(td) / "out")
+            cfg.section("knowledge")["dir"] = str(Path(td) / "kb")
+            fake = FakeOllama()
+            with patch("jlt.pipeline.OllamaClient.from_config", return_value=fake):
+                final_path = run_project(cfg=cfg, proj_dir=proj, book=book, out_path=None, bilingual=True)
+
+            expected_stem = "Mushoku Tensei - Redundancy Vol. 4 - Rifujin na Magonote"
+            expected_dir = Path(td) / "out" / expected_stem
+            self.assertEqual(final_path, expected_dir / f"{expected_stem}.docx")
+            self.assertTrue(final_path.exists())
+            self.assertTrue((expected_dir / f"{expected_stem}_review.yaml").exists())
+            self.assertTrue((expected_dir / f"{expected_stem}_glossary.yaml").exists())
+            self.assertFalse(any(ord(c) > 127 for c in final_path.name))
+            self.assertFalse(any(ord(c) > 127 for c in expected_dir.name))
 
 
 if __name__ == "__main__":

@@ -381,9 +381,28 @@ def glossary_classify_messages(candidates: Sequence[tuple[str, int, str]], style
     return [{"role": "system", "content": GLOSSARY_SYSTEM}, {"role": "user", "content": user}]
 
 
-def title_messages(title: str) -> list[dict]:
+def title_messages(title: str, terms: Sequence = ()) -> list[dict]:
+    extra = ""
+    if terms:
+        extra = " Use these official English names/terms: " + "; ".join(f"{t.jp} = {t.en}" for t in terms[:12]) + "."
     return [{
         "role": "user",
-        "content": "Translate this Japanese book title into English as it would appear on the cover of a published "
-                   f"English edition. Output only the English title.\n\n{title}",
+        "content": (
+            "Translate this Japanese book title into English as it would appear on the cover of a published "
+            f"English edition.{extra} Output ONLY the English title — no quotes, no Japanese, no notes.\n\n{title}"
+        ),
+    }]
+
+
+def filename_messages(name: str, terms: Sequence = ()) -> list[dict]:
+    extra = ""
+    if terms:
+        extra = " Use these official English names/terms: " + "; ".join(f"{t.jp} = {t.en}" for t in terms[:12]) + "."
+    return [{
+        "role": "user",
+        "content": (
+            "Translate this Japanese book filename into a clean, concise English filename title "
+            f"(keep any volume/part numbers or author name cleanly).{extra} "
+            f"Output ONLY the English title — no file extension, no quotes, no Japanese, no explanation.\n\n{name}"
+        ),
     }]

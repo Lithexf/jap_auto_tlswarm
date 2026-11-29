@@ -9,7 +9,7 @@ from ..config import Config, ModelSpec, TranslatorSpec, stable_hash
 from ..glossary import Glossary
 from ..ollama_client import ChatResult, OllamaClient, OllamaError
 from ..progress import StageTracker, console
-from ..prompts import PROMPT_VERSION, title_messages, translategemma_messages, translator_messages
+from ..prompts import PROMPT_VERSION, filename_messages, title_messages, translategemma_messages, translator_messages
 from ..store import Chunk, SBlock, Store
 from ..textutil import (
     clean_model_output,
@@ -301,13 +301,38 @@ def run_translator(
         title_jp = store.get_meta("title") or ""
         if title_jp and has_japanese(title_jp) and not store.get_meta("title_en"):
             try:
-                tres = client.chat(active, title_messages(title_jp), temperature=0.2, num_predict=96)
+                t_terms = glossary.match_text(title_jp)
+                tres = client.chat(active, title_messages(title_jp, terms=t_terms), temperature=0.2, num_predict=96)
                 t_en = normalize_english(collapse_paragraph(clean_model_output(tres.text))).strip('"\'“”')
                 if t_en and not has_japanese(t_en):
                     store.set_meta("title_en", t_en)
                     events.log_ui(log, ui_lvl, "[%s %s] Book title: %s -> %s", t_tag, translator.name, title_jp, t_en)
             except OllamaError:
                 pass
+
+        proj_name = store.get_meta("project_name") or ""
+        if proj_name and has_japanese(proj_name) and not store.get_meta("output_name_en"):
+            norm_proj = "".join(ch for ch in proj_name if not ch.isspace() and ch != "_")
+            norm_title = "".join(ch for ch in title_jp if not ch.isspace() and ch != "_")
+            existing_title_en = (store.get_meta("title_en") or "").strip()
+            if existing_title_en and not has_japanese(existing_title_en) and norm_proj == norm_title:
+                store.set_meta("output_name_en", existing_title_en)
+                events.log_ui(log, ui_lvl, "[%s %s] Output filename: %s -> %s", t_tag, translator.name, proj_name, existing_title_en)
+            else:
+                try:
+                    f_terms = glossary.match_text(proj_name)
+                    fres = client.chat(
+                        active,
+                        filename_messages(proj_name.replace("_", " "), terms=f_terms),
+                        temperature=0.2,
+                        num_predict=96,
+                    )
+                    fn_en = normalize_english(collapse_paragraph(clean_model_output(fres.text))).strip('"\'“”')
+                    if fn_en and not has_japanese(fn_en):
+                        store.set_meta("output_name_en", fn_en)
+                        events.log_ui(log, ui_lvl, "[%s %s] Output filename: %s -> %s", t_tag, translator.name, proj_name, fn_en)
+                except OllamaError:
+                    pass
 
         label = f"Translate ({translator.name})"
         with StageTracker(label, active.tag, len(chunks)) as bar:
