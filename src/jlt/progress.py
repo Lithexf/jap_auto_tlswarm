@@ -152,10 +152,11 @@ def setup_logging(log_file: Path | None = None, verbose: bool = False) -> None:
 class StageTracker:
     """Live progress bar showing stage, active model, chunks completed, elapsed, ETA, and tok/s."""
 
-    def __init__(self, label: str, model_tag: str, total: int):
+    def __init__(self, label: str, model_tag: str, total: int, *, detail: str = ""):
         self.label = label
         self.model_tag = model_tag
         self.total = max(1, total)
+        self.detail = detail
         self.completed = 0
         self.initial_done = 0
         self.tokens = 0
@@ -184,7 +185,7 @@ class StageTracker:
             self._task_id = self._progress.add_task(
                 self.label, total=self.total, stage=self.label, model=self.model_tag, rate=""
             )
-        events.begin_stage(self.label, self.model_tag, self.total, done=0)
+        events.begin_stage(self.label, self.model_tag, self.total, done=0, detail=self.detail)
         return self
 
     def advance(self, n: int = 1, *, eval_tokens: int = 0, eval_seconds: float = 0.0, note: str = "") -> None:

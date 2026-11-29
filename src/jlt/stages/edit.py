@@ -415,7 +415,7 @@ def run_editor(
 
     if not pending_windows:
         console.print(f"[green]✓[/green] Editor: already up to date ({len(chunks)} chunks).")
-        events.skip_stage("Editorial Pass")
+        events.skip_stage("Editorial Pass", reason="already saved in checkpoint")
         return
 
     spec = cfg.model(ecfg["model"])

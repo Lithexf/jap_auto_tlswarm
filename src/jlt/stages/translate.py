@@ -476,13 +476,14 @@ def run_translator(
         )
 
     if not pending:
-        msg = (
-            f"all {len(chunks)} chunks clean/agreed (selective skip)"
-            if (translator.selective and selective_skipped)
-            else f"already up to date ({len(chunks)} chunks)"
-        )
+        if translator.selective and selective_skipped:
+            msg = f"all {len(chunks)} chunks clean/agreed (selective skip)"
+            skip_reason = f"T1 & T2 agreed on all {len(chunks)} chunks"
+        else:
+            msg = f"already up to date ({len(chunks)} chunks)"
+            skip_reason = "already saved in checkpoint"
         console.print(f"[green]✓[/green] Translator [bold]{translator.name}[/bold] ({translator.model.tag}): {msg}.")
-        events.skip_stage(f"Translate ({translator.name})")
+        events.skip_stage(f"Translate ({translator.name})", reason=skip_reason)
         return
 
     existing = store.translations("translate", translator.name)
@@ -510,7 +511,12 @@ def run_translator(
 
         label = f"Translate ({translator.name})"
         total_for_bar = len(pending) if translator.selective else len(chunks)
-        with StageTracker(label, active.tag, total_for_bar) as bar:
+        stage_detail = (
+            f"{len(pending)}/{len(chunks)} disputed/flagged chunk(s)"
+            if translator.selective
+            else ""
+        )
+        with StageTracker(label, active.tag, total_for_bar, detail=stage_detail) as bar:
             already_done = 0 if translator.selective else (len(chunks) - len(pending))
             if already_done:
                 bar.set_done(already_done)

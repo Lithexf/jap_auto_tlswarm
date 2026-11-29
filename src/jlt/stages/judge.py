@@ -631,7 +631,7 @@ def run_judge(
 
     if not pending:
         console.print(f"[green]✓[/green] Judge: already up to date ({len(chunks)} chunks).")
-        events.skip_stage("Judge & Synthesize")
+        events.skip_stage("Judge & Synthesize", reason="already saved in checkpoint")
         return
 
     existing = store.translations("judge", "")

@@ -147,7 +147,7 @@ def configure_stages(stages: list[tuple[str, float]], *, est_total_s: float | No
     )
 
 
-def begin_stage(label: str, model: str, total: int, done: int = 0) -> None:
+def begin_stage(label: str, model: str, total: int, done: int = 0, *, detail: str = "") -> None:
     global _stage_index, _current_weight, _stage_start_time, _current_stage_label, _current_stage_is_glossary
     _stage_index += 1
     idx = _stage_index - 1
@@ -167,6 +167,7 @@ def begin_stage(label: str, model: str, total: int, done: int = 0) -> None:
         model=model,
         done=done,
         total=total,
+        detail=detail,
         overall_pct=round(overall, 2),
         total_elapsed_s=round(total_elapsed_seconds(), 1),
         total_eta_s=None if tot_eta is None else round(tot_eta, 1),
@@ -232,8 +233,8 @@ def finish_stage(label: str) -> None:
     )
 
 
-def skip_stage(label: str) -> None:
-    """Advance overall progress when an already-checkpointed stage is skipped."""
+def skip_stage(label: str, *, reason: str = "") -> None:
+    """Advance overall progress when an already-checkpointed or selective stage is skipped."""
     global _stage_index, _completed_weight, _current_weight
     _stage_index += 1
     idx = _stage_index - 1
@@ -245,6 +246,7 @@ def skip_stage(label: str) -> None:
         stage_index=_stage_index,
         stage_total=_stage_total,
         label=label,
+        reason=reason,
         overall_pct=round(_completed_weight * 100.0, 2),
         total_elapsed_s=round(total_elapsed_seconds(), 1),
     )

@@ -66,11 +66,21 @@ internal sealed class SimpleBar : Control
 public sealed class MainForm : Form
 {
     private static readonly string[] SupportedExts = [".epub", ".pdf", ".txt", ".md"];
+    private static readonly string[] DefaultPipelineStages =
+    [
+        "Glossary Mining",
+        "Translate (fidelity)",
+        "Translate (literary)",
+        "Translate (balanced)",
+        "Judge & Synthesize",
+        "Editorial Pass"
+    ];
 
     private readonly PythonBridge _bridge;
     private readonly SystemMonitor _sysMon = new();
     private readonly System.Windows.Forms.Timer _telemetryTimer = new();
     private readonly System.Windows.Forms.Timer _clockTimer = new();
+    private readonly ToolTip _toolTip = new();
     private bool _telemetryBusy;
     private readonly List<(string Time, string Level, string Msg)> _logHistory = new();
     private readonly string _logsDir;
@@ -255,6 +265,7 @@ public sealed class MainForm : Form
         FormClosed += (_, _) =>
         {
             CloseSessionLogFiles();
+            _toolTip.Dispose();
             _fontNormal.Dispose();
             _fontBold.Dispose();
             _fontSmall.Dispose();
@@ -836,8 +847,8 @@ public sealed class MainForm : Form
         _btnStart.MinimumSize = new Size(146, 28);
         _btnStart.FlatStyle = FlatStyle.Flat;
         _btnStart.FlatAppearance.BorderSize = 1;
-        _btnStart.FlatAppearance.MouseOverBackColor = Color.FromArgb(30, 152, 78);
-        _btnStart.FlatAppearance.MouseDownBackColor = Color.FromArgb(19, 108, 55);
+        _btnStart.FlatAppearance.MouseOverBackColor = Color.FromArgb(44, 214, 90);
+        _btnStart.FlatAppearance.MouseDownBackColor = Color.FromArgb(22, 162, 62);
         _btnStart.Padding = new Padding(11, 2, 11, 2);
         _btnStart.Margin = new Padding(4, 0, 6, 2);
         _btnStart.Cursor = Cursors.Hand;
@@ -848,15 +859,22 @@ public sealed class MainForm : Form
         _btnGlossaryOnly.AutoSize = true;
         _btnGlossaryOnly.AutoSizeMode = AutoSizeMode.GrowAndShrink;
         _btnGlossaryOnly.Padding = new Padding(6, 2, 6, 2);
-        _btnGlossaryOnly.Margin = new Padding(0, 2, 4, 2);
+        _btnGlossaryOnly.Margin = new Padding(0, 2, 6, 2);
         _btnGlossaryOnly.Enabled = false;
         _btnGlossaryOnly.Click += (_, _) => LaunchJob(glossaryOnly: true);
 
-        _btnStop.Text = "Stop";
+        _btnStop.Text = "■  Stop";
+        _btnStop.Font = _fontStartBtn;
         _btnStop.AutoSize = true;
         _btnStop.AutoSizeMode = AutoSizeMode.GrowAndShrink;
-        _btnStop.Padding = new Padding(7, 2, 7, 2);
-        _btnStop.Margin = new Padding(0, 2, 0, 2);
+        _btnStop.MinimumSize = new Size(80, 28);
+        _btnStop.FlatStyle = FlatStyle.Flat;
+        _btnStop.FlatAppearance.BorderSize = 1;
+        _btnStop.FlatAppearance.MouseOverBackColor = Color.FromArgb(242, 62, 62);
+        _btnStop.FlatAppearance.MouseDownBackColor = Color.FromArgb(182, 28, 28);
+        _btnStop.Padding = new Padding(10, 2, 10, 2);
+        _btnStop.Margin = new Padding(0, 0, 0, 2);
+        _btnStop.Cursor = Cursors.Hand;
         _btnStop.Enabled = false;
         _btnStop.Click += async (_, _) => await _bridge.StopAsync();
 
@@ -881,14 +899,7 @@ public sealed class MainForm : Form
         _stepStrip.AutoSize = false;
         _stepStrip.WrapContents = true;
         _stepStrip.FlowDirection = FlowDirection.LeftToRight;
-        BuildStepLabels(new[]
-        {
-            "Glossary Mining",
-            "Translate (fidelity)",
-            "Translate (literary)",
-            "Judge & Synthesize",
-            "Editorial Pass"
-        });
+        BuildStepLabels(DefaultPipelineStages);
 
         var grid = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 2, RowCount = 6 };
         grid.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
@@ -1149,7 +1160,7 @@ public sealed class MainForm : Form
         _stepStrip.ResumeLayout();
     }
 
-    private void SetStepState(string stageKey, string state)
+    private void SetStepState(string stageKey, string state, string? note = null)
     {
         foreach (var (key, lbl) in _stepLabels)
         {
@@ -1158,25 +1169,36 @@ public sealed class MainForm : Form
             switch (state)
             {
                 case "running":
-                    lbl.Text = $"[RUNNING] {name}";
-                    lbl.BackColor = Color.FromArgb(40, 120, 210);
+                    lbl.Text = $"[ENGAGED] {name}";
+                    lbl.BackColor = Color.FromArgb(26, 112, 212);
                     lbl.ForeColor = Color.White;
                     lbl.Font = _fontSmallBold;
+                    _toolTip.SetToolTip(lbl, string.IsNullOrWhiteSpace(note) ? $"Engaging {name}" : $"Engaged: {note}");
                     break;
                 case "done":
                     lbl.Text = $"[DONE] {name}";
-                    lbl.BackColor = Color.FromArgb(215, 240, 220);
-                    lbl.ForeColor = Color.FromArgb(25, 105, 45);
+                    lbl.BackColor = Color.FromArgb(212, 240, 218);
+                    lbl.ForeColor = Color.FromArgb(22, 108, 44);
                     lbl.Font = _fontSmall;
+                    _toolTip.SetToolTip(lbl, $"Completed {name}");
+                    break;
+                case "skipped":
+                    lbl.Text = $"[SKIPPED] {name}";
+                    lbl.BackColor = Color.FromArgb(250, 238, 205);
+                    lbl.ForeColor = Color.FromArgb(145, 90, 12);
+                    lbl.Font = _fontSmall;
+                    _toolTip.SetToolTip(lbl, string.IsNullOrWhiteSpace(note) ? $"Skipped {name}" : $"Skipped: {note}");
                     break;
                 default:
                     lbl.Text = name;
                     lbl.BackColor = Color.FromArgb(236, 238, 242);
                     lbl.ForeColor = Color.FromArgb(90, 95, 105);
                     lbl.Font = _fontSmall;
+                    _toolTip.SetToolTip(lbl, $"Waiting: {name}");
                     break;
             }
         }
+        OnFormResized();
     }
 
     // Live hardware telemetry loop
@@ -1353,6 +1375,8 @@ public sealed class MainForm : Form
         UpdateOutputButtons();
         _barOverall.Value = 0;
         _barStage.Value = 0;
+        BuildStepLabels(DefaultPipelineStages);
+        OnFormResized();
         _lblStage.Text = glossaryOnly ? "Starting glossary mining..." : "Starting translation...";
         _lblModel.Text = "";
 
@@ -1501,7 +1525,26 @@ public sealed class MainForm : Form
                         var s = el.GetString();
                         if (!string.IsNullOrEmpty(s)) list.Add(s);
                     }
-                    if (list.Count > 0) BuildStepLabels(list);
+                    if (list.Count > 0)
+                    {
+                        bool isBench = list.Count == 1 && string.Equals(list[0], "GPU Bench", StringComparison.OrdinalIgnoreCase);
+                        if (isBench)
+                        {
+                            BuildStepLabels(list);
+                        }
+                        else
+                        {
+                            // Always keep the full 6-stage pipeline sequence visible even if a stage is disabled/skipped.
+                            var full = new List<string>(DefaultPipelineStages);
+                            foreach (var s in list)
+                            {
+                                if (!full.Any(x => string.Equals(x, s, StringComparison.OrdinalIgnoreCase)))
+                                    full.Add(s);
+                            }
+                            BuildStepLabels(full);
+                        }
+                        OnFormResized();
+                    }
                 }
                 var estTot = GetNullableDbl(d, "est_total_s");
                 if (estTot.HasValue)
@@ -1548,10 +1591,15 @@ public sealed class MainForm : Form
                 var idx = GetInt(d, "stage_index");
                 var stot = GetInt(d, "stage_total");
                 var label = GetStr(d, "label");
+                var detail = GetStr(d, "detail");
                 var total = GetInt(d, "total");
                 var done = GetInt(d, "done");
-                SetStepState(label, "running");
-                _lblStage.Text = $"Stage {idx}/{stot}: {StageDisplayName(label)}";
+                var displayName = StageDisplayName(label);
+                SetStepState(label, "running", detail);
+                _lblStage.Text = string.IsNullOrWhiteSpace(detail)
+                    ? $"Stage {idx}/{stot}: ENGAGING {displayName}"
+                    : $"Stage {idx}/{stot}: ENGAGING {displayName} — {detail}";
+                _lblStage.ForeColor = Color.FromArgb(20, 85, 175);
                 _barStage.Value = total > 0 ? done * 100.0 / total : 0;
                 _barOverall.Value = GetDbl(d, "overall_pct");
                 _stageStartedUtc = now;
@@ -1565,7 +1613,8 @@ public sealed class MainForm : Form
                     _lastTotalEtaAtUtc = now;
                 }
                 UpdateTimingLabels();
-                AppendLog("STAGE", $"Stage {idx}/{stot}: {StageDisplayName(label)} ({done}/{total})");
+                var logExtra = string.IsNullOrWhiteSpace(detail) ? "" : $" — {detail}";
+                AppendLog("STAGE", $"ENGAGING Stage {idx}/{stot}: {displayName} ({done}/{total}){logExtra}");
                 break;
             }
             case "progress":
@@ -1600,10 +1649,19 @@ public sealed class MainForm : Form
             }
             case "stage_skip":
             {
+                var idx = GetInt(d, "stage_index");
+                var stot = GetInt(d, "stage_total");
                 var label = GetStr(d, "label");
-                SetStepState(label, "done");
+                var reason = GetStr(d, "reason");
+                var displayName = StageDisplayName(label);
+                SetStepState(label, "skipped", reason);
+                _lblStage.Text = string.IsNullOrWhiteSpace(reason)
+                    ? $"Stage {idx}/{stot}: SKIPPING {displayName}"
+                    : $"Stage {idx}/{stot}: SKIPPING {displayName} — {reason}";
+                _lblStage.ForeColor = Color.FromArgb(145, 90, 12);
                 _barOverall.Value = GetDbl(d, "overall_pct");
-                AppendLog("INFO", $"Skipped completed stage: {StageDisplayName(label)}");
+                var reasonText = string.IsNullOrWhiteSpace(reason) ? "" : $" ({reason})";
+                AppendLog("STAGE", $"SKIPPING Stage {idx}/{stot}: {displayName}{reasonText}");
                 break;
             }
             case "stage_done":
@@ -1677,6 +1735,7 @@ public sealed class MainForm : Form
                     _jobCompletedOk = false;
                     _jobPausedByBudget = true;
                     _lblStage.Text = "Paused (Time Limit Reached) — Progress Saved (Click Start to Resume)";
+                    _lblStage.ForeColor = Color.FromArgb(145, 90, 12);
                     AppendLog("SUCCESS", $"Time budget reached after {FormatDuration(_finalTotalElapsedSec)}. All completed chunks & learned knowledge are saved — click 'Start Translation' anytime to resume right where you left off.");
                 }
                 else if (ok)
@@ -1686,12 +1745,14 @@ public sealed class MainForm : Form
                     _barOverall.Value = 100;
                     _barStage.Value = 100;
                     _lblStage.Text = "Completed";
+                    _lblStage.ForeColor = Color.FromArgb(22, 118, 48);
                     AppendLog("SUCCESS", $"Translation finished in {FormatDuration(_finalTotalElapsedSec)}.");
                 }
                 else
                 {
                     _jobPausedByBudget = false;
                     _lblStage.Text = "Stopped with errors";
+                    _lblStage.ForeColor = Color.FromArgb(190, 35, 35);
                 }
                 UpdateTimingLabels();
                 break;
@@ -1983,19 +2044,31 @@ public sealed class MainForm : Form
         _btnStart.Enabled = canStart;
         if (canStart)
         {
-            _btnStart.BackColor = Color.FromArgb(24, 132, 68);
+            _btnStart.BackColor = Color.FromArgb(32, 196, 78);
             _btnStart.ForeColor = Color.White;
-            _btnStart.FlatAppearance.BorderColor = Color.FromArgb(17, 94, 48);
+            _btnStart.FlatAppearance.BorderColor = Color.FromArgb(20, 142, 54);
         }
         else
         {
-            _btnStart.BackColor = Color.FromArgb(214, 222, 217);
-            _btnStart.ForeColor = Color.FromArgb(100, 110, 104);
-            _btnStart.FlatAppearance.BorderColor = Color.FromArgb(170, 182, 174);
+            _btnStart.BackColor = Color.FromArgb(158, 226, 176);
+            _btnStart.ForeColor = Color.FromArgb(55, 105, 68);
+            _btnStart.FlatAppearance.BorderColor = Color.FromArgb(100, 178, 120);
         }
         _btnGlossaryOnly.Enabled = canStart;
         _btnBench.Enabled = !busy;
         _btnStop.Enabled = busy;
+        if (busy)
+        {
+            _btnStop.BackColor = Color.FromArgb(224, 44, 44);
+            _btnStop.ForeColor = Color.White;
+            _btnStop.FlatAppearance.BorderColor = Color.FromArgb(165, 24, 24);
+        }
+        else
+        {
+            _btnStop.BackColor = Color.FromArgb(238, 172, 172);
+            _btnStop.ForeColor = Color.FromArgb(135, 55, 55);
+            _btnStop.FlatAppearance.BorderColor = Color.FromArgb(196, 112, 112);
+        }
         _cmbTimeLimit.Enabled = !busy;
         _cmbGpuCap.Enabled = !busy;
         _txtChapters.Enabled = !busy;

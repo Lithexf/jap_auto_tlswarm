@@ -283,7 +283,7 @@ def _ensure_glossary(
                 events.log_ui(log, "GLOSSARY", "Merged %d locked term(s) from %s into project glossary.", added_u, user_gl_path.name)
         gl.save_store(store)
         console.print(f"[green]✓[/green] Glossary loaded from [bold]{glossary_path.name}[/bold] ({len(gl)} terms).")
-        events.skip_stage("Glossary Mining")
+        events.skip_stage("Glossary Mining", reason=f"cached glossary loaded ({len(gl)} terms)")
         events.emit("output", kind="glossary", path=str(glossary_path), label=f"Glossary ({len(gl)} terms)")
         cached_locked = sum(1 for t in gl.all() if t.locked)
         events.emit(
