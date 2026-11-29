@@ -1,17 +1,19 @@
-# Master Official Mushoku Tensei Glossary & House Style (Seven Seas Verified)
+# Master Official Mushoku Tensei Glossary & House Style (Seven Seas Verified - Reviewed & Extended)
 # Combines:
 #   - Official Vol. 1 parallel mining (mushoku_jp.epub <-> mushoku_en.epub)
-#   - Redundancy Vol. 4 mined entities, web-verified against Seven Seas official spellings
+#   - Main Series & Redundancy Vol. 1-4 entities, verified against Seven Seas official spellings
 #
-# Every entry is `locked: true` so auto-extraction never overwrites verified spellings.
+# Every entry includes `reading`, `kind`, `notes`, and `locked: true` so auto-extraction never overwrites verified spellings.
 
 style_notes: >-
   Follow the official Seven Seas Mushoku Tensei house style: drop routine Japanese honorifics (-san, -kun, -chan)
   and localize relational titles naturally (Lord/Lady, Master, Grandmother, etc.). Use Western name order
   (Given Family). Capitalize and hyphenate magic tiers as Beginner-tier, Intermediate-tier, Advanced-tier,
-  Saint-tier, King-tier, Emperor-tier, and God-tier (e.g., Water Saint-tier magic), and capitalize the three
-  sword styles (Sword God Style, Water God Style, North God Style). Keep dialogue natural and conversational
-  and narration in past tense with natural first-person introspection.
+  Saint-tier, King-tier, Emperor-tier, and God-tier (e.g., Water Saint-tier magic), keep generic magic schools
+  lowercase (e.g., healing magic, attack magic), and capitalize the three sword styles (Sword God Style,
+  Water God Style, North God Style) and sword ranks (Sword Saint, Sword King, Sword Emperor, Sword God).
+  Always render 蛇足編 as Redundancy. Keep dialogue natural and conversational and narration in past tense
+  with natural first-person introspection.
 
 style_guide:
   honorifics_policy: >-
@@ -19,11 +21,14 @@ style_guide:
     English (-sama -> Lord/Lady where appropriate, 師匠 -> Master, おばあ様 -> Grandmother, 姉 -> older sister / Big Sis).
   naming_conventions: >-
     Western name order (Given Family) with official Seven Seas spellings (Rudeus Greyrat, Sylphiette/Sylphie,
-    Roxy, Eris, Paul, Zenith, Lilia, Aisha, Norn, Lucy, Lara, Ars, Sieghart/Sieg, Lily, Christina/Chris,
-    Clive Grimoire, Cliff Grimoire, Elinalise, Perugius, Sylvaril, Orsted, Zanoba, Ariel Anemoi Asura).
+    Roxy Migurdia, Eris Boreas Greyrat, Paul, Zenith, Lilia, Aisha, Norn, Lucy, Lara, Ars, Sieghart/Sieg, Lily,
+    Christina/Chris, Ruijerd Superdia, Clive Grimoire, Cliff Grimoire, Elinalise Dragonroad, Perugius Dola,
+    Sylvaril, Orsted, Zanoba Shirone, Ariel Anemoi Asura).
   magic_and_ranks: >-
-    Magic tiers use capitalized hyphenated "-tier" forms (Beginner-tier through God-tier). Sword schools use
-    Title Case (Sword God Style, Water God Style, North God Style).
+    Magic tiers use capitalized hyphenated "-tier" forms (Beginner-tier through God-tier). Generic magic schools
+    and spells are lowercase in running prose (healing magic, divination magic, voiceless incantation), while named
+    spells are Title Case (Waterball, Cumulonimbus). Sword styles and ranks use Title Case (Sword God Style,
+    Water God Style, North God Style; Sword King, Water Emperor, North God).
   prose_and_tone: >-
     Natural, conversational English dialogue matching speaker register; past-tense narration with introspective
     first-person thoughts.
@@ -31,569 +36,1312 @@ style_guide:
 terms:
 # ── Greyrat Family & Immediate Household ───────────────────────────────────────
 - jp: ルーデウス・グレイラット
+  reading: ルーデウス・グレイラット
   en: Rudeus Greyrat
   kind: person
   gender: male
-  notes: protagonist
+  notes: protagonist; former Japanese shut-in reincarnated in the Six-Faced World
   locked: true
 - jp: ルーデウス
+  reading: ルーデウス
   en: Rudeus
   kind: person
   gender: male
-  notes: protagonist
+  notes: protagonist (given name)
   locked: true
 - jp: ルディ
+  reading: ルディ
   en: Rudy
   kind: person
   gender: male
-  notes: Rudeus's nickname
+  notes: Rudeus's affectionate nickname used by family and close friends
   locked: true
 - jp: シルフィエット
+  reading: シルフィエット
   en: Sylphiette
   kind: person
   gender: female
-  notes: Rudeus's first wife
+  notes: Rudeus's childhood friend and first wife (Sylphiette Greyrat)
   locked: true
 - jp: シルフィ
+  reading: シルフィ
   en: Sylphie
   kind: person
   gender: female
   notes: Sylphiette's nickname
   locked: true
+- jp: 白ママ
+  reading: しろママ
+  en: White Mama
+  kind: person
+  gender: female
+  notes: Greyrat children's nickname for Sylphiette (referring to her white hair)
+  locked: true
+- jp: ロキシー・ミグルディア
+  reading: ロキシー・ミグルディア
+  en: Roxy Migurdia
+  kind: person
+  gender: female
+  notes: Rudeus's second wife and childhood magic mentor; Water King-tier magician
+  locked: true
 - jp: ロキシー
+  reading: ロキシー
   en: Roxy
   kind: person
   gender: female
-  notes: Rudeus's second wife & magic mentor
+  notes: Roxy Migurdia (given name)
   locked: true
 - jp: 青ママ
+  reading: あおママ
   en: Blue Mama
   kind: person
   gender: female
-  notes: children's nickname for Roxy
+  notes: Greyrat children's nickname for Roxy (referring to her blue hair)
+  locked: true
+- jp: エリス・ボレアス・グレイラット
+  reading: エリス・ボレアス・グレイラット
+  en: Eris Boreas Greyrat
+  kind: person
+  gender: female
+  notes: Rudeus's third wife and Sword King of the Sword God Style
   locked: true
 - jp: エリス
+  reading: エリス
   en: Eris
   kind: person
   gender: female
-  notes: Rudeus's third wife
+  notes: Eris Boreas Greyrat (given name)
+  locked: true
+- jp: 赤ママ
+  reading: あかママ
+  en: Red Mama
+  kind: person
+  gender: female
+  notes: Greyrat children's nickname for Eris (referring to her red hair)
   locked: true
 - jp: ルーシー・グレイラット
+  reading: ルーシー・グレイラット
   en: Lucy Greyrat
   kind: person
   gender: female
-  notes: Rudeus & Sylphie's eldest daughter
+  notes: Rudeus & Sylphiette's only daughter; Rudeus's eldest child (married to Clive Grimoire)
   locked: true
 - jp: ルーシー
+  reading: ルーシー
   en: Lucy
   kind: person
   gender: female
-  notes: Lucy Greyrat
+  notes: Lucy Greyrat (given name)
+  locked: true
+- jp: ララ・グレイラット
+  reading: ララ・グレイラット
+  en: Lara Greyrat
+  kind: person
+  gender: female
+  notes: Rudeus & Roxy's eldest daughter; Migurd-blooded savior prophesied by the Sacred Beast
   locked: true
 - jp: ララ
+  reading: ララ
   en: Lara
   kind: person
   gender: female
-  notes: Rudeus & Roxy's eldest daughter (Lara Greyrat)
+  notes: Lara Greyrat (given name)
+  locked: true
+- jp: アルス・グレイラット
+  reading: アルス・グレイラット
+  en: Ars Greyrat
+  kind: person
+  gender: male
+  notes: Rudeus & Eris's only son; Rudeus's eldest son (married to Aisha Greyrat)
   locked: true
 - jp: アルス
+  reading: アルス
   en: Ars
   kind: person
   gender: male
-  notes: Rudeus & Eris's son (Ars Greyrat)
+  notes: Ars Greyrat (given name)
+  locked: true
+- jp: ジークハルト・サラディン・グレイラット
+  reading: ジークハルト・サラディン・グレイラット
+  en: Sieghart Saladin Greyrat
+  kind: person
+  gender: male
+  notes: Rudeus & Sylphiette's only son; Rudeus's second son
+  locked: true
+- jp: ジークハルト
+  reading: ジークハルト
+  en: Sieghart
+  kind: person
+  gender: male
+  notes: Sieghart Saladin Greyrat (given name)
   locked: true
 - jp: ジーク
+  reading: ジーク
   en: Sieg
   kind: person
   gender: male
-  notes: Sieghart Saladin Greyrat, Rudeus & Sylphie's son
+  notes: Sieghart Saladin Greyrat's nickname
+  locked: true
+- jp: リリ・グレイラット
+  reading: リリ・グレイラット
+  en: Lily Greyrat
+  kind: person
+  gender: female
+  notes: Rudeus & Roxy's second daughter; magic item researcher
   locked: true
 - jp: リリ
+  reading: リリ
   en: Lily
   kind: person
   gender: female
-  notes: Rudeus & Roxy's second daughter (Lily Greyrat)
+  notes: Lily Greyrat (given name)
   locked: true
 - jp: クリスティーナ・グレイラット
+  reading: クリスティーナ・グレイラット
   en: Christina Greyrat
   kind: person
   gender: female
-  notes: Rudeus & Eris's youngest daughter
+  notes: Rudeus & Eris's only daughter; Rudeus's youngest child (married to Edward Anemoi Asura)
   locked: true
 - jp: クリス
+  reading: クリス
   en: Chris
   kind: person
   gender: female
   notes: Christina Greyrat's nickname
   locked: true
+- jp: ルロイ・グレイラット
+  reading: ルロイ・グレイラット
+  en: Leroy Greyrat
+  kind: person
+  gender: male
+  notes: Ars & Aisha's son; Rudeus's grandson and nephew
+  locked: true
 - jp: ルロイ
+  reading: ルロイ
   en: Leroy
   kind: person
   gender: male
-  notes: Leroy Greyrat, Ars & Aisha's son
+  notes: Leroy Greyrat (given name)
   locked: true
 - jp: パウロ・グレイラット
+  reading: パウロ・グレイラット
   en: Paul Greyrat
   kind: person
   gender: male
-  notes: Rudeus's father
+  notes: Rudeus's father; former Notos Greyrat heir and Advanced-tier swordsman in all three styles
   locked: true
 - jp: パウロ
+  reading: パウロ
   en: Paul
   kind: person
   gender: male
-  notes: Rudeus's father
+  notes: Paul Greyrat (given name)
+  locked: true
+- jp: ゼニス・グレイラット
+  reading: ゼニス・グレイラット
+  en: Zenith Greyrat
+  kind: person
+  gender: female
+  notes: Rudeus & Norn's mother; former Millis noblewoman (Latria) and healer
   locked: true
 - jp: ゼニス
+  reading: ゼニス
   en: Zenith
   kind: person
   gender: female
-  notes: Rudeus's mother
+  notes: Zenith Greyrat (given name)
+  locked: true
+- jp: リーリャ・グレイラット
+  reading: リーリャ・グレイラット
+  en: Lilia Greyrat
+  kind: person
+  gender: female
+  notes: Greyrat household maid and Aisha's mother
   locked: true
 - jp: リーリャ
+  reading: リーリャ
   en: Lilia
   kind: person
   gender: female
-  notes: Greyrat maid / Aisha's mother
+  notes: Lilia Greyrat (given name)
+  locked: true
+- jp: アイシャ・グレイラット
+  reading: アイシャ・グレイラット
+  en: Aisha Greyrat
+  kind: person
+  gender: female
+  notes: Paul & Lilia's daughter; Rudeus's younger half-sister (later married to Ars Greyrat)
   locked: true
 - jp: アイシャ
+  reading: アイシャ
   en: Aisha
   kind: person
   gender: female
-  notes: Lilia's daughter, Rudeus's half-sister
+  notes: Aisha Greyrat (given name)
+  locked: true
+- jp: ノルン・グレイラット
+  reading: ノルン・グレイラット
+  en: Norn Greyrat
+  kind: person
+  gender: female
+  notes: Paul & Zenith's daughter; Rudeus's younger sister (later married to Ruijerd Superdia)
   locked: true
 - jp: ノルン
+  reading: ノルン
   en: Norn
   kind: person
   gender: female
-  notes: Zenith's daughter, Rudeus's sister
+  notes: Norn Greyrat (given name)
   locked: true
 - jp: レオ
+  reading: レオ
   en: Leo
   kind: creature
   gender: male
-  notes: Sacred Beast, Greyrat family guardian dog
+  notes: Sacred Beast; Greyrat family guardian dog and Lara's companion
   locked: true
 - jp: グレイラット家
+  reading: グレイラットけ
   en: Greyrat family
   kind: organization
-  notes: noble house
+  notes: major Asuran noble house (also rendered House Greyrat in noble contexts; branches include Boreas, Notos, Euros, Zephyrus)
   locked: true
 - jp: グレイラット
+  reading: グレイラット
   en: Greyrat
   kind: person
-  notes: family surname
+  notes: Greyrat family surname
   locked: true
 
-# ── Allies, Academy & Asura Nobility ───────────────────────────────────────────
-- jp: クライブ・グリモル
-  en: Clive Grimoire
+# ── Core Companions, Allies & Antagonists ──────────────────────────────────────
+- jp: ルイジェルド・スペルディア
+  reading: ルイジェルド・スペルディア
+  en: Ruijerd Superdia
   kind: person
   gender: male
-  notes: Cliff & Elinalise's son
+  notes: Superd warrior, Dead End party member, Rudeus's close friend, and Norn's husband
   locked: true
-- jp: クライブ
-  en: Clive
+- jp: ルイジェルド
+  reading: ルイジェルド
+  en: Ruijerd
   kind: person
   gender: male
-  notes: Clive Grimoire
-  locked: true
-- jp: クリフ・グリモル
-  en: Cliff Grimoire
-  kind: person
-  gender: male
-  notes: Rudeus's friend, Elinalise's husband
-  locked: true
-- jp: クリフ
-  en: Cliff
-  kind: person
-  gender: male
-  notes: Cliff Grimoire
-  locked: true
-- jp: エリナリーゼ
-  en: Elinalise
-  kind: person
-  gender: female
-  notes: Elinalise Dragonroad, Sylphie's grandmother, Cliff's wife
-  locked: true
-- jp: ザノバ
-  en: Zanoba
-  kind: person
-  gender: male
-  notes: Zanoba Shirone, Rudeus's friend
-  locked: true
-- jp: ナナホシ
-  en: Nanahoshi
-  kind: person
-  gender: female
-  notes: Shizuka Nanahoshi, Japanese summonee
+  notes: Ruijerd Superdia (given name)
   locked: true
 - jp: オルステッド
+  reading: オルステッド
   en: Orsted
   kind: person
   gender: male
-  notes: Dragon God
-  locked: true
-- jp: ペルギウス
-  en: Perugius
-  kind: person
-  gender: male
-  notes: Armored Dragon King Perugius Dola
-  locked: true
-- jp: シルヴァリル
-  en: Sylvaril
-  kind: person
-  gender: female
-  notes: Perugius's familiar, Sylvaril of the Void
+  notes: 100th Dragon God and Second of the Seven Great Powers; Rudeus's liege/employer
   locked: true
 - jp: ヒトガミ
+  reading: ヒトガミ
   en: Man-God
   kind: person
   gender: male
-  notes: enigmatic entity in dreams
+  notes: enigmatic being appearing in Rudeus's dreams; primary antagonist of the series
+  locked: true
+- jp: ナナホシ・シズカ
+  reading: ナナホシ・シズカ
+  en: Shizuka Nanahoshi
+  kind: person
+  gender: female
+  notes: Japanese high school girl summoned to the Six-Faced World; goes by Silent Sevenstars
+  locked: true
+- jp: 七星静香
+  reading: ななほししずか
+  en: Shizuka Nanahoshi
+  kind: person
+  gender: female
+  notes: kanji spelling of Shizuka Nanahoshi's Japanese name
+  locked: true
+- jp: ナナホシ
+  reading: ナナホシ
+  en: Nanahoshi
+  kind: person
+  gender: female
+  notes: Shizuka Nanahoshi (surname used in the Six-Faced World)
+  locked: true
+- jp: サイレント・セブンスター
+  reading: サイレント・セブンスター
+  en: Silent Sevenstars
+  kind: person
+  gender: female
+  notes: Shizuka Nanahoshi's alias as a masked mage
+  locked: true
+- jp: ペルギウス・ドーラ
+  reading: ペルギウス・ドーラ
+  en: Perugius Dola
+  kind: person
+  gender: male
+  notes: Armored Dragon King; hero of the Laplace War and master of Chaos Breaker
+  locked: true
+- jp: ペルギウス
+  reading: ペルギウス
+  en: Perugius
+  kind: person
+  gender: male
+  notes: Perugius Dola (given name)
+  locked: true
+- jp: シルヴァリル
+  reading: シルヴァリル
+  en: Sylvaril
+  kind: person
+  gender: female
+  notes: Perugius's angel-like familiar, Sylvaril of the Void
+  locked: true
+- jp: ザノバ・シーローン
+  reading: ザノバ・シーローン
+  en: Zanoba Shirone
+  kind: person
+  gender: male
+  notes: Third Prince of the Shirone Kingdom, Blessed Child of Superhuman Strength, and Rudeus's disciple/friend
+  locked: true
+- jp: ザノバ
+  reading: ザノバ
+  en: Zanoba
+  kind: person
+  gender: male
+  notes: Zanoba Shirone (given name)
+  locked: true
+- jp: クリフ・グリモル
+  reading: クリフ・グリモル
+  en: Cliff Grimoire
+  kind: person
+  gender: male
+  notes: Millis genius mage, Rudeus's close friend, and Elinalise's husband
+  locked: true
+- jp: クリフ
+  reading: クリフ
+  en: Cliff
+  kind: person
+  gender: male
+  notes: Cliff Grimoire (given name)
+  locked: true
+- jp: エリナリーゼ・ドラゴンロード
+  reading: エリナリーゼ・ドラゴンロード
+  en: Elinalise Dragonroad
+  kind: person
+  gender: female
+  notes: elf adventurer, former Fangs of the Black Wolf member, Sylphiette's grandmother, and Cliff's wife
+  locked: true
+- jp: エリナリーゼ
+  reading: エリナリーゼ
+  en: Elinalise
+  kind: person
+  gender: female
+  notes: Elinalise Dragonroad (given name)
+  locked: true
+- jp: クライブ・グリモル
+  reading: クライブ・グリモル
+  en: Clive Grimoire
+  kind: person
+  gender: male
+  notes: Cliff & Elinalise's son; Millis priest and Lucy Greyrat's husband
+  locked: true
+- jp: クライブ
+  reading: クライブ
+  en: Clive
+  kind: person
+  gender: male
+  notes: Clive Grimoire (given name)
+  locked: true
+- jp: ギレーヌ・デドルディア
+  reading: ギレーヌ・デドルディア
+  en: Ghislaine Dedoldia
+  kind: person
+  gender: female
+  notes: beastfolk Sword King of the Sword God Style; Rudeus and Eris's swordsmanship mentor
   locked: true
 - jp: ギレーヌ
+  reading: ギレーヌ
   en: Ghislaine
   kind: person
   gender: female
-  notes: Sword King, beastfolk swordswoman
+  notes: Ghislaine Dedoldia (given name)
   locked: true
+- jp: リニア
+  reading: リニア
+  en: Linia
+  kind: person
+  gender: female
+  notes: Linia Dedoldia; Doldia beastfolk girl and Rudeus's subordinate at Ranoa University of Magic
+  locked: true
+- jp: プルセナ
+  reading: プルセナ
+  en: Pursena
+  kind: person
+  gender: female
+  notes: Pursena Adoldia; Doldia beastfolk girl and Linia's lifelong rival/partner
+  locked: true
+- jp: ジュリエット
+  reading: ジュリエット
+  en: Juliette
+  kind: person
+  gender: female
+  notes: dwarf girl rescued from slavery by Rudeus and Zanoba; Zanoba's assistant
+  locked: true
+- jp: ジュリ
+  reading: ジュリ
+  en: Julie
+  kind: person
+  gender: female
+  notes: Juliette's nickname
+  locked: true
+- jp: ジンジャー
+  reading: ジンジャー
+  en: Ginger
+  kind: person
+  gender: female
+  notes: Ginger York; Shirone knight loyal to Zanoba
+  locked: true
+- jp: ギース
+  reading: ギース
+  en: Geese
+  kind: person
+  gender: male
+  notes: Geese Nukadia; monkey-faced demon and former Fangs of the Black Wolf member
+  locked: true
+- jp: タルハンド
+  reading: タルハンド
+  en: Talhand
+  kind: person
+  gender: male
+  notes: dwarf mage and former Fangs of the Black Wolf member
+  locked: true
+- jp: バーディガーディ
+  reading: バーディガーディ
+  en: Badigadi
+  kind: person
+  gender: male
+  notes: Immortal Demon King and Kishirika's fiancé
+  locked: true
+- jp: キシリカ・キシリス
+  reading: キシリカ・キシリス
+  en: Kishirika Kishirisu
+  kind: person
+  gender: female
+  notes: Great Empress of the Demon World who grants Demon Eyes
+  locked: true
+- jp: キシリカ
+  reading: キシリカ
+  en: Kishirika
+  kind: person
+  gender: female
+  notes: Kishirika Kishirisu (given name)
+  locked: true
+- jp: ラプラス
+  reading: ラプラス
+  en: Laplace
+  kind: person
+  gender: male
+  notes: legendary Demon God (also divided into Demon God Laplace and Technique God Laplace)
+  locked: true
+- jp: サラ
+  reading: サラ
+  en: Sara
+  kind: person
+  gender: female
+  notes: Counter Arrow archer who adventured with Rudeus in the northern territories
+  locked: true
+- jp: ゾルダート
+  reading: ゾルダート
+  en: Soldat
+  kind: person
+  gender: male
+  notes: Soldat Heckler; S-rank Stepped Leader swordsman who befriended Rudeus
+  locked: true
+
+# ── Asura Nobility & Fittoa Household ──────────────────────────────────────────
 - jp: アリエル・アネモイ・アスラ
+  reading: アリエル・アネモイ・アスラ
   en: Ariel Anemoi Asura
   kind: person
   gender: female
-  notes: Queen/King of the Asura Kingdom
+  notes: ruler of the Asura Kingdom (formally styled King of Asura per royal custom)
   locked: true
 - jp: アリエル
+  reading: アリエル
   en: Ariel
   kind: person
   gender: female
-  notes: Ariel Anemoi Asura
+  notes: Ariel Anemoi Asura (given name)
+  locked: true
+- jp: ルーク・ノトス・グレイラット
+  reading: ルーク・ノトス・グレイラット
+  en: Luke Notos Greyrat
+  kind: person
+  gender: male
+  notes: Ariel's personal knight and Rudeus's cousin
   locked: true
 - jp: ルーク
+  reading: ルーク
   en: Luke
   kind: person
   gender: male
-  notes: Luke Notos Greyrat, Ariel's knight
+  notes: Luke Notos Greyrat (given name)
   locked: true
 - jp: エドワード・アネモイ・アスラ
+  reading: エドワード・アネモイ・アスラ
   en: Edward Anemoi Asura
   kind: person
   gender: male
-  notes: Prince of Asura, Ariel's son
+  notes: Prince of Asura, Ariel's son, and Christina Greyrat's husband
   locked: true
 - jp: エドワード
+  reading: エドワード
   en: Edward
   kind: person
   gender: male
-  notes: Prince Edward Anemoi Asura
+  notes: Prince Edward Anemoi Asura (given name)
+  locked: true
+- jp: サウロス・ボレアス・グレイラット
+  reading: サウロス・ボレアス・グレイラット
+  en: Sauros Boreas Greyrat
+  kind: person
+  gender: male
+  notes: Eris's grandfather and feudal lord of the Fittoa Region
+  locked: true
+- jp: サウロス
+  reading: サウロス
+  en: Sauros
+  kind: person
+  gender: male
+  notes: Sauros Boreas Greyrat (given name)
+  locked: true
+- jp: フィリップ・ボレアス・グレイラット
+  reading: フィリップ・ボレアス・グレイラット
+  en: Philip Boreas Greyrat
+  kind: person
+  gender: male
+  notes: Eris's father and mayor of Roa
+  locked: true
+- jp: フィリップ
+  reading: フィリップ
+  en: Philip
+  kind: person
+  gender: male
+  notes: Philip Boreas Greyrat (given name)
+  locked: true
+- jp: ヒルダ・ボレアス・グレイラット
+  reading: ヒルダ・ボレアス・グレイラット
+  en: Hilda Boreas Greyrat
+  kind: person
+  gender: female
+  notes: Eris's mother
+  locked: true
+- jp: ヒルダ
+  reading: ヒルダ
+  en: Hilda
+  kind: person
+  gender: female
+  notes: Hilda Boreas Greyrat (given name)
   locked: true
 - jp: ヴィオラ・イエロースネーク
+  reading: ヴィオラ・イエロースネーク
   en: Viola Yellowsnake
   kind: person
   gender: female
-  notes: valedictorian, Edward's fiancée
+  notes: Asura Royal Academy valedictorian, Edward's former fiancée, and Carter's daughter
   locked: true
 - jp: ヴィオラ
+  reading: ヴィオラ
   en: Viola
   kind: person
   gender: female
-  notes: Viola Yellowsnake
+  notes: Viola Yellowsnake (given name)
   locked: true
 - jp: カーター・イエロースネーク
+  reading: カーター・イエロースネーク
   en: Carter Yellowsnake
   kind: person
   gender: male
-  notes: head of House Yellowsnake
+  notes: head of House Yellowsnake and Viola's father
   locked: true
 - jp: カーター
+  reading: カーター
   en: Carter
   kind: person
   gender: male
-  notes: Carter Yellowsnake
+  notes: Carter Yellowsnake (given name)
   locked: true
 - jp: イエロースネーク家
+  reading: イエロースネークけ
   en: Yellowsnake family
   kind: organization
-  notes: high noble house managing Asura's treasury
+  notes: high Asuran noble house managing the royal treasury (also House Yellowsnake)
   locked: true
 - jp: イエロースネーク
+  reading: イエロースネーク
   en: Yellowsnake
   kind: organization
   notes: House Yellowsnake
   locked: true
 - jp: エリザベート・トップコート
+  reading: エリザベート・トップコート
   en: Elizabeth Topcoat
   kind: person
   gender: female
-  notes: noble academy student
+  notes: Asura Royal Academy noble student
   locked: true
 - jp: エリザベート
+  reading: エリザベート
   en: Elizabeth
   kind: person
   gender: female
-  notes: Elizabeth Topcoat
+  notes: Elizabeth Topcoat (given name)
   locked: true
 - jp: トップコート家
+  reading: トップコートけ
   en: Topcoat family
   kind: organization
-  notes: Asura noble house
+  notes: Asuran noble house (also House Topcoat)
   locked: true
 - jp: トップコート
+  reading: トップコート
   en: Topcoat
   kind: organization
   notes: House Topcoat
   locked: true
 - jp: ソマル
+  reading: ソマル
   en: Somal
   kind: person
   gender: male
-  notes: Buena village boy
+  notes: Buena Village boy who bullied Sylphiette in Vol. 1
   locked: true
 - jp: カラヴァッジョ
+  reading: カラヴァッジョ
   en: Caravaggio
   kind: creature
   gender: male
-  notes: horse
+  notes: Paul Greyrat's horse in Vol. 1
   locked: true
 
 # ── Places, Nations & Institutions ─────────────────────────────────────────────
 - jp: アスラ王国王立学校
+  reading: アスラおうこくおうりつがっこう
   en: Asura Royal Academy
   kind: place
-  notes: royal school in Asura Kingdom
+  notes: prestigious royal academy in the Asura Kingdom attended by Christina
   locked: true
 - jp: アスラ王立学校
+  reading: アスラおうりつがっこう
   en: Asura Royal Academy
   kind: place
-  notes: royal school in Asura Kingdom
+  notes: shortened Japanese form of Asura Royal Academy
   locked: true
 - jp: 王立学校
+  reading: おうりつがっこう
   en: Royal Academy
   kind: place
-  notes: Asura Royal Academy
+  notes: short reference to Asura Royal Academy
   locked: true
 - jp: アスラ王国
+  reading: アスラおうこく
   en: Asura Kingdom
   kind: place
-  notes: major human kingdom
+  notes: wealthiest and most powerful human kingdom on the Central Continent
   locked: true
 - jp: アスラ
+  reading: アスラ
   en: Asura
   kind: place
-  notes: Asura Kingdom
+  notes: Asura Kingdom (short form)
   locked: true
 - jp: ラノア魔法大学
+  reading: ラノアまほうだいがく
   en: Ranoa University of Magic
   kind: place
-  notes: magic university
+  notes: premier magic academy in Sharia where Rudeus, Sylphiette, Cliff, and Zanoba studied
   locked: true
 - jp: ラノア
+  reading: ラノア
   en: Ranoa
   kind: place
-  notes: Kingdom of Ranoa
+  notes: Kingdom of Ranoa in the northern Central Continent
+  locked: true
+- jp: 魔法都市シャリーア
+  reading: まほうとしシャリーア
+  en: Magic City of Sharia
+  kind: place
+  notes: capital city of Ranoa and location of the Greyrat family residence
+  locked: true
+- jp: シャリーア
+  reading: シャリーア
+  en: Sharia
+  kind: place
+  notes: Magic City of Sharia (short form)
   locked: true
 - jp: ミリス神聖国
+  reading: ミリスしんせいこく
   en: Holy Country of Millis
   kind: place
-  notes: holy nation
+  notes: theocratic nation on the Millis Continent and headquarters of the Church of Millis
   locked: true
 - jp: ミリス教
+  reading: ミリスきょう
   en: Church of Millis
   kind: organization
-  notes: Millis religion
+  notes: dominant monotheistic religion in Millis and Asura
   locked: true
 - jp: ミリス
+  reading: ミリス
   en: Millis
   kind: place
-  notes: Millis Continent / Holy Country
+  notes: Holy Country of Millis or Millis Continent
   locked: true
 - jp: フィットア領
+  reading: フィットアりょう
   en: Fittoa Region
   kind: place
-  notes: region in Asura Kingdom
+  notes: northeastern territory of the Asura Kingdom governed by House Boreas Greyrat
   locked: true
 - jp: フィットア
+  reading: フィットア
   en: Fittoa
   kind: place
-  notes: Fittoa Region
+  notes: Fittoa Region (short form)
   locked: true
 - jp: ブエナ村
+  reading: ブエナむら
   en: Buena Village
   kind: place
-  notes: village in Fittoa Region
+  notes: rural village in the Fittoa Region where Rudeus was born and raised
   locked: true
 - jp: ブエナ
+  reading: ブエナ
   en: Buena
   kind: place
-  notes: Buena Village
+  notes: Buena Village (short form)
   locked: true
 - jp: ロア
+  reading: ロア
   en: Roa
   kind: place
-  notes: capital city of Fittoa Region
+  notes: citadel city and administrative seat of the Fittoa Region
   locked: true
 - jp: 中央大陸
+  reading: ちゅうおうたいりく
   en: Central Continent
   kind: place
-  notes: main continent
+  notes: largest continent in the Six-Faced World
+  locked: true
+- jp: 魔大陸
+  reading: またいりく
+  en: Demon Continent
+  kind: place
+  notes: harsh continent inhabited primarily by demonic races
+  locked: true
+- jp: ミリス大陸
+  reading: ミリスたいりく
+  en: Millis Continent
+  kind: place
+  notes: southern continent home to the Holy Country of Millis and the Great Forest
+  locked: true
+- jp: ベガリット大陸
+  reading: ベガリットたいりく
+  en: Begaritt Continent
+  kind: place
+  notes: desert continent filled with S-rank labyrinths
+  locked: true
+- jp: 天大陸
+  reading: てんたいりく
+  en: Heaven Continent
+  kind: place
+  notes: high-altitude continent home to the Sky Folk
   locked: true
 - jp: ケイオスブレイカー
+  reading: ケイオスブレイカー
   en: Chaos Breaker
   kind: place
-  notes: Perugius's floating fortress
+  notes: Perugius's floating sky fortress
+  locked: true
+- jp: 空中城塞
+  reading: くうちゅうじょうさい
+  en: Floating Fortress
+  kind: place
+  notes: descriptive title for Chaos Breaker
   locked: true
 
 # ── Races & Peoples ────────────────────────────────────────────────────────────
 - jp: スペルド族
+  reading: スペルドぞく
   en: Superd
   kind: creature
-  notes: demon warrior race
+  notes: demon warrior race with emerald hair and forehead gem; feared due to Laplace's curse
   locked: true
 - jp: スペルド
+  reading: スペルド
   en: Superd
   kind: creature
-  notes: Superd race
+  notes: Superd race (short form)
   locked: true
 - jp: ミグルド族
+  reading: ミグルドぞく
   en: Migurd
   kind: creature
-  notes: Roxy's demon race
+  notes: Roxy's demon race; blue-haired, long-lived, and capable of telepathy
   locked: true
 - jp: ミグルド
+  reading: ミグルド
   en: Migurd
   kind: creature
-  notes: Migurd race
+  notes: Migurd race (short form)
   locked: true
 - jp: 長耳族
+  reading: ながみみぞく
   en: Elves
   kind: creature
-  notes: elf race
+  notes: long-lived forest race (also written エルフ)
+  locked: true
+- jp: 獣族
+  reading: じゅうぞく
+  en: beastfolk
+  kind: creature
+  notes: animal-eared races such as the Doldia tribe (also rendered beast race)
   locked: true
 - jp: 魔族
+  reading: まぞく
   en: demonic races
   kind: creature
-  notes: demon races
+  notes: native peoples of the Demon Continent (also rendered demon race)
+  locked: true
+- jp: 人族
+  reading: じんぞく
+  en: human race
+  kind: creature
+  notes: humans (also rendered humans)
+  locked: true
+- jp: 海人族
+  reading: かいじんぞく
+  en: Sea Folk
+  kind: creature
+  notes: aquatic race inhabiting the Ringus Sea
+  locked: true
+- jp: 天人族
+  reading: てんじんぞく
+  en: Sky Folk
+  kind: creature
+  notes: winged race inhabiting the Heaven Continent
+  locked: true
+- jp: 竜族
+  reading: りゅうぞく
+  en: Dragon Folk
+  kind: creature
+  notes: ancient draconic race to which Orsted and Perugius belong (also dragon race)
+  locked: true
+- jp: 鉱人族
+  reading: こうじんぞく
+  en: Dwarves
+  kind: creature
+  notes: subterranean race of master smiths and artisans (also written ドワーフ)
+  locked: true
+- jp: 小人族
+  reading: こびとぞく
+  en: Halflings
+  kind: creature
+  notes: diminutive race (also written ホビット)
   locked: true
 
-# ── Sword Styles, Magic Tiers, Lore & Items ────────────────────────────────────
+# ── Sword Styles, Ranks, Magic Tiers, Lore & Items ─────────────────────────────
 - jp: 剣神流
+  reading: けんしんりゅう
   en: Sword God Style
   kind: skill
-  notes: offensive sword school
+  notes: hyper-offensive sword school focused on speed and first-strike lethality
   locked: true
 - jp: 水神流
+  reading: すいしんりゅう
   en: Water God Style
   kind: skill
-  notes: defensive sword school
+  notes: defensive sword school focused on parrying and counterattacks
   locked: true
 - jp: 北神流
+  reading: ほくしんりゅう
   en: North God Style
   kind: skill
-  notes: unorthodox sword school
+  notes: unorthodox, adaptable sword school emphasizing survival and improvisation
+  locked: true
+- jp: 剣聖
+  reading: けんせい
+  en: Sword Saint
+  kind: title
+  notes: Saint-tier rank in the Sword God Style
+  locked: true
+- jp: 剣王
+  reading: けんおう
+  en: Sword King
+  kind: title
+  notes: King-tier rank in the Sword God Style (e.g., Ghislaine, Eris)
+  locked: true
+- jp: 剣帝
+  reading: けんてい
+  en: Sword Emperor
+  kind: title
+  notes: Emperor-tier rank in the Sword God Style
+  locked: true
+- jp: 剣神
+  reading: けんしん
+  en: Sword God
+  kind: title
+  notes: God-tier supreme master of the Sword God Style (e.g., Gal Farion)
+  locked: true
+- jp: 水聖
+  reading: すいせい
+  en: Water Saint
+  kind: title
+  notes: Saint-tier rank in the Water God Style
+  locked: true
+- jp: 水王
+  reading: すいおう
+  en: Water King
+  kind: title
+  notes: King-tier rank in the Water God Style
+  locked: true
+- jp: 水帝
+  reading: すいてい
+  en: Water Emperor
+  kind: title
+  notes: Emperor-tier rank in the Water God Style
+  locked: true
+- jp: 水神
+  reading: すいしん
+  en: Water God
+  kind: title
+  notes: God-tier supreme master of the Water God Style (e.g., Reida Reia)
+  locked: true
+- jp: 北聖
+  reading: ほくせい
+  en: North Saint
+  kind: title
+  notes: Saint-tier rank in the North God Style
+  locked: true
+- jp: 北王
+  reading: ほくおう
+  en: North King
+  kind: title
+  notes: King-tier rank in the North God Style
+  locked: true
+- jp: 北帝
+  reading: ほくてい
+  en: North Emperor
+  kind: title
+  notes: Emperor-tier rank in the North God Style (e.g., Auber)
+  locked: true
+- jp: 北神
+  reading: ほくしん
+  en: North God
+  kind: title
+  notes: God-tier supreme master of the North God Style (e.g., Kalman II/III)
   locked: true
 - jp: 初級魔術
+  reading: しょきゅうまじゅつ
   en: Beginner-tier magic
   kind: skill
-  notes: magic tier
+  notes: 1st magic tier
   locked: true
 - jp: 中級魔術
+  reading: ちゅうきゅうまじゅつ
   en: Intermediate-tier magic
   kind: skill
-  notes: magic tier
+  notes: 2nd magic tier
   locked: true
 - jp: 上級魔術
+  reading: じょうきゅうまじゅつ
   en: Advanced-tier magic
   kind: skill
-  notes: magic tier
+  notes: 3rd magic tier
+  locked: true
+- jp: 聖級魔術
+  reading: せいきゅうまじゅつ
+  en: Saint-tier magic
+  kind: skill
+  notes: 4th magic tier
+  locked: true
+- jp: 王級魔術
+  reading: おうきゅうまじゅつ
+  en: King-tier magic
+  kind: skill
+  notes: 5th magic tier
+  locked: true
+- jp: 帝級魔術
+  reading: ていきゅうまじゅつ
+  en: Emperor-tier magic
+  kind: skill
+  notes: 6th magic tier
+  locked: true
+- jp: 神級魔術
+  reading: しんきゅうまじゅつ
+  en: God-tier magic
+  kind: skill
+  notes: 7th and highest magic tier
   locked: true
 - jp: 水聖級魔術
+  reading: すいせいきゅうまじゅつ
   en: Water Saint-tier magic
   kind: skill
-  notes: magic tier
+  notes: Saint-tier water magic
   locked: true
 - jp: 水聖級
+  reading: すいせいきゅう
   en: Water Saint-tier
   kind: skill
-  notes: magic tier
+  notes: Saint-tier rank in water magic
   locked: true
 - jp: 水王級
+  reading: すいおうきゅう
   en: Water King-tier
   kind: skill
-  notes: magic tier
+  notes: King-tier rank in water magic
+  locked: true
+- jp: 水帝級
+  reading: すいていきゅう
+  en: Water Emperor-tier
+  kind: skill
+  notes: Emperor-tier rank in water magic
+  locked: true
+- jp: 水神級
+  reading: すいしんきゅう
+  en: Water God-tier
+  kind: skill
+  notes: God-tier rank in water magic
   locked: true
 - jp: 占命魔術
-  en: Divination magic
+  reading: せんめいまじゅつ
+  en: divination magic
   kind: skill
-  notes: fate/prophecy magic
+  notes: fate and prophecy magic
   locked: true
 - jp: 治癒魔術
-  en: Healing magic
+  reading: ちゆまじゅつ
+  en: healing magic
   kind: skill
-  notes: magic school
+  notes: wound-restoration magic school
   locked: true
 - jp: 治療魔術
-  en: Healing magic
+  reading: ちりょうまじゅつ
+  en: healing magic
   kind: skill
-  notes: magic school
+  notes: variant kanji spelling of 治癒魔術
   locked: true
 - jp: 攻撃魔術
+  reading: こうげきまじゅつ
   en: attack magic
   kind: skill
-  notes: magic category
+  notes: elemental offensive magic category (fire, water, wind, earth)
   locked: true
 - jp: 召喚魔術
+  reading: しょうかんまじゅつ
   en: summoning magic
   kind: skill
-  notes: magic school
+  notes: beast and spirit summoning magic school
+  locked: true
+- jp: 結界魔術
+  reading: けっかいまじゅつ
+  en: barrier magic
+  kind: skill
+  notes: defensive ward and barrier magic school
+  locked: true
+- jp: 解毒魔術
+  reading: げどくまじゅつ
+  en: detoxification magic
+  kind: skill
+  notes: poison-neutralizing magic school
+  locked: true
+- jp: 神撃魔術
+  reading: しんげきまじゅつ
+  en: divine magic
+  kind: skill
+  notes: anti-undead and anti-demon holy magic school
   locked: true
 - jp: 混合魔術
+  reading: こんごうまじゅつ
   en: mixed magic
   kind: skill
-  notes: combined-element magic
+  notes: combined-element magic (e.g., lightning, mud, ice)
+  locked: true
+- jp: 無詠唱魔術
+  reading: むえいしょうまじゅつ
+  en: voiceless incantation
+  kind: skill
+  notes: casting spells without spoken chants (mastered by Rudeus and Sylphiette)
+  locked: true
+- jp: 無詠唱
+  reading: むえいしょう
+  en: voiceless incantation
+  kind: skill
+  notes: short form for voiceless incantation
+  locked: true
+- jp: 魔力
+  reading: まりょく
+  en: mana
+  kind: term
+  notes: magical energy used to cast spells and fuel magic items
+  locked: true
+- jp: 闘気
+  reading: とうき
+  en: touki
+  kind: skill
+  notes: mana-clad battle aura used by warriors to enhance physical strength and durability
   locked: true
 - jp: ヒーリング
+  reading: ヒーリング
   en: Healing
   kind: skill
-  notes: healing spell
+  notes: Beginner-tier healing spell
   locked: true
 - jp: ウォーターボール
+  reading: ウォーターボール
   en: Waterball
   kind: skill
-  notes: basic water spell
+  notes: Beginner-tier water spell
   locked: true
 - jp: キュムロニンバス
+  reading: キュムロニンバス
   en: Cumulonimbus
   kind: skill
-  notes: Saint-tier water spell
+  notes: Water Saint-tier rainstorm spell
   locked: true
 - jp: 魔導鎧
+  reading: まどうよろい
   en: Magic Armor
   kind: item
-  notes: Rudeus's mana-powered armor
+  notes: Rudeus's mana-powered mechanical armor (Mk. I, Mk. II, Mk. III)
+  locked: true
+- jp: 王竜剣カジャクト
+  reading: おうりゅうけんカジャクト
+  en: Dragon King Sword Kajakut
+  kind: item
+  notes: gravity-manipulating magic sword forged by Julian Jalisco and wielded by Kalman III
+  locked: true
+- jp: 魔眼
+  reading: まがん
+  en: Demon Eye
+  kind: skill
+  notes: supernatural ocular ability granted by Kishirika or inherited by demon races
+  locked: true
+- jp: 予見眼
+  reading: よけんがん
+  en: Eye of Foresight
+  kind: skill
+  notes: Rudeus's right Demon Eye allowing him to see a few seconds into the future
+  locked: true
+- jp: 千里眼
+  reading: せんりがん
+  en: Eye of Clairvoyance
+  kind: skill
+  notes: Rudeus's left Demon Eye allowing telescopic long-distance vision
+  locked: true
+- jp: 龍神
+  reading: りゅうじん
+  en: Dragon God
+  kind: title
+  notes: supreme title of the Dragon Folk and First/Second of the Seven Great Powers (Orsted)
+  locked: true
+- jp: 甲龍王
+  reading: こうりゅうおう
+  en: Armored Dragon King
+  kind: title
+  notes: Perugius Dola's title
+  locked: true
+- jp: 守護魔獣
+  reading: しゅごまじゅう
+  en: Sacred Beast
+  kind: creature
+  notes: divine guardian beast (such as Leo)
+  locked: true
+- jp: 七大列強
+  reading: ななだいれっきょう
+  en: Seven Great Powers
+  kind: organization
+  notes: the seven strongest entities in the Six-Faced World ranked on stone monuments
+  locked: true
+- jp: 転移事件
+  reading: てんいじけん
+  en: Displacement Incident
+  kind: term
+  notes: catastrophic mana disaster that teleported the Fittoa Region across the world
   locked: true
 - jp: ラプラス戦役
+  reading: ラプラスせんえき
   en: Laplace War
   kind: term
-  notes: historical war
+  notes: great war fought ~400 years before the main story against Demon God Laplace
   locked: true
 - jp: 三剣士と迷宮
+  reading: さんけんしとめいきゅう
   en: The Three Swordsmen and the Labyrinth
   kind: title
-  notes: in-world storybook
+  notes: in-world children's storybook read in Buena Village
   locked: true
 - jp: グレートテンタクル
+  reading: グレートテンタクル
   en: Great Tentacle
   kind: creature
-  notes: monster
+  notes: monster featured in The Three Swordsmen and the Labyrinth
   locked: true
 - jp: 紅茶
+  reading: こうちゃ
   en: black tea
   kind: item
   notes: beverage (NOT green tea)
   locked: true
 - jp: カツサンド
+  reading: カツサンド
   en: katsu sandwich
   kind: item
-  notes: breaded pork cutlet sandwich
+  notes: breaded pork cutlet sandwich recreated by Rudeus and Nanahoshi
+  locked: true
+
+# ── Series & Volume Titles ─────────────────────────────────────────────────────
+- jp: 無職転生
+  reading: むしょくてんせい
+  en: Mushoku Tensei
+  kind: title
+  notes: short title of the light novel and web novel series by Rifujin na Magonote
+  locked: true
+- jp: 無職転生 ～異世界行ったら本気だす～
+  reading: むしょくてんせい いせかいいったらほんきだす
+  en: "Mushoku Tensei: Jobless Reincarnation"
+  kind: title
+  notes: full official series title
+  locked: true
+- jp: 蛇足編
+  reading: だそくへん
+  en: Redundancy
+  kind: title
+  notes: post-main-story anthology series (always render as Redundancy)
+  locked: true
+- jp: 無職転生 ～蛇足編～
+  reading: むしょくてんせい だそくへん
+  en: "Mushoku Tensei: Redundancy"
+  kind: title
+  notes: full title of the Redundancy side-story volumes (Vols. 1-4)
+  locked: true
+- jp: ルーシーの憂鬱
+  reading: ルーシーのゆううつ
+  en: Lucy's Melancholy
+  kind: title
+  notes: Redundancy Vol. 4 chapter focusing on Lucy Greyrat's marriage to Clive Grimoire
+  locked: true
+- jp: ナナホシのグルメ
+  reading: ナナホシのグルメ
+  en: Nanahoshi's Gourmet
+  kind: title
+  notes: Redundancy Vol. 4 chapter told from Nanahoshi's perspective on Chaos Breaker
+  locked: true
+- jp: 最後の巣立ち
+  reading: さいごのすだち
+  en: The Last Leaving of the Nest
+  kind: title
+  notes: Redundancy Vol. 4 final chapter depicting the Greyrat children's independence
+  locked: true
+- jp: 小説家になろう
+  reading: しょうせつかになろう
+  en: Shousetsuka ni Narou
+  kind: organization
+  notes: Japanese web novel publishing platform where Mushoku Tensei was originally serialized
   locked: true
