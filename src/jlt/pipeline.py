@@ -14,7 +14,7 @@ from .glossary import Glossary, GlossaryTerm, build_glossary
 from .ingest import Book, load_document, load_text, select_chapters
 from .knowledge import KnowledgeBase
 from .ollama_client import OllamaClient, OllamaError, OllamaUnavailable
-from .progress import InterruptedRun, StageTracker, close_logging, console, print_summary_table, setup_logging, shutdown_guard
+from .progress import InterruptedRun, RunBudget, StageTracker, TimeBudgetReached, close_logging, console, print_summary_table, setup_logging, shutdown_guard
 from .prompts import translategemma_messages, translator_messages
 from .stages.common import model_session, unload_resident
 from .stages.edit import run_editor
@@ -120,6 +120,7 @@ def _ensure_glossary(
     rebuild: bool = False,
     keep_loaded: bool = False,
     kb: KnowledgeBase | None = None,
+    budget: RunBudget | None = None,
 ) -> tuple[Glossary, bool]:
     """Return (glossary, was_freshly_built)."""
     gcfg = cfg.section("glossary")
@@ -152,6 +153,7 @@ def _ensure_glossary(
                 glossary_path=glossary_path,
                 progress_cb=cb,
                 kb=kb,
+                budget=budget,
             )
     store.set_meta("glossary_built", "1")
     console.print(f"[green]✓[/green] Glossary built: [bold]{len(gl)}[/bold] terms saved to {glossary_path}")
@@ -173,6 +175,7 @@ def run_project(
     fresh: bool = False,
     rebuild_glossary: bool = False,
     no_pause: bool = False,
+    max_runtime_hours: float | None = None,
     verbose: bool = False,
 ) -> Path | None:
     """Execute or resume the full 5-stage literary translation pipeline for one project."""
@@ -180,10 +183,14 @@ def run_project(
     setup_logging(proj_dir / "run.log", verbose=verbose)
     shutdown_guard.install()
 
+    sched_h = max_runtime_hours if max_runtime_hours is not None else float(cfg.section("schedule").get("max_runtime_hours", 0) or 0)
+    budget = RunBudget(max_seconds=sched_h * 3600.0 if sched_h > 0 else None)
+
     store = Store(proj_dir / "project.db")
     t_start = time.time()
     client: OllamaClient | None = None
     kb: KnowledgeBase | None = open_knowledge_base(cfg)
+    glossary: Glossary | None = None
     try:
         if book is not None:
             stats = ingest_into_store(
@@ -235,6 +242,15 @@ def run_project(
                 passes_est += 1.0
         est_total_s = (en_tokens_est * passes_est / tps_prior) if passes_est > 0 else 60.0
         events.configure_stages(stage_plan, est_total_s=est_total_s)
+        if budget.active and budget.limit_s is not None:
+            events.emit("budget", limit_s=round(budget.limit_s, 1))
+            events.log_ui(
+                log,
+                "STAGE",
+                "Runtime schedule active: working up to %.2f hour(s) (%.0f min), then cleanly checkpointing & unloading VRAM.",
+                budget.limit_s / 3600.0,
+                budget.limit_s / 60.0,
+            )
 
         client = OllamaClient.from_config(cfg)
         ver = client.version()
@@ -285,7 +301,7 @@ def run_project(
         keep_after_gl = bool(gl_spec and not will_pause_glossary and (gl_spec.tag, gl_spec.num_ctx) == first_tr_key)
 
         glossary, freshly_built = _ensure_glossary(
-            cfg=cfg, store=store, client=client, proj_dir=proj_dir, rebuild=rebuild_glossary, keep_loaded=keep_after_gl, kb=kb
+            cfg=cfg, store=store, client=client, proj_dir=proj_dir, rebuild=rebuild_glossary, keep_loaded=keep_after_gl, kb=kb, budget=budget
         )
         if stop_after == "glossary" or (freshly_built and not no_pause and cfg.section("glossary").get("review_pause", False)):
             unload_resident(client)
@@ -307,6 +323,7 @@ def run_project(
             force=force,
             next_stage_model=judge_key if judge_enabled else edit_key,
             kb=kb,
+            budget=budget,
         )
         if stop_after == "translate":
             return None
@@ -320,18 +337,60 @@ def run_project(
             force=force,
             keep_loaded=bool(judge_key and judge_key == edit_key),
             kb=kb,
+            budget=budget,
         )
         if stop_after == "judge":
             return None
 
         # Stage 4: Editorial & Localization Pass
-        run_editor(cfg=cfg, store=store, client=client, glossary=glossary, force=force)
+        run_editor(cfg=cfg, store=store, client=client, glossary=glossary, force=force, budget=budget)
         if stop_after == "edit":
             return None
 
-        # Stage 5: DOCX Export, Readable YAML/JSON Review Trace & Knowledge Base Learning
+        # Stage 5: DOCX Export, Readable YAML Review Trace & Knowledge Base Learning
         return export_project(cfg=cfg, store=store, proj_dir=proj_dir, out_path=out_path, bilingual=bilingual, kb=kb, glossary=glossary)
 
+    except TimeBudgetReached as tb:
+        # Cleanly harvest anything verified so far into the Knowledge Base before pausing.
+        kcfg = cfg.section("knowledge")
+        if kb is not None and kcfg.get("enabled", True) and kcfg.get("auto_learn", True):
+            try:
+                lstats = kb.learn_from_store(
+                    store,
+                    book_name=proj_dir.name,
+                    glossary=glossary,
+                    max_phrase_jp_chars=int(kcfg.get("max_phrase_jp_chars", 52)),
+                )
+                if lstats.terms_added or lstats.phrases_added or lstats.terms_refined or lstats.phrases_refined:
+                    events.log_ui(
+                        log,
+                        "KB",
+                        "Saved partial session knowledge: +%d term(s), +%d phrase(s) -> total %d terms, %d phrases.",
+                        lstats.terms_added,
+                        lstats.phrases_added,
+                        lstats.total_terms,
+                        lstats.total_phrases,
+                    )
+            except Exception as exc:
+                log.warning("Partial KB harvest skipped: %s", exc)
+        msg = (
+            f"Scheduled time limit reached ({tb.elapsed_s / 60:.1f} min during {tb.stage}). "
+            f"All completed chunks are safely checkpointed in {proj_dir / 'project.db'}. "
+            f"Start again anytime to resume right where you left off."
+        )
+        events.log_ui(log, "STAGE", "%s", msg)
+        if not events.is_enabled():
+            console.print(f"\n[cyan]⏱ {msg}[/cyan]")
+            console.print(f"  Resume: python translate.py resume {proj_dir.name}")
+        events.emit(
+            "done",
+            ok=True,
+            paused="time_budget",
+            stage=tb.stage,
+            total_elapsed_s=round(tb.elapsed_s, 1),
+            limit_s=round(tb.limit_s, 1),
+        )
+        return None
     except InterruptedRun:
         console.print(f"[yellow]Progress safely checkpointed in {proj_dir / 'project.db'}. Resume anytime with:[/yellow]")
         console.print(f"  python translate.py resume {proj_dir.name}")
@@ -374,21 +433,17 @@ def export_project(
     want_review = ecfg.get("bilingual_review", True) if bilingual is None else bilingual
     rev_fmt = str(ecfg.get("review_format", "yaml")).lower()
     if want_review:
-        if rev_fmt in ("yaml", "yml", "both", "all"):
+        # Never export a review/decision table as .docx — always structured YAML (or JSON).
+        if rev_fmt in ("yaml", "yml", "both") or rev_fmt not in ("json",):
             y_path = final_path.with_name(f"{final_path.stem}_review.yaml")
             export_review_trace(store=store, cfg=cfg, out_path=y_path, fmt="yaml", preferred_stage=preferred_stage)
             console.print(f"[green]✓ Review trace (YAML):[/green] {y_path}")
             events.emit("output", kind="review_yaml", path=str(y_path), label=f"Review Trace YAML ({y_path.name})")
-        if rev_fmt in ("json", "both", "all"):
+        if rev_fmt in ("json", "both"):
             j_path = final_path.with_name(f"{final_path.stem}_review.json")
             export_review_trace(store=store, cfg=cfg, out_path=j_path, fmt="json", preferred_stage=preferred_stage)
             console.print(f"[green]✓ Review trace (JSON):[/green] {j_path}")
             events.emit("output", kind="review_json", path=str(j_path), label=f"Review Trace JSON ({j_path.name})")
-        if rev_fmt in ("docx", "all"):
-            bi_path = final_path.with_name(f"{final_path.stem}_review.docx")
-            export_bilingual_docx(store=store, cfg=cfg, out_path=bi_path, preferred_stage=preferred_stage)
-            console.print(f"[green]✓ Bilingual review DOCX:[/green] {bi_path}")
-            events.emit("output", kind="review_docx", path=str(bi_path), label=f"Bilingual Review ({bi_path.name})")
 
     # Extend & refine local Knowledge Base with verified terms, phrases, and Judge/Editor decisions!
     kcfg = cfg.section("knowledge")

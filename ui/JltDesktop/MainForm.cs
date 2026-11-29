@@ -2,8 +2,10 @@ using System.ComponentModel;
 using System.Diagnostics;
 using System.Drawing;
 using System.Drawing.Drawing2D;
+using System.Globalization;
 using System.Reflection;
 using System.Text.Json;
+using System.Text.RegularExpressions;
 
 namespace JltDesktop;
 
@@ -87,6 +89,8 @@ public sealed class MainForm : Form
     private double _lastTps;
     private double _finalTotalElapsedSec;
     private bool _jobCompletedOk;
+    private bool _jobPausedByBudget;
+    private double? _sessionBudgetSec;
 
     // Header & Telemetry
     private readonly Label _lblOllamaStatus = new();
@@ -112,6 +116,7 @@ public sealed class MainForm : Form
     private readonly Button _btnStop = new();
     private readonly Button _btnBench = new();
     private readonly ComboBox _cmbGpuCap = new();
+    private readonly ComboBox _cmbTimeLimit = new();
 
     // Progress & Active Step Indicator
     private readonly FlowLayoutPanel _stepStrip = new();
@@ -250,9 +255,26 @@ public sealed class MainForm : Form
             WrapContents = false
         };
 
+        var lblLimit = new Label { Text = "Time Limit:", AutoSize = true, Margin = new Padding(0, 6, 4, 0) };
+        _cmbTimeLimit.DropDownStyle = ComboBoxStyle.DropDown;
+        _cmbTimeLimit.Width = 96;
+        _cmbTimeLimit.Margin = new Padding(0, 2, 8, 0);
+        _cmbTimeLimit.Items.AddRange(new object[]
+        {
+            "Unlimited",
+            "0.5h (30m)",
+            "1h",
+            "2h",
+            "3h",
+            "4h",
+            "6h",
+            "8h"
+        });
+        _cmbTimeLimit.SelectedIndex = 0;
+
         var lblCap = new Label { Text = "GPU Cap:", AutoSize = true, Margin = new Padding(0, 6, 4, 0) };
         _cmbGpuCap.DropDownStyle = ComboBoxStyle.DropDownList;
-        _cmbGpuCap.Width = 148;
+        _cmbGpuCap.Width = 138;
         _cmbGpuCap.Margin = new Padding(0, 2, 8, 0);
         _cmbGpuCap.Items.AddRange(new object[]
         {
@@ -263,17 +285,19 @@ public sealed class MainForm : Form
         });
         _cmbGpuCap.SelectedIndex = 1; // Default: 80% (leaves display & browser headroom)
 
-        var btnCheck = new Button { Text = "Check Ollama", Width = 96, Height = 26 };
+        var btnCheck = new Button { Text = "Check Ollama", Width = 92, Height = 26 };
         btnCheck.Click += async (_, _) => await RefreshOllamaStatusAsync();
 
         _btnBench.Text = "GPU Bench";
-        _btnBench.Width = 84;
+        _btnBench.Width = 80;
         _btnBench.Height = 26;
         _btnBench.Click += (_, _) => LaunchBench();
 
-        var btnConfig = new Button { Text = "Open config.yaml", Width = 112, Height = 26 };
+        var btnConfig = new Button { Text = "Open config.yaml", Width = 110, Height = 26 };
         btnConfig.Click += (_, _) => OpenPath(Path.Combine(_bridge.RepoRoot, "config.yaml"));
 
+        right.Controls.Add(lblLimit);
+        right.Controls.Add(_cmbTimeLimit);
         right.Controls.Add(lblCap);
         right.Controls.Add(_cmbGpuCap);
         right.Controls.Add(btnCheck);
@@ -829,6 +853,8 @@ public sealed class MainForm : Form
         var now = DateTime.UtcNow;
         _jobActive = true;
         _jobCompletedOk = false;
+        _jobPausedByBudget = false;
+        _sessionBudgetSec = null;
         _jobStartedUtc = now;
         _stageStartedUtc = now;
         _finalTotalElapsedSec = 0;
@@ -863,8 +889,11 @@ public sealed class MainForm : Form
         _lblModel.Text = "";
 
         var now = DateTime.UtcNow;
+        double maxHours = glossaryOnly ? 0.0 : ParseTimeLimitHours(_cmbTimeLimit.Text);
         _jobActive = true;
         _jobCompletedOk = false;
+        _jobPausedByBudget = false;
+        _sessionBudgetSec = maxHours > 0 ? maxHours * 3600.0 : null;
         _jobStartedUtc = now;
         _stageStartedUtc = now;
         _finalTotalElapsedSec = 0;
@@ -893,7 +922,8 @@ public sealed class MainForm : Form
                 _chkBilingual.Checked,
                 glossaryOnly,
                 _chkFresh.Checked,
-                maxGpuPct
+                maxGpuPct,
+                maxHours
             );
             UpdateRunButtons();
         }
@@ -915,23 +945,43 @@ public sealed class MainForm : Form
             : _finalTotalElapsedSec;
 
         string totalEtaDisplay;
-        if (_jobCompletedOk && !_jobActive)
+        if (_jobPausedByBudget && !_jobActive)
         {
-            totalEtaDisplay = "00:00 (Done)";
+            _lblTotalTime.Text = $"Total Elapsed: {FormatDuration(totalElapsed)}  |  Session Paused (Time Limit Reached — Ready to Resume)";
         }
-        else if (_jobActive && _lastTotalEtaSec.HasValue)
+        else if (_jobActive && _sessionBudgetSec.HasValue && _sessionBudgetSec.Value > 0)
         {
-            var since = (now - _lastTotalEtaAtUtc).TotalSeconds;
-            var rem = Math.Max(1.0, _lastTotalEtaSec.Value - Math.Max(0.0, since));
-            var finishLocal = DateTime.Now.AddSeconds(rem);
-            totalEtaDisplay = $"{FormatDuration(rem)} (est. done ~{finishLocal:HH:mm})";
+            var sessionRem = Math.Max(0.0, _sessionBudgetSec.Value - totalElapsed);
+            var stopLocal = DateTime.Now.AddSeconds(sessionRem);
+            string bookEta = "-";
+            if (_lastTotalEtaSec.HasValue)
+            {
+                var since = (now - _lastTotalEtaAtUtc).TotalSeconds;
+                var rem = Math.Max(1.0, _lastTotalEtaSec.Value - Math.Max(0.0, since));
+                bookEta = FormatDuration(rem);
+            }
+            _lblTotalTime.Text = $"Total Elapsed: {FormatDuration(totalElapsed)}  |  Session Left: {FormatDuration(sessionRem)} (stops ~{stopLocal:HH:mm})  |  Full Book ETA: {bookEta}";
         }
         else
         {
-            totalEtaDisplay = "-";
-        }
+            if (_jobCompletedOk && !_jobActive)
+            {
+                totalEtaDisplay = "00:00 (Done)";
+            }
+            else if (_jobActive && _lastTotalEtaSec.HasValue)
+            {
+                var since = (now - _lastTotalEtaAtUtc).TotalSeconds;
+                var rem = Math.Max(1.0, _lastTotalEtaSec.Value - Math.Max(0.0, since));
+                var finishLocal = DateTime.Now.AddSeconds(rem);
+                totalEtaDisplay = $"{FormatDuration(rem)} (est. done ~{finishLocal:HH:mm})";
+            }
+            else
+            {
+                totalEtaDisplay = "-";
+            }
 
-        _lblTotalTime.Text = $"Total Elapsed: {FormatDuration(totalElapsed)}  |  Expected Until Done: {totalEtaDisplay}";
+            _lblTotalTime.Text = $"Total Elapsed: {FormatDuration(totalElapsed)}  |  Expected Until Done: {totalEtaDisplay}";
+        }
 
         double stageElapsed = _jobActive && _stageStartedUtc.HasValue
             ? Math.Max(0, (now - _stageStartedUtc.Value).TotalSeconds)
@@ -986,6 +1036,13 @@ public sealed class MainForm : Form
             case "project":
             {
                 AppendLog("STAGE", $"Project '{GetStr(d, "name")}': {GetInt(d, "chapters")} chapters, {GetInt(d, "chunks")} chunks, {GetInt(d, "chars"):N0} JP chars.");
+                break;
+            }
+            case "budget":
+            {
+                var lim = GetNullableDbl(d, "limit_s");
+                _sessionBudgetSec = (lim.HasValue && lim.Value > 0) ? lim.Value : null;
+                UpdateTimingLabels();
                 break;
             }
             case "model":
@@ -1108,13 +1165,22 @@ public sealed class MainForm : Form
             case "done":
             {
                 var ok = d.TryGetProperty("ok", out var okEl) && okEl.GetBoolean();
+                var paused = GetStr(d, "paused");
                 if (_jobStartedUtc.HasValue)
                     _finalTotalElapsedSec = Math.Max(0, (now - _jobStartedUtc.Value).TotalSeconds);
                 _jobActive = false;
                 _clockTimer.Stop();
-                if (ok)
+                if (ok && paused == "time_budget")
+                {
+                    _jobCompletedOk = false;
+                    _jobPausedByBudget = true;
+                    _lblStage.Text = "Paused (Time Limit Reached) — Progress Saved (Click Start to Resume)";
+                    AppendLog("SUCCESS", $"Time budget reached after {FormatDuration(_finalTotalElapsedSec)}. All completed chunks & learned knowledge are saved — click 'Start Translation' anytime to resume right where you left off.");
+                }
+                else if (ok)
                 {
                     _jobCompletedOk = true;
+                    _jobPausedByBudget = false;
                     _barOverall.Value = 100;
                     _barStage.Value = 100;
                     _lblStage.Text = "Completed";
@@ -1122,6 +1188,7 @@ public sealed class MainForm : Form
                 }
                 else
                 {
+                    _jobPausedByBudget = false;
                     _lblStage.Text = "Stopped with errors";
                 }
                 UpdateTimingLabels();
@@ -1159,6 +1226,7 @@ public sealed class MainForm : Form
         if (Directory.Exists(outDir))
         {
             var files = Directory.GetFiles(outDir, "*.docx")
+                .Where(f => !f.EndsWith("_review.docx", StringComparison.OrdinalIgnoreCase))
                 .Concat(Directory.GetFiles(outDir, "*_review.yaml"))
                 .Concat(Directory.GetFiles(outDir, "*_review.json"))
                 .OrderByDescending(File.GetLastWriteTime);
@@ -1167,7 +1235,6 @@ public sealed class MainForm : Form
                 if (!seen.Add(f)) continue;
                 var kind = f.EndsWith("_review.yaml", StringComparison.OrdinalIgnoreCase) ? "review_yaml"
                     : f.EndsWith("_review.json", StringComparison.OrdinalIgnoreCase) ? "review_json"
-                    : f.EndsWith("_review.docx", StringComparison.OrdinalIgnoreCase) ? "review_docx"
                     : "docx";
                 AddOrUpdateOutputItem(kind, f);
             }
@@ -1383,6 +1450,7 @@ public sealed class MainForm : Form
         _btnGlossaryOnly.Enabled = hasFile && !busy;
         _btnBench.Enabled = !busy;
         _btnStop.Enabled = busy;
+        _cmbTimeLimit.Enabled = !busy;
         _cmbGpuCap.Enabled = !busy;
         _txtChapters.Enabled = !busy;
         _txtSkip.Enabled = !busy;
@@ -1416,6 +1484,23 @@ public sealed class MainForm : Form
 
     private static double? GetNullableDbl(JsonElement e, string key)
         => e.TryGetProperty(key, out var p) && p.ValueKind == JsonValueKind.Number ? p.GetDouble() : null;
+
+    private double ParseTimeLimitHours(string raw)
+    {
+        var s = (raw ?? "").Trim().ToLowerInvariant();
+        if (string.IsNullOrEmpty(s) || s.StartsWith("unlim") || s == "none" || s == "0" || s == "0h")
+            return 0.0;
+        var m = Regex.Match(s, @"^(\d+(?:[.,]\d+)?)\s*(m|min|mins|minute|minutes|h|hr|hrs|hour|hours)?");
+        if (m.Success && double.TryParse(m.Groups[1].Value.Replace(',', '.'), NumberStyles.Float, CultureInfo.InvariantCulture, out var val) && val > 0)
+        {
+            var unit = m.Groups[2].Value;
+            if (unit.StartsWith("m"))
+                return val / 60.0;
+            return val;
+        }
+        AppendLog("WARNING", $"Could not parse Time Limit '{raw}' — running without a time limit.");
+        return 0.0;
+    }
 
     private static string FormatDuration(double seconds)
     {

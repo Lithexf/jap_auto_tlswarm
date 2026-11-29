@@ -176,8 +176,15 @@ def rolling_context(
     current_block_ids: list[int],
     translated: dict[int, str],
     window: int,
+    *,
+    max_chars: int = 900,
+    chapter_title: str | None = None,
 ) -> list[str]:
-    """Return the last `window` translated paragraphs from the same chapter preceding `current_block_ids`."""
+    """Return the most recent translated lines from the same chapter preceding `current_block_ids`.
+
+    Enforces a character budget (`max_chars`) so the local model always retains scene/speaker
+    continuity across chunk boundaries without ever overflowing `num_ctx`.
+    """
     if window <= 0 or not current_block_ids:
         return []
     first_id = min(current_block_ids)
@@ -190,7 +197,22 @@ def rolling_context(
             break
         if b.chapter != cur_chapter or b.kind == "scene_break":
             continue
-        t = translated.get(b.id)
+        t = (translated.get(b.id) or "").strip()
         if t:
             prev.append(t)
-    return prev[-window:]
+
+    # Walk backwards keeping up to `window` lines within `max_chars` budget.
+    kept: list[str] = []
+    total_chars = 0
+    for line in reversed(prev[-max(window, 1) :]):
+        if kept and max_chars > 0 and total_chars + len(line) > max_chars:
+            break
+        kept.append(line)
+        total_chars += len(line)
+    kept.reverse()
+
+    if chapter_title and chapter_title.strip():
+        header = f"[Current Chapter: {chapter_title.strip()}]"
+        if not kept or kept[0] != header:
+            kept.insert(0, header)
+    return kept

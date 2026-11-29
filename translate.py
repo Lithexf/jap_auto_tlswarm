@@ -81,7 +81,9 @@ def build_parser() -> argparse.ArgumentParser:
     r.add_argument("--glossary-file", default=None, help="Override glossary.user_file (path or 'none')")
     r.add_argument("--out", "-o", default=None, help="Output .docx path")
     r.add_argument("--stop-after", choices=["ingest", "glossary", "translate", "judge", "edit"], default=None)
-    r.add_argument("--bilingual", action="store_true", default=None, help="Also export a side-by-side JP|EN review .docx")
+    r.add_argument("--bilingual", action="store_true", default=None, help="Also export a readable YAML/JSON review trace")
+    r.add_argument("--max-hours", type=float, default=None, help="Maximum session runtime in hours (0 = unlimited; pauses cleanly between chunks)")
+    r.add_argument("--max-minutes", type=float, default=None, help="Maximum session runtime in minutes (overrides --max-hours)")
     r.add_argument("--translators", default=None, help="Comma-separated translator names to enable (overrides config)")
     r.add_argument("--no-glossary", action="store_true", help="Skip glossary extraction")
     r.add_argument("--no-judge", action="store_true", help="Skip judge synthesis pass")
@@ -95,7 +97,9 @@ def build_parser() -> argparse.ArgumentParser:
     res.add_argument("project", help="Project name (under work/) or path to project folder")
     res.add_argument("--out", "-o", default=None, help="Output .docx path")
     res.add_argument("--stop-after", choices=["glossary", "translate", "judge", "edit"], default=None)
-    res.add_argument("--bilingual", action="store_true", default=None, help="Also export a side-by-side JP|EN review .docx")
+    res.add_argument("--bilingual", action="store_true", default=None, help="Also export a readable YAML/JSON review trace")
+    res.add_argument("--max-hours", type=float, default=None, help="Maximum session runtime in hours (0 = unlimited; pauses cleanly between chunks)")
+    res.add_argument("--max-minutes", type=float, default=None, help="Maximum session runtime in minutes (overrides --max-hours)")
     res.add_argument("--translators", default=None, help="Comma-separated translator names to enable")
     res.add_argument("--no-glossary", action="store_true")
     res.add_argument("--no-judge", action="store_true")
@@ -127,7 +131,7 @@ def build_parser() -> argparse.ArgumentParser:
     ex.add_argument("project", help="Project name (under work/) or path to project folder")
     ex.add_argument("--out", "-o", default=None, help="Output .docx path")
     ex.add_argument("--bilingual", action="store_true", default=None)
-    ex.add_argument("--review-format", choices=["yaml", "json", "both", "docx", "all"], default=None)
+    ex.add_argument("--review-format", choices=["yaml", "json", "both"], default=None)
     ex.add_argument("--stage", default=None, help="Force a specific stage (edit | judge | translate:<name>)")
 
     # knowledge (local self-refining phrase & glossary memory)
@@ -246,6 +250,11 @@ def main(argv: list[str] | None = None) -> int:
             return 0
 
         if args.cmd == "run":
+            max_h = (
+                max(0.0, float(args.max_minutes) / 60.0)
+                if args.max_minutes is not None
+                else (max(0.0, float(args.max_hours)) if args.max_hours is not None else None)
+            )
             book, default_name = load_book_from_args(
                 cfg=cfg, input_path=args.input, raw_text=args.text, from_stdin=args.stdin, title=args.title
             )
@@ -263,10 +272,16 @@ def main(argv: list[str] | None = None) -> int:
                 fresh=args.fresh,
                 no_pause=args.no_pause,
                 verbose=args.verbose,
+                max_runtime_hours=max_h,
             )
             return 0
 
         if args.cmd == "resume":
+            max_h = (
+                max(0.0, float(args.max_minutes) / 60.0)
+                if args.max_minutes is not None
+                else (max(0.0, float(args.max_hours)) if args.max_hours is not None else None)
+            )
             pdir = resolve_project_dir(cfg, args.project)
             run_project(
                 cfg=cfg,
@@ -278,6 +293,7 @@ def main(argv: list[str] | None = None) -> int:
                 force=args.force,
                 rebuild_glossary=args.rebuild_glossary,
                 verbose=args.verbose,
+                max_runtime_hours=max_h,
             )
             return 0
 

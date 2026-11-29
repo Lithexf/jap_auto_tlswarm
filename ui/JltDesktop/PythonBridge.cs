@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using System.Globalization;
 using System.Net.Http;
 using System.Text;
 using System.Text.Json;
@@ -151,7 +152,8 @@ public sealed class PythonBridge : IDisposable
         bool bilingualReview,
         bool glossaryOnly,
         bool forceFresh,
-        int maxGpuPct = 80)
+        int maxGpuPct = 80,
+        double maxRuntimeHours = 0)
     {
         if (IsRunning)
             throw new InvalidOperationException("A translation job is already running.");
@@ -174,6 +176,11 @@ public sealed class PythonBridge : IDisposable
             if (glossaryFile != null) { args.Add("--glossary-file"); args.Add(glossaryFile); }
             if (bilingualReview) args.Add("--bilingual");
             if (forceFresh) args.Add("--fresh");
+            if (maxRuntimeHours > 0)
+            {
+                args.Add("--max-hours");
+                args.Add(maxRuntimeHours.ToString("0.###", CultureInfo.InvariantCulture));
+            }
             args.Add("--no-pause");
         }
 

@@ -146,13 +146,25 @@ def translator_messages(
     return [{"role": "system", "content": system}, {"role": "user", "content": user_text}]
 
 
-def translategemma_messages(*, style: dict, terms: Sequence, items: Sequence[Item], phrases: Sequence = (), hint: str = "") -> list[dict]:
-    """TranslateGemma expects a fixed single-turn user prompt; numbered lines keep sentence alignment deterministic."""
+def translategemma_messages(
+    *,
+    style: dict,
+    terms: Sequence,
+    items: Sequence[Item],
+    context: Sequence[str] = (),
+    phrases: Sequence = (),
+    hint: str = "",
+) -> list[dict]:
+    """TranslateGemma expects a fixed single-turn user prompt; includes compact rolling context & numbered lines."""
     extra = ""
     if terms:
         extra += " Use these English renderings for names and terms: " + "; ".join(f"{t.jp} = {t.en}" for t in terms) + "."
     if phrases:
         extra += " Preferred established phrases: " + "; ".join(f"{p.jp} = {p.en}" for p in phrases[:4]) + "."
+    if context:
+        ctx_snip = " ".join(c.strip() for c in context[-4:] if c.strip())[:480]
+        if ctx_snip:
+            extra += f" Preceding English context (for speaker/pronoun continuity only, do NOT translate or repeat it): {ctx_snip}."
     hon = style.get("honorifics", "drop")
     if hon == "drop":
         extra += " Drop Japanese honorific suffixes (-san, -chan, -kun, -sama, -senpai) and translate kinship terms like お兄ちゃん naturally in US English."

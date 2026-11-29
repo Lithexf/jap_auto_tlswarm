@@ -578,6 +578,129 @@ class TestEndToEndMockedPipeline(unittest.TestCase):
                 self.assertEqual([t.en for t in t_hits], ["Emilia"])
                 self.assertEqual(kb.matching_glossary_terms("スバルは走った。"), [])
 
+    def test_rolling_context_budget_and_translategemma_context(self):
+        from jlt.prompts import translategemma_messages
+        from jlt.stages.common import rolling_context
+
+        blocks = [
+            SBlock(i, 0, i - 1, "para", 0, f"文{i}") for i in range(1, 11)
+        ]
+        translated = {i: f"Sentence {i} with memorable scene details about Emilia." for i in range(1, 9)}
+        ctx = rolling_context(
+            blocks,
+            [9, 10],
+            translated,
+            window=8,
+            max_chars=120,
+            chapter_title="Chapter 1: Quiet Dawn",
+        )
+        # Includes chapter anchor and respects max_chars budget (takes the most recent lines)
+        self.assertEqual(ctx[0], "[Current Chapter: Chapter 1: Quiet Dawn]")
+        body_chars = sum(len(x) for x in ctx[1:])
+        self.assertLessEqual(body_chars, 120)
+        self.assertTrue(ctx[-1].startswith("Sentence 8"))
+
+        # Translator 1 (TranslateGemma) receives compact rolling context & phrase hints
+        from jlt.knowledge import LearnedPhrase
+
+        msgs = translategemma_messages(
+            style={"honorifics": "drop"},
+            terms=[],
+            items=[(1, "para", "彼女は微笑んだ。")],
+            context=ctx,
+            phrases=[LearnedPhrase(jp="彼女は微笑んだ。", en="She smiled softly.")],
+        )
+        user_content = msgs[0]["content"]
+        self.assertIn("Preceding English context", user_content)
+        self.assertIn("Chapter 1: Quiet Dawn", user_content)
+        self.assertIn("She smiled softly.", user_content)
+
+    def test_runtime_budget_pause_resume_and_no_review_docx(self):
+        import io
+        from contextlib import redirect_stdout
+        from jlt import events
+
+        cfg = load_config("config.yaml")
+        cfg.section("chunking")["max_chars"] = 60  # force multiple chunks so time budget triggers mid-run
+        sample_jp = (
+            "第一章　静かな広間\n\n"
+            "エミリアは静かに窓の外を見つめていた。夜明けが近かった。\n\n"
+            "「もうすぐ夜が明けるわね」とエミリアは呟いた。\n\n"
+            "風がカーテンを揺らし、エミリアの銀髪が光を受けた。\n\n"
+            "第二章　出発\n\n"
+            "重い扉が開き、新しい朝が始まった。エミリアは深く息を吸い込んだ。"
+        )
+        book = load_text(sample_jp, title="夜明けの王国")
+
+        # Simulated monotonic clock that advances +1.0s on every Ollama chat() call
+        clock = [1000.0]
+
+        class ClockedFakeOllama(FakeOllama):
+            def chat(self, *a, **kw):
+                res = super().chat(*a, **kw)
+                clock[0] += 1.0
+                return res
+
+        with tempfile.TemporaryDirectory() as td:
+            proj = Path(td) / "work" / "sched_book"
+            out_docx = Path(td) / "out" / "sched_book.docx"
+            cfg.section("knowledge")["dir"] = str(Path(td) / "kb")
+            # Even if a legacy config requests review_format='docx', _review.docx must NEVER be generated!
+            cfg.section("export")["review_format"] = "docx"
+
+            fake = ClockedFakeOllama()
+            buf = io.StringIO()
+            events.enable(True)
+            try:
+                with redirect_stdout(buf):
+                    with patch("jlt.pipeline.OllamaClient.from_config", return_value=fake), \
+                         patch("jlt.progress.time.monotonic", side_effect=lambda: clock[0]):
+                        paused_result = run_project(
+                            cfg=cfg,
+                            proj_dir=proj,
+                            book=book,
+                            out_path=out_docx,
+                            bilingual=True,
+                            max_runtime_hours=3.0 / 3600.0,  # 3-second budget -> stops after ~3 LLM calls
+                        )
+            finally:
+                events.enable(False)
+
+            # Session paused cleanly before completion, unloaded VRAM, emitted paused='time_budget'
+            self.assertIsNone(paused_result)
+            self.assertFalse(out_docx.exists())
+            self.assertGreater(fake.chat_calls, 0)
+            evts = [
+                json.loads(ln[len(events.PREFIX):])
+                for ln in buf.getvalue().splitlines()
+                if ln.startswith(events.PREFIX)
+            ]
+            done_evts = [e for e in evts if e["type"] == "done"]
+            self.assertEqual(len(done_evts), 1)
+            self.assertTrue(done_evts[0]["ok"])
+            self.assertEqual(done_evts[0].get("paused"), "time_budget")
+            # Every load was cleanly unloaded before stopping
+            loads = [ev for ev in fake.events if ev[0] == "load"]
+            unloads = [ev for ev in fake.events if ev[0] == "unload"]
+            self.assertEqual(len(loads), len(unloads))
+
+            # Resume without a time limit -> completes the remaining work and exports ONLY manuscript .docx + review .yaml
+            calls_after_pause = fake.chat_calls
+            with patch("jlt.pipeline.OllamaClient.from_config", return_value=fake):
+                final_path = run_project(
+                    cfg=cfg,
+                    proj_dir=proj,
+                    book=None,
+                    out_path=out_docx,
+                    bilingual=True,
+                    max_runtime_hours=0,
+                )
+            self.assertEqual(final_path, out_docx)
+            self.assertGreater(fake.chat_calls, calls_after_pause)
+            self.assertTrue(out_docx.exists())
+            self.assertTrue(out_docx.with_name("sched_book_review.yaml").exists())
+            self.assertFalse(out_docx.with_name("sched_book_review.docx").exists())
+
 
 if __name__ == "__main__":
     unittest.main()

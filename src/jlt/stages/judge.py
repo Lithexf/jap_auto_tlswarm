@@ -329,6 +329,7 @@ def run_judge(
     force: bool = False,
     keep_loaded: bool = False,
     kb=None,
+    budget=None,
 ) -> None:
     """Run Stage 3 across all unfinished chunks with automatic fallback model on VRAM spill / OOM."""
     jcfg = cfg.section("judge")
@@ -339,8 +340,11 @@ def run_judge(
     chunks = store.chunks()
     blocks = store.blocks()
     bmap = {b.id: b for b in blocks}
+    ch_titles = {c["idx"]: (c.get("title_en") or c.get("title") or "") for c in store.chapters_full()}
     base_hash = judge_config_hash(cfg)
-    ctx_window = int(cfg.section("chunking").get("context_paragraphs", 4))
+    ccfg = cfg.section("chunking")
+    ctx_window = int(ccfg.get("context_paragraphs", 8))
+    ctx_max_chars = int(ccfg.get("context_max_chars", 900))
     kb_cfg = cfg.section("knowledge")
     kb_min_conf = float(kb_cfg.get("min_confidence", 0.68))
     kb_limit = int(kb_cfg.get("max_phrases_per_chunk", 8))
@@ -387,11 +391,20 @@ def run_judge(
 
             chunk_pos = {c.id: idx for idx, c in enumerate(chunks, 1)}
             for chunk in pending:
+                if budget is not None:
+                    budget.check("Judge & Synthesize")
                 c_idx = chunk_pos.get(chunk.id, chunk.id + 1)
                 t0 = time.time()
                 chunk_blocks = [bmap[bid] for bid in chunk.block_ids]
                 c_hash, terms, phrases = chunk_meta[chunk.id]
-                context = rolling_context(blocks, chunk.block_ids, existing, ctx_window)
+                context = rolling_context(
+                    blocks,
+                    chunk.block_ids,
+                    existing,
+                    ctx_window,
+                    max_chars=ctx_max_chars,
+                    chapter_title=ch_titles.get(chunk.chapter),
+                )
 
                 finals, issues, choices, flags, eval_tokens, eval_s = _judge_chunk(
                     client=client,

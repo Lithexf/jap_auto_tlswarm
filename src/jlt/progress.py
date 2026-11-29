@@ -30,6 +30,42 @@ class InterruptedRun(KeyboardInterrupt):
     """Raised on SIGINT/SIGTERM after marking the run for clean shutdown."""
 
 
+class TimeBudgetReached(Exception):
+    """Raised cleanly between chunks when the configured session time limit expires."""
+
+    def __init__(self, elapsed_s: float, limit_s: float, stage: str = ""):
+        self.elapsed_s = elapsed_s
+        self.limit_s = limit_s
+        self.stage = stage
+        super().__init__(f"Session time limit reached ({elapsed_s / 60:.1f} / {limit_s / 60:.1f} min) during {stage or 'run'}")
+
+
+class RunBudget:
+    """Tracks an optional wall-clock time limit for scheduled multi-session runs."""
+
+    def __init__(self, max_seconds: float | None = None):
+        self.limit_s = float(max_seconds) if (max_seconds is not None and max_seconds > 0) else None
+        self.start = time.monotonic()
+
+    @property
+    def active(self) -> bool:
+        return self.limit_s is not None
+
+    @property
+    def elapsed_s(self) -> float:
+        return max(0.0, time.monotonic() - self.start)
+
+    @property
+    def remaining_s(self) -> float | None:
+        if self.limit_s is None:
+            return None
+        return max(0.0, self.limit_s - self.elapsed_s)
+
+    def check(self, stage: str = "") -> None:
+        if self.limit_s is not None and self.elapsed_s >= self.limit_s:
+            raise TimeBudgetReached(self.elapsed_s, self.limit_s, stage=stage)
+
+
 class ShutdownGuard:
     """Hooks SIGINT/SIGTERM/atexit to unload any active Ollama model cleanly on abort."""
 

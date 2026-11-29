@@ -58,8 +58,12 @@ DEFAULTS: dict[str, Any] = {
         "max_chars": 800,
         "max_paragraphs": 14,
         "hard_max_chars": 1000,
-        "context_paragraphs": 4,
+        "context_paragraphs": 8,
+        "context_max_chars": 900,
         "editor_window_chars": 5000,
+    },
+    "schedule": {
+        "max_runtime_hours": 0.0,
     },
     "style": {"honorifics": "drop", "english": "US", "name_order": "western", "notes": ""},
     "glossary": {

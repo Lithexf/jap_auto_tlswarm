@@ -62,7 +62,7 @@ def _translate_single_para(
 ) -> tuple[str, ChatResult]:
     item = [(1, block.kind, block.jp)]
     if spec.prompt_style == "translategemma" and not strict_english:
-        msgs = translategemma_messages(style=cfg.style, terms=terms, items=item)
+        msgs = translategemma_messages(style=cfg.style, terms=terms, items=item, context=context)
     elif strict_english:
         gl = "; ".join(f"{x.jp}={x.en}" for x in terms)
         extra = f" Glossary: {gl}." if gl else ""
@@ -127,7 +127,7 @@ def _translate_chunk(
     for attempt in range(MAX_ATTEMPTS):
         temp = min(0.85, t.temperature + attempt * 0.08)
         if spec.prompt_style == "translategemma":
-            msgs = translategemma_messages(style=cfg.style, terms=terms, items=items, phrases=phrases, hint=hint)
+            msgs = translategemma_messages(style=cfg.style, terms=terms, items=items, context=context, phrases=phrases, hint=hint)
         else:
             msgs = translator_messages(
                 profile=t.profile,
@@ -254,13 +254,17 @@ def run_translator(
     translator_index: int = 1,
     keep_loaded: bool = False,
     kb=None,
+    budget=None,
 ) -> None:
     """Run one translator across every unfinished chunk in the book (single model load)."""
     chunks = store.chunks()
     blocks = store.blocks()
     bmap = {b.id: b for b in blocks}
+    ch_titles = {c["idx"]: (c.get("title_en") or c.get("title") or "") for c in store.chapters_full()}
     base_hash = translator_config_hash(cfg, translator)
-    ctx_window = int(cfg.section("chunking").get("context_paragraphs", 4))
+    ccfg = cfg.section("chunking")
+    ctx_window = int(ccfg.get("context_paragraphs", 8))
+    ctx_max_chars = int(ccfg.get("context_max_chars", 900))
     kb_cfg = cfg.section("knowledge")
     kb_min_conf = float(kb_cfg.get("min_confidence", 0.68))
     kb_limit = int(kb_cfg.get("max_phrases_per_chunk", 8))
@@ -314,11 +318,20 @@ def run_translator(
 
             chunk_pos = {c.id: idx for idx, c in enumerate(chunks, 1)}
             for chunk in pending:
+                if budget is not None:
+                    budget.check(label)
                 c_idx = chunk_pos.get(chunk.id, chunk.id + 1)
                 t0 = time.time()
                 chunk_blocks = [bmap[bid] for bid in chunk.block_ids]
                 c_hash, terms, phrases = chunk_hashes[chunk.id]
-                context = rolling_context(blocks, chunk.block_ids, existing, ctx_window)
+                context = rolling_context(
+                    blocks,
+                    chunk.block_ids,
+                    existing,
+                    ctx_window,
+                    max_chars=ctx_max_chars,
+                    chapter_title=ch_titles.get(chunk.chapter),
+                )
                 term_hint = ""
                 if terms:
                     top_t = ", ".join(f"{tm.jp}={tm.en}" for tm in terms[:4])
@@ -396,6 +409,7 @@ def run_ensemble(
     force: bool = False,
     next_stage_model: tuple[str, int] | None = None,
     kb=None,
+    budget=None,
 ) -> None:
     """Run all enabled translators sequentially (stage-major; reuses VRAM if adjacent stages share a model)."""
     translators = cfg.translators
@@ -415,4 +429,5 @@ def run_ensemble(
             translator_index=idx,
             keep_loaded=keep,
             kb=kb,
+            budget=budget,
         )

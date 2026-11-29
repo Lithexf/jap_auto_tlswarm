@@ -306,6 +306,7 @@ def run_editor(
     client: OllamaClient,
     glossary: Glossary | None = None,
     force: bool = False,
+    budget=None,
 ) -> None:
     """Run Stage 4 over chapter-scoped paragraph windows with strict fidelity guardrails."""
     ecfg = cfg.section("editor")
@@ -316,9 +317,12 @@ def run_editor(
     chunks = store.chunks()
     blocks = store.blocks()
     bmap = {b.id: b for b in blocks}
+    ch_titles = {c["idx"]: (c.get("title_en") or c.get("title") or "") for c in store.chapters_full()}
     base_hash = edit_config_hash(cfg)
-    ctx_window = int(cfg.section("chunking").get("context_paragraphs", 4))
-    max_en_chars = int(cfg.section("chunking").get("editor_window_chars", 5000))
+    ccfg = cfg.section("chunking")
+    ctx_window = int(ccfg.get("context_paragraphs", 8))
+    ctx_max_chars = int(ccfg.get("context_max_chars", 900))
+    max_en_chars = int(ccfg.get("editor_window_chars", 5000))
 
     drafts = store.translations("judge", "")
     if not drafts:
@@ -358,11 +362,20 @@ def run_editor(
                 events.log_ui(log, "EDIT", "[Editor] Resuming from checkpoint (%d/%d chunks done, %d window(s) remaining).", already_done, len(chunks), len(pending_windows))
 
             for win_idx, win in pending_windows:
+                if budget is not None:
+                    budget.check("Editorial Pass")
                 t0 = time.time()
                 win_block_ids = [bid for c in win for bid in c.block_ids]
                 win_blocks = [bmap[bid] for bid in win_block_ids]
                 w_hash, w_terms = win_hashes[win_idx]
-                context = rolling_context(blocks, win_block_ids, existing, ctx_window)
+                context = rolling_context(
+                    blocks,
+                    win_block_ids,
+                    existing,
+                    ctx_window,
+                    max_chars=ctx_max_chars,
+                    chapter_title=ch_titles.get(win[0].chapter),
+                )
 
                 edited, flags, eval_tokens, eval_s = _edit_window(
                     client=client,

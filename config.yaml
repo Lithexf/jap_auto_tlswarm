@@ -37,11 +37,15 @@ ingest:
 
 chunking:
   sentence_mode: true           # split paragraphs into numbered sentences (c001.p0001.s1) for surgical Judge cross-check
-  max_chars: 800                # target Japanese characters per chunk (whole paragraphs where possible)
+  max_chars: 800                # target Japanese characters per chunk (fits comfortably inside num_ctx)
   hard_max_chars: 1000          # longer paragraphs are split at sentence ends (re-joined on export)
-  max_paragraphs: 14            # cap paragraphs/sentences per chunk for clean alignment
-  context_paragraphs: 4         # rolling context: previous English sentences/paragraphs shown to each stage
+  max_paragraphs: 14            # cap sentences/lines per chunk for clean alignment
+  context_paragraphs: 8         # rolling context: previous translated lines shown to EVERY stage (T1, T2, Judge, Editor)
+  context_max_chars: 900        # character cap on rolling context (~300 tokens) so num_ctx is never exceeded
   editor_window_chars: 5000     # English chars per chapter editorial window
+
+schedule:
+  max_runtime_hours: 0          # 0 = run until finished; e.g. 3.0 = work for 3 hours, save checkpoint & unload cleanly
 
 style:
   honorifics: drop              # drop (US light novel standard) | keep | selective
@@ -146,8 +150,8 @@ export:
   title_page: true
   toc: true                     # Word asks to update fields on first open: click Yes
   glossary_appendix: false      # append a Glossary table at the end of the DOCX
-  bilingual_review: true        # also write readable review trace alongside the .docx
-  review_format: yaml           # yaml (human-readable) | json | both | docx | all
+  bilingual_review: true        # write readable YAML review trace alongside the .docx (never a review .docx)
+  review_format: yaml           # yaml (human-readable) | json | both
 
 estimate:
   tokens_per_second: 42         # measured blended speed on Intel Arc B580 (used by `inspect`)

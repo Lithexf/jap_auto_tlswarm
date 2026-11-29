@@ -252,6 +252,7 @@ def build_glossary(
     glossary_path: Path,
     progress_cb=None,
     kb=None,
+    budget=None,
 ) -> Glossary:
     """Build or refresh glossary.yaml from Knowledge Base seeds, user seeds, regex mining, and LLM extraction."""
     gcfg = cfg.section("glossary")
@@ -340,6 +341,8 @@ def build_glossary(
         return added
 
     for b_idx, batch in enumerate(batches, 1):
+        if budget is not None:
+            budget.check("Glossary Mining")
         t0 = time.time()
         try:
             res = client.chat(
@@ -347,6 +350,7 @@ def build_glossary(
             )
             data = parse_json_loose(res.text)
             added = ingest_items(data.get("terms") or [], "regex+llm")
+            glossary.save_yaml(glossary_path)
             dt = time.time() - t0
             preview = ", ".join(f"{t.jp}->{t.en} ({t.kind})" for t in added[:6])
             if len(added) > 6:
@@ -369,6 +373,8 @@ def build_glossary(
             progress_cb(done, total_steps)
 
     for p_idx, passage in enumerate(passages, 1):
+        if budget is not None:
+            budget.check("Glossary Mining")
         t0 = time.time()
         try:
             res = client.chat(
@@ -376,6 +382,7 @@ def build_glossary(
             )
             data = parse_json_loose(res.text)
             added = ingest_items(data.get("terms") or [], "llm")
+            glossary.save_yaml(glossary_path)
             dt = time.time() - t0
             preview = ", ".join(f"{t.jp}->{t.en} ({t.kind})" for t in added[:6])
             if len(added) > 6:
@@ -396,11 +403,16 @@ def build_glossary(
         if progress_cb:
             progress_cb(done, total_steps)
 
-    # Refresh counts and trim unlocked low-frequency entries if over max_terms.
+    # Refresh counts; preserve all locked terms and keep up to max_terms highest-frequency mined terms.
     for t in glossary.terms.values():
         t.count = _count_occurrences(blocks, t.jp)
     ordered = glossary.all()
-    kept = [t for t in ordered if t.locked or t.count >= max(1, min_occ - 1)][:max_terms]
+    locked_terms = [t for t in ordered if t.locked]
+    mined_terms = sorted(
+        [t for t in ordered if not t.locked and t.count >= max(1, min_occ - 1)],
+        key=lambda t: (-t.count, -len(t.jp), t.jp),
+    )[:max_terms]
+    kept = locked_terms + mined_terms
     glossary = Glossary(kept)
     glossary.save_yaml(glossary_path)
     glossary.save_store(store)
