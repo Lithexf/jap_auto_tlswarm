@@ -142,13 +142,24 @@ class TestIngestion(unittest.TestCase):
             author=None,
             source="test",
             chapters=[
+                Chapter(None, [Block("para", "本作品は、縦書き表示での閲覧を推奨いたします。ご使用のビューワにより表示が一部くずれる場合があります。")]),
                 Chapter("目次", [Block("para", "第一章 始まり 第二章 旅立ち " * 5)]),
                 Chapter("第一章　始まり", [Block("para", "静かな朝だった。" * 10)]),
                 Chapter("第二章　旅立ち", [Block("para", "風が強かった。" * 10)]),
                 Chapter("おまけ", [Block("para", "短い。")]),
+                Chapter("奥付", [Block("para", "発行所 株式会社テスト出版 " * 6)]),
             ],
         )
-        filtered = select_chapters(book, skip_spec="3", skip_title_regex=r"^(目次|奥付)$", min_chapter_chars=20)
+        # Clean chapters (after filtering disclaimer, TOC, short extra, colophon) are Ch.1=始まり, Ch.2=旅立ち.
+        all_clean = select_chapters(book, skip_title_regex=r"^(目次|奥付)$", min_chapter_chars=20)
+        self.assertEqual([c.title for c in all_clean.chapters], ["第一章　始まり", "第二章　旅立ち"])
+
+        # `--chapters 1,2` MUST match the exact clean chapters numbered 1 and 2 in `inspect`!
+        picked = select_chapters(book, spec="1,2", skip_title_regex=r"^(目次|奥付)$", min_chapter_chars=20)
+        self.assertEqual([c.title for c in picked.chapters], ["第一章　始まり", "第二章　旅立ち"])
+
+        # `--skip 2` skips clean chapter #2 (第二章　旅立ち), leaving Ch.1 (第一章　始まり).
+        filtered = select_chapters(book, skip_spec="2", skip_title_regex=r"^(目次|奥付)$", min_chapter_chars=20)
         self.assertEqual(len(filtered.chapters), 1)
         self.assertIn("始まり", filtered.chapters[0].title or "")
 
@@ -882,6 +893,47 @@ class TestEndToEndMockedPipeline(unittest.TestCase):
                 redo_flagged_project(cfg=cfg, proj_dir=proj, out_path=out_docx)
             self.assertGreater(fake.chat_calls, calls_before)
             self.assertTrue(out_docx.exists())
+
+    def test_auto_series_isolation_editor_label_and_title_reuse(self):
+        from jlt.pipeline import resolve_user_glossary
+        from jlt.stages.edit import strip_editor_label
+        from jlt.stages.translate import same_core_title
+        from jlt.tm import detect_series
+
+        cfg = load_config("config.yaml")
+        self.assertEqual(cfg.section("glossary").get("user_file"), "auto")
+
+        # 1. Brand-new non-Mushoku/Re:Zero book (Bakemonogatari) gets NO wrong-series glossary or TM!
+        self.assertIsNone(
+            resolve_user_glossary(
+                cfg,
+                title="化物語 （上）",
+                project_name="01_化物語_上",
+                sample_text="阿良々木暦は戦場ヶ原ひたぎと階段ですれ違った。",
+            )
+        )
+        self.assertEqual(
+            detect_series(title="化物語 （上）", project_name="01_化物語_上", sample_text="阿良々木暦と戦場ヶ原ひたぎ"),
+            "",
+        )
+
+        # 2. Mushoku Tensei & Re:Zero automatically match their official glossaries & TM series!
+        m_gl = resolve_user_glossary(cfg, title="無職転生 ～蛇足編～ 4", project_name="無職転生_蛇足編_4")
+        self.assertIsNotNone(m_gl)
+        self.assertEqual(m_gl.name, "mushoku_official.yaml")
+
+        r_gl = resolve_user_glossary(cfg, title="Re:ゼロから始める異世界生活", project_name="rezero_vol1")
+        self.assertIsNotNone(r_gl)
+        self.assertEqual(r_gl.name, "rezero_official.yaml")
+
+        # 3. Editor strips echoed prompt labels ("edited paragraph ")
+        self.assertEqual(strip_editor_label("edited paragraph Hello world."), "Hello world.")
+        self.assertEqual(strip_editor_label("Revised Paragraph: Hello world."), "Hello world.")
+        self.assertEqual(strip_editor_label("Already clean sentence."), "Already clean sentence.")
+
+        # 4. Filename slug matching core book title reuses title_en cleanly
+        self.assertTrue(same_core_title("01_化物語_上", "化物語 （上）"))
+        self.assertFalse(same_core_title("無職転生_蛇足編_4_理不尽な孫の手", "無職転生 ～蛇足編～ 4"))
 
 
 if __name__ == "__main__":

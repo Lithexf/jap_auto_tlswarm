@@ -73,7 +73,9 @@ CREATE TABLE IF NOT EXISTS runs(
 
 _PUNCT_ONLY_RE = re.compile(r"^[\s\u3000。、！？!?…‥・―─\-—「」『』（）()\[\].,:;'\"]+$")
 _DIALOGUE_WRAP_RE = re.compile(r"^「([^「」]{2,48})」$")
-_BOILERPLATE_RE = re.compile(r"(電子書籍|無断転載|著作権|ISBN|発行所|株式会社|カバーイラスト|デジタル版)")
+_BOILERPLATE_RE = re.compile(
+    r"(電子書籍|無断転載|著作権|ISBN|発行所|株式会社|カバーイラスト|デジタル版|縦書き表示|横書き表示|閲覧を推奨|表示が一部くずれる|ビューワ)"
+)
 _SINGLE_KATAKANA_RE = re.compile(r"^[\u30a0-\u30ffー・\s。、！？!?…]+$")
 _SINGLE_HIRAGANA_SHORT_RE = re.compile(r"^[\u3040-\u309fー\s。、！？!?…]{1,8}$")
 _META_JUDGE_NOTE_RE = re.compile(
@@ -771,9 +773,14 @@ class KnowledgeBase:
         stats = LearnStats()
         title = store.get_meta("title") or book_name
 
-        # 1. Harvest glossary terms (from Glossary object or store glossary table)
+        blocks = store.blocks()
+        book_jp = "\n".join(b.jp for b in blocks if b.kind != "scene_break")
+
+        # 1. Harvest glossary terms that actually appeared in this book (prevents unused preset terms polluting KB).
         terms = glossary.all() if glossary is not None else Glossary.from_store(store).all()
         for t in terms:
+            if t.count <= 0 and t.jp not in book_jp:
+                continue
             conf = 1.0 if t.locked else min(0.90, 0.62 + 0.03 * min(10, max(1, t.count)))
             res = self.upsert_term(
                 jp=t.jp,
@@ -798,7 +805,6 @@ class KnowledgeBase:
         judge_issues = store.translations("judge", "issues")
         edit_texts = store.translations("edit", "")
 
-        blocks = store.blocks()
         # Reassemble paragraph-level units for editor-verified phrases, AND inspect single sentences for judge-verified phrases.
         para_groups: list[list[SBlock]] = []
         for b in blocks:

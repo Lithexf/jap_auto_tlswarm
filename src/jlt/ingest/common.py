@@ -85,6 +85,19 @@ def _parse_chapter_set(spec: str | None) -> set[int]:
     return out
 
 
+_DISCLAIMER_RE = re.compile(
+    r"(縦書き表示|横書き表示|本電子書籍|閲覧を推奨|表示が一部くずれる|ビューワ|リーディングシステム|縦組|横組)"
+)
+
+
+def _is_viewer_disclaimer(ch) -> bool:
+    """Detect untitled short digital-book viewer/format notice pages (common in JP Kadokawa/Kodansha EPUBs)."""
+    if ch.title or ch.chars >= 350:
+        return False
+    txt = "".join(b.text for b in ch.blocks)
+    return "「" not in txt and bool(_DISCLAIMER_RE.search(txt))
+
+
 def select_chapters(
     book: Book,
     spec: str | None = None,
@@ -93,20 +106,31 @@ def select_chapters(
     skip_title_regex: str | None = None,
     min_chapter_chars: int = 0,
 ) -> Book:
-    """Filter chapters by 1-based inclusion spec (e.g. '3-5,8'), skip list ('1,2'), title regex, and min chars."""
+    """Filter structural boilerplate (TOC, colophon, short notices) FIRST, then apply 1-based spec / skip_spec.
+
+    Filtering boilerplate before numbering ensures that `inspect` chapter numbers (Ch.1, Ch.2, ...)
+    ALWAYS match `--chapters 1,2` and `--skip 1` 1-to-1.
+    """
     wanted = _parse_chapter_set(spec)
     skipped = _parse_chapter_set(skip_spec)
     rx = re.compile(skip_title_regex, re.I) if skip_title_regex else None
 
-    kept = []
-    for idx, ch in enumerate(book.chapters, 1):
-        if wanted and idx not in wanted:
-            continue
-        if skipped and idx in skipped:
-            continue
+    multi = len(book.chapters) > 1
+    clean_chapters = []
+    for ch in book.chapters:
         if rx and ch.title and rx.match(ch.title.strip()):
             continue
         if min_chapter_chars > 0 and ch.chars < min_chapter_chars:
+            continue
+        if multi and _is_viewer_disclaimer(ch):
+            continue
+        clean_chapters.append(ch)
+
+    kept = []
+    for idx, ch in enumerate(clean_chapters, 1):
+        if wanted and idx not in wanted:
+            continue
+        if skipped and idx in skipped:
             continue
         kept.append(ch)
     return Book(title=book.title, author=book.author, source=book.source, chapters=kept)

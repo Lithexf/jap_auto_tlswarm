@@ -2,7 +2,9 @@
 from __future__ import annotations
 
 import logging
+import re
 import time
+import unicodedata
 
 from .. import events, qa
 from ..config import Config, ModelSpec, TranslatorSpec, stable_hash
@@ -295,6 +297,75 @@ def _chunk_needs_tiebreaker(
     return (mean_sim < disagree_threshold or flag_cnt > 0), mean_sim, flag_cnt
 
 
+_TITLE_NOISE_RE = re.compile(r"[\s\u3000_\-‐–—()（）\[\]【】『』「」《》～~・:：.]+")
+_LEADING_INDEX_RE = re.compile(r"^(?:vol\.?\s*|no\.?\s*)?\d{1,3}[\s_\-.]+", re.I)
+
+
+def same_core_title(proj_name: str, title_jp: str) -> bool:
+    """True when a filename slug like '01_化物語_上' is the same core title as metadata '化物語 （上）'."""
+    if not proj_name or not title_jp:
+        return False
+    p = unicodedata.normalize("NFKC", proj_name).strip()
+    t = unicodedata.normalize("NFKC", title_jp).strip()
+    p_no_idx = _LEADING_INDEX_RE.sub("", p)
+    t_no_idx = _LEADING_INDEX_RE.sub("", t)
+    p_core = _TITLE_NOISE_RE.sub("", p_no_idx).lower()
+    t_core = _TITLE_NOISE_RE.sub("", t_no_idx).lower()
+    return bool(p_core and t_core and p_core == t_core)
+
+
+def translate_book_metadata(
+    client: OllamaClient,
+    active: ModelSpec,
+    store: Store,
+    glossary: Glossary | None,
+    *,
+    tag_prefix: str = "T2",
+    ui_lvl: str = "INFO",
+) -> None:
+    """Translate Japanese book title & filename cleanly, reusing `title_en` when filename matches core title."""
+    title_jp = (store.get_meta("title") or "").strip()
+    if title_jp and has_japanese(title_jp) and not store.get_meta("title_en"):
+        t_terms = glossary.match_text(title_jp) if glossary else []
+        for attempt in range(2):
+            try:
+                tres = client.chat(active, title_messages(title_jp, terms=t_terms), temperature=0.2, num_predict=96, seed_bump=attempt)
+                t_en = normalize_english(collapse_paragraph(clean_model_output(tres.text))).strip('"\'“”')
+                if t_en and not has_japanese(t_en):
+                    store.set_meta("title_en", t_en)
+                    events.log_ui(log, ui_lvl, "[%s] Book title: %s -> %s", tag_prefix, title_jp, t_en)
+                    break
+            except OllamaError:
+                break
+
+    proj_name = (store.get_meta("project_name") or "").strip()
+    if proj_name and has_japanese(proj_name) and not store.get_meta("output_name_en"):
+        existing_title_en = (store.get_meta("title_en") or "").strip()
+        if same_core_title(proj_name, title_jp):
+            # Filename is just an indexed/punctuated variant of the book title -> reuse title_en cleanly!
+            if existing_title_en and not has_japanese(existing_title_en):
+                store.set_meta("output_name_en", existing_title_en)
+                events.log_ui(log, ui_lvl, "[%s] Output filename: %s -> %s", tag_prefix, proj_name, existing_title_en)
+            return
+        f_terms = glossary.match_text(proj_name) if glossary else []
+        for attempt in range(2):
+            try:
+                fres = client.chat(
+                    active,
+                    filename_messages(proj_name.replace("_", " "), terms=f_terms),
+                    temperature=0.2,
+                    num_predict=96,
+                    seed_bump=attempt,
+                )
+                fn_en = normalize_english(collapse_paragraph(clean_model_output(fres.text))).strip('"\'“”')
+                if fn_en and not has_japanese(fn_en):
+                    store.set_meta("output_name_en", fn_en)
+                    events.log_ui(log, ui_lvl, "[%s] Output filename: %s -> %s", tag_prefix, proj_name, fn_en)
+                    break
+            except OllamaError:
+                break
+
+
 def run_translator(
     *,
     cfg: Config,
@@ -413,42 +484,15 @@ def run_translator(
         # Prefer a chat-capable model (not translategemma) for glossary-guided book title & filename translation.
         has_chat_translator = any(t.model.prompt_style != "translategemma" for t in cfg.translators)
         can_translate_meta = active.prompt_style != "translategemma" or not has_chat_translator
-
-        title_jp = store.get_meta("title") or ""
-        if can_translate_meta and title_jp and has_japanese(title_jp) and not store.get_meta("title_en"):
-            try:
-                t_terms = glossary.match_text(title_jp)
-                tres = client.chat(active, title_messages(title_jp, terms=t_terms), temperature=0.2, num_predict=96)
-                t_en = normalize_english(collapse_paragraph(clean_model_output(tres.text))).strip('"\'“”')
-                if t_en and not has_japanese(t_en):
-                    store.set_meta("title_en", t_en)
-                    events.log_ui(log, ui_lvl, "[%s %s] Book title: %s -> %s", t_tag, translator.name, title_jp, t_en)
-            except OllamaError:
-                pass
-
-        proj_name = store.get_meta("project_name") or ""
-        if can_translate_meta and proj_name and has_japanese(proj_name) and not store.get_meta("output_name_en"):
-            norm_proj = "".join(ch for ch in proj_name if not ch.isspace() and ch != "_")
-            norm_title = "".join(ch for ch in title_jp if not ch.isspace() and ch != "_")
-            existing_title_en = (store.get_meta("title_en") or "").strip()
-            if existing_title_en and not has_japanese(existing_title_en) and norm_proj == norm_title:
-                store.set_meta("output_name_en", existing_title_en)
-                events.log_ui(log, ui_lvl, "[%s %s] Output filename: %s -> %s", t_tag, translator.name, proj_name, existing_title_en)
-            else:
-                try:
-                    f_terms = glossary.match_text(proj_name)
-                    fres = client.chat(
-                        active,
-                        filename_messages(proj_name.replace("_", " "), terms=f_terms),
-                        temperature=0.2,
-                        num_predict=96,
-                    )
-                    fn_en = normalize_english(collapse_paragraph(clean_model_output(fres.text))).strip('"\'“”')
-                    if fn_en and not has_japanese(fn_en):
-                        store.set_meta("output_name_en", fn_en)
-                        events.log_ui(log, ui_lvl, "[%s %s] Output filename: %s -> %s", t_tag, translator.name, proj_name, fn_en)
-                except OllamaError:
-                    pass
+        if can_translate_meta:
+            translate_book_metadata(
+                client,
+                active,
+                store,
+                glossary,
+                tag_prefix=f"{t_tag} {translator.name}",
+                ui_lvl=ui_lvl,
+            )
 
         label = f"Translate ({translator.name})"
         total_for_bar = len(pending) if translator.selective else len(chunks)

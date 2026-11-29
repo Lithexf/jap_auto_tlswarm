@@ -72,7 +72,7 @@ DEFAULTS: dict[str, Any] = {
     "glossary": {
         "enabled": True,
         "model": None,
-        "user_file": None,
+        "user_file": "auto",
         "min_occurrences": 3,
         "max_terms": 200,
         "sample_chunks": 10,

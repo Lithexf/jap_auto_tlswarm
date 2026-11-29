@@ -145,7 +145,71 @@ def open_knowledge_base(cfg: Config) -> KnowledgeBase | None:
     return kb
 
 
-def open_official_tm(cfg: Config, *, title: str = "", project_name: str = "") -> tuple[OfficialTM | None, str]:
+def resolve_user_glossary(
+    cfg: Config,
+    *,
+    title: str = "",
+    project_name: str = "",
+    sample_text: str = "",
+) -> Path | None:
+    """Resolve `glossary.user_file` safely.
+
+    - Explicit path -> uses that file.
+    - 'none' / 'null' / empty -> returns None.
+    - 'auto' -> ONLY loads a series glossary from `data/glossaries/` if this book actually belongs
+      to that series (matched by title/filename/text or >=3 distinctive terms occurring in the book).
+    """
+    raw = str(cfg.section("glossary").get("user_file") or "").strip()
+    if not raw or raw.lower() in ("none", "null", "off"):
+        return None
+    if raw.lower() != "auto":
+        return cfg.resolve_path(raw)
+
+    gdir = cfg.resolve_path("data/glossaries")
+    if not gdir or not gdir.exists():
+        return None
+
+    # 1. Known/detected series match (mushoku, rezero, etc.)
+    series = detect_series(
+        configured="auto",
+        glossary_file=None,
+        title=title,
+        project_name=project_name,
+        sample_text=sample_text,
+    )
+    if series:
+        for cand_name in (f"{series}_official.yaml", f"{series}_glossary.yaml", f"{series}.yaml"):
+            cand = gdir / cand_name
+            if cand.exists():
+                return cand
+
+    # 2. Content-based auto-detection for ANY user-created glossary in data/glossaries/*.yaml
+    if sample_text:
+        best_path: Path | None = None
+        best_hits = 0
+        for cand in sorted(gdir.glob("*.yaml")):
+            try:
+                gl = Glossary.load_yaml(cand)
+            except Exception:
+                continue
+            hits = sum(1 for t in gl.terms.values() if len(t.jp) >= 3 and t.jp in sample_text)
+            if hits > best_hits:
+                best_hits = hits
+                best_path = cand
+        if best_path is not None and best_hits >= 3:
+            return best_path
+
+    return None
+
+
+def open_official_tm(
+    cfg: Config,
+    *,
+    title: str = "",
+    project_name: str = "",
+    glossary_file: str | None = None,
+    sample_text: str = "",
+) -> tuple[OfficialTM | None, str]:
     tcfg = cfg.section("tm")
     if not tcfg.get("enabled", True):
         return None, ""
@@ -157,12 +221,15 @@ def open_official_tm(cfg: Config, *, title: str = "", project_name: str = "") ->
     if not counts:
         tm.close()
         return None, ""
-    user_gl = str(cfg.section("glossary").get("user_file") or "")
+    if glossary_file is None:
+        raw_gl = str(cfg.section("glossary").get("user_file") or "").strip()
+        glossary_file = "" if raw_gl.lower() in ("auto", "none", "null", "off") else raw_gl
     series = detect_series(
         configured=str(tcfg.get("series", "auto")),
-        glossary_file=user_gl,
+        glossary_file=glossary_file,
         title=title,
         project_name=project_name,
+        sample_text=sample_text,
     )
     if series and series != "all" and counts.get(series, 0) == 0:
         series = "all" if tcfg.get("fallback_general", False) else ""
@@ -186,6 +253,7 @@ def _ensure_glossary(
     store: Store,
     client: OllamaClient,
     proj_dir: Path,
+    user_gl_path: Path | None = None,
     rebuild: bool = False,
     keep_loaded: bool = False,
     kb: KnowledgeBase | None = None,
@@ -199,16 +267,15 @@ def _ensure_glossary(
 
     if glossary_path.exists() and not rebuild and store.get_meta("glossary_built") == "1":
         gl = Glossary.load_yaml(glossary_path)
-        user_file = cfg.resolve_path(gcfg.get("user_file"))
-        if user_file and user_file.exists():
+        if user_gl_path and user_gl_path.exists():
             added_u = 0
-            for t in Glossary.load_yaml(user_file, force_locked=True).all():
+            for t in Glossary.load_yaml(user_gl_path, force_locked=True).all():
                 if t.jp not in gl.terms or gl.terms[t.jp].en != t.en or not gl.terms[t.jp].locked:
                     gl.upsert(t, prefer_existing_locked=False)
                     added_u += 1
             if added_u:
                 gl.save_yaml(glossary_path)
-                events.log_ui(log, "GLOSSARY", "Merged %d locked term(s) from %s into project glossary.", added_u, user_file.name)
+                events.log_ui(log, "GLOSSARY", "Merged %d locked term(s) from %s into project glossary.", added_u, user_gl_path.name)
         gl.save_store(store)
         console.print(f"[green]✓[/green] Glossary loaded from [bold]{glossary_path.name}[/bold] ({len(gl)} terms).")
         events.skip_stage("Glossary Mining")
@@ -230,6 +297,7 @@ def _ensure_glossary(
                 client=client,
                 spec=active,
                 glossary_path=glossary_path,
+                user_file_path=user_gl_path,
                 progress_cb=cb,
                 kb=kb,
                 budget=budget,
@@ -364,14 +432,30 @@ def run_project(
                     float(hr.get("vram_reserve_gb", 1.8)),
                 )
 
-        # Stage 1b: Dynamic Glossary (+ optional official style_notes from glossary.user_file)
-        user_gl_path = cfg.resolve_path(cfg.section("glossary").get("user_file"))
-        extra_notes = Glossary.load_style_notes(user_gl_path)
-        if extra_notes:
-            cur_notes = (cfg.style.get("notes") or "").strip()
-            if extra_notes not in cur_notes:
-                cfg.style["notes"] = f"{cur_notes} {extra_notes}".strip()
-                events.log_ui(log, "GLOSSARY", "Loaded series style notes from %s", user_gl_path.name)
+        # Stage 1b: Dynamic Glossary (+ auto-detected or explicit official series glossary & style_notes)
+        book_title = store.get_meta("title") or ""
+        sample_blocks = [b.jp for b in store.blocks() if b.kind != "scene_break"]
+        sample_text = "\n".join(sample_blocks)[:10000]
+        user_gl_path = resolve_user_glossary(
+            cfg,
+            title=book_title,
+            project_name=proj_dir.name,
+            sample_text=sample_text,
+        )
+        if user_gl_path and user_gl_path.exists():
+            events.log_ui(log, "GLOSSARY", "Series glossary active: %s", user_gl_path.name)
+            extra_notes = Glossary.load_style_notes(user_gl_path)
+            if extra_notes:
+                cur_notes = (cfg.style.get("notes") or "").strip()
+                if extra_notes not in cur_notes:
+                    cfg.style["notes"] = f"{cur_notes} {extra_notes}".strip()
+                    events.log_ui(log, "GLOSSARY", "Loaded series style notes from %s", user_gl_path.name)
+        elif str(cfg.section("glossary").get("user_file") or "").strip().lower() == "auto":
+            events.log_ui(
+                log,
+                "GLOSSARY",
+                "New/standalone series detected — mining fresh book-specific glossary & growing local Knowledge Base.",
+            )
 
         # Determine adjacent-stage model reuse pairs to avoid redundant VRAM unload/reload.
         first_tr_key = (cfg.translators[0].model.tag, cfg.translators[0].model.num_ctx) if cfg.translators else None
@@ -385,7 +469,15 @@ def run_project(
         keep_after_gl = bool(gl_spec and not will_pause_glossary and (gl_spec.tag, gl_spec.num_ctx) == first_tr_key)
 
         glossary, freshly_built = _ensure_glossary(
-            cfg=cfg, store=store, client=client, proj_dir=proj_dir, rebuild=rebuild_glossary, keep_loaded=keep_after_gl, kb=kb, budget=budget
+            cfg=cfg,
+            store=store,
+            client=client,
+            proj_dir=proj_dir,
+            user_gl_path=user_gl_path,
+            rebuild=rebuild_glossary,
+            keep_loaded=keep_after_gl,
+            kb=kb,
+            budget=budget,
         )
         if stop_after == "glossary" or (freshly_built and not no_pause and cfg.section("glossary").get("review_pause", False)):
             unload_resident(client)
@@ -400,8 +492,10 @@ def run_project(
 
         tm, tm_series = open_official_tm(
             cfg,
-            title=store.get_meta("title") or "",
+            title=book_title,
             project_name=proj_dir.name,
+            glossary_file=str(user_gl_path) if user_gl_path else "",
+            sample_text=sample_text,
         )
 
         # Stage 2: Ensemble ("Translator Army")

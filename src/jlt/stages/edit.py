@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import logging
+import re
 import time
 from dataclasses import dataclass
 
@@ -25,6 +26,13 @@ from ..textutil import (
 from .common import model_session, rolling_context
 
 log = logging.getLogger("jlt.edit")
+
+_EDITOR_LABEL_RE = re.compile(r"^(?:edited|revised|polished)\s+(?:paragraph|text|line)\s*[:\-–—]?\s+", re.I)
+
+
+def strip_editor_label(text: str) -> str:
+    """Strip accidental echoed prompt labels such as 'edited paragraph ' at the start of an editor line."""
+    return _EDITOR_LABEL_RE.sub("", (text or "").strip())
 
 
 @dataclass
@@ -231,19 +239,19 @@ def _edit_window(
         got = parse_numbered(cleaned) or parse_tagged(cleaned, expected)
         for k, v in got.items():
             if 1 <= k <= len(para_units):
-                parsed.setdefault(k, normalize_english(v))
+                parsed.setdefault(k, normalize_english(strip_editor_label(v)))
         if diff_only:
             if parsed or not cleaned.strip():
                 break
             if len(para_units) == 1 and cleaned:
-                parsed = {1: normalize_english(collapse_paragraph(cleaned))}
+                parsed = {1: normalize_english(strip_editor_label(collapse_paragraph(cleaned)))}
                 break
-            hint = "use `[n] edited paragraph` lines or `UNCHANGED`"
+            hint = "use `[n] <revised English text>` lines or `UNCHANGED`"
             continue
         if len(parsed) == len(para_units):
             break
         if len(para_units) == 1 and cleaned and not got:
-            parsed = {1: normalize_english(collapse_paragraph(cleaned))}
+            parsed = {1: normalize_english(strip_editor_label(collapse_paragraph(cleaned)))}
             break
         hint = f"expected exactly {len(para_units)} numbered paragraphs (got {len(parsed)})"
         events.log_ui(
@@ -403,6 +411,9 @@ def run_editor(
 
     spec = cfg.model(ecfg["model"])
     with model_session(client, spec, cfg, role="editor") as active:
+        from .translate import translate_book_metadata
+
+        translate_book_metadata(client, active, store, glossary, tag_prefix="Editor", ui_lvl="EDIT")
         _translate_chapter_titles(client, active, store, glossary)
         with StageTracker("Editorial Pass", active.tag, len(chunks)) as bar:
             already_done = len(chunks) - sum(len(w) for _, w in pending_windows)

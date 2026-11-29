@@ -404,7 +404,7 @@ STRICT LIMITS
 2. Do NOT add, remove, merge, split, or reorder paragraphs.
 3. Do NOT change story facts, names, glossary spellings, numbers/digits, or who speaks/acts.
 4. Keep dialogue in straight double quotes ("...") with the exact same number of quotation marks, and keep *asterisk* emphasis for inner thoughts.
-5. Output format: exactly one line per paragraph, `[n] edited paragraph`, using the same numbers [1], [2], ... in order. No commentary, no Japanese, no other text.
+5. Output format: exactly one line per paragraph, `[n] <revised English text>`, using the same numbers [1], [2], ... in order. Do NOT write placeholder words like "edited paragraph" or "DRAFT:" after [n]. No commentary, no Japanese, no other text.
 6. {style_line}"""
 
 
@@ -415,10 +415,10 @@ Goals: smooth narrative flow, natural paragraph-to-paragraph transitions, idioma
 
 STRICT LIMITS
 1. Edit with a light, precise touch. Skip paragraphs that already read well.
-2. Output ONLY the paragraphs you actually improved, using `[n] edited paragraph` with the original paragraph numbers in ascending order. If NO paragraphs need edits, output `UNCHANGED`.
+2. Output ONLY the paragraphs you actually improved, formatted as `[n] <revised English text>` with the original paragraph numbers in ascending order. If NO paragraphs need edits, output `UNCHANGED`.
 3. Do NOT change story facts, names, glossary spellings, numbers/digits, or who speaks/acts.
 4. Keep dialogue in straight double quotes ("...") with the exact same number of quotation marks, and keep *asterisk* emphasis for inner thoughts.
-5. Output ONLY `[n] edited paragraph` lines (or `UNCHANGED`). No commentary, no Japanese, no other text.
+5. Output ONLY `[n] <revised English text>` lines (or `UNCHANGED`). NEVER write the literal words "edited paragraph" or any label after [n]. No commentary, no Japanese, no other text.
 6. {style_line}"""
 
 
@@ -457,12 +457,12 @@ def editor_messages(
         body = "\n".join(f"[{n}] {draft}" for n, _k, _jp, draft in items)
         parts.append("PARAGRAPHS TO EDIT:\n" + body)
     if diff_only:
-        parts.append("Output ONLY `[n] edited paragraph` lines for paragraphs that genuinely improve (skip unchanged paragraphs; output `UNCHANGED` if all are already strong).")
+        parts.append("Output ONLY `[n] <revised English text>` lines for paragraphs that genuinely improve (skip unchanged paragraphs; output `UNCHANGED` if all are already strong; never write the words 'edited paragraph').")
     else:
         nums = ", ".join(f"[{n}]" for n, _, _, _ in items)
         parts.append(f"Output the edited English for every paragraph with exactly these numbers in order: {nums}")
     if hint:
-        parts.append(f"NOTE: your previous attempt was rejected ({hint}). Follow the `[n] edited paragraph` format cleanly.")
+        parts.append(f"NOTE: your previous attempt was rejected ({hint}). Follow the `[n] <revised English text>` format cleanly.")
     user_text = "\n\n".join(parts)
     if no_system:
         return [{"role": "user", "content": f"{system}\n\n{user_text}"}]

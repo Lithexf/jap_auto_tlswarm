@@ -59,7 +59,7 @@ style:
 glossary:
   enabled: true
   model: judge14b               # alias from `models`
-  user_file: "data/glossaries/mushoku_official.yaml"  # locked official series glossary + style notes (set null for other series)
+  user_file: "auto"             # auto (loads matching series glossary from data/glossaries/ only for that series) | path | null
   min_occurrences: 3            # a term must appear this often in the book to be kept
   max_terms: 200
   sample_chunks: 10             # chunks sampled for LLM named-entity extraction

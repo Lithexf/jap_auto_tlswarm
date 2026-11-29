@@ -9,7 +9,7 @@ phrases:
   category: heading
   status: candidate
   confidence: 0.6
-  seen: 6
+  seen: 7
   source: edit
   alternates:
   - 'Lucy''s Melancholy: "Lucy and Clive"'
@@ -19,7 +19,7 @@ phrases:
   category: expression
   status: candidate
   confidence: 0.6
-  seen: 6
+  seen: 7
   source: edit
   alternates:
   - My name is Shizuka.
@@ -28,7 +28,7 @@ phrases:
   category: expression
   status: candidate
   confidence: 0.6
-  seen: 4
+  seen: 5
   source: edit
   alternates:
   - Those feelings surged up, and I grabbed my pillow and blanket, rolling around on the bed like a log.
@@ -38,7 +38,7 @@ phrases:
   category: expression
   status: candidate
   confidence: 0.6
-  seen: 4
+  seen: 5
   source: edit
 - jp: 水浴びを終えてサッパリした後、空腹でへたり込みそうになる足に活を入れつつ自室へと向かう。
   en: After finishing my bath and feeling refreshed, I headed back to my room, trying to find some strength in my legs as
@@ -46,7 +46,7 @@ phrases:
   category: expression
   status: candidate
   confidence: 0.6
-  seen: 4
+  seen: 5
   source: edit
   alternates:
   - After finishing my bath and feeling refreshed, I made my way back to my room, trying to keep my legs moving despite the
@@ -57,7 +57,7 @@ phrases:
   category: expression
   status: candidate
   confidence: 0.6
-  seen: 4
+  seen: 5
   source: edit
   alternates:
   - That allowed me to stay calm in the final moments; I countered her last gambit and used my trump card to secure the victory.
@@ -67,7 +67,7 @@ phrases:
   category: expression
   status: candidate
   confidence: 0.6
-  seen: 4
+  seen: 5
   source: edit
   notes: A 'indescribable richness' is weak; B 'almost indescribable warmth' is better
   alternates:
@@ -77,7 +77,7 @@ phrases:
   category: expression
   status: candidate
   confidence: 0.6
-  seen: 4
+  seen: 5
   source: edit
   alternates:
   - The moment I got back, I confirmed my brothers weren't home yet before collapsing face-first onto my bed.
@@ -86,7 +86,7 @@ phrases:
   category: expression
   status: candidate
   confidence: 0.6
-  seen: 4
+  seen: 5
   source: edit
   notes: omission
   alternates:
@@ -96,7 +96,7 @@ phrases:
   category: expression
   status: candidate
   confidence: 0.6
-  seen: 4
+  seen: 5
   source: edit
   alternates:
   - It’s Time Scarecrow. After checking that I was awake, he’d silently leave the room like that.
@@ -105,7 +105,7 @@ phrases:
   category: dialogue
   status: candidate
   confidence: 0.6
-  seen: 4
+  seen: 5
   source: edit
   notes: B's 'those times' is slightly more natural than A's 'that time' given the context of reminiscing.
   alternates:
@@ -115,7 +115,7 @@ phrases:
   category: expression
   status: candidate
   confidence: 0.6
-  seen: 4
+  seen: 5
   source: edit
   alternates:
   - This island was filled with trees and flowers, but there were no birds. No other small animals, either.
@@ -124,7 +124,7 @@ phrases:
   category: expression
   status: candidate
   confidence: 0.6
-  seen: 4
+  seen: 5
   source: edit
   alternates:
   - I should probably get some advice on what to do when you play your last resort but can't finish the job.
@@ -134,7 +134,7 @@ phrases:
   category: expression
   status: candidate
   confidence: 0.6
-  seen: 4
+  seen: 5
   source: edit
   alternates:
   - Even with transfer magic circles, once our lives settle down, we probably won't have many opportunities to see each other.
@@ -143,7 +143,7 @@ phrases:
   category: expression
   status: candidate
   confidence: 0.6
-  seen: 4
+  seen: 5
   source: edit
   notes: B's 'softened' and 'soft *thud*' are more vivid.
   alternates:
@@ -154,7 +154,7 @@ phrases:
   category: expression
   status: candidate
   confidence: 0.6
-  seen: 4
+  seen: 5
   source: edit
   alternates:
   - I used to eat it all the time. Especially in kindergarten, when fried egg and okaka were the standard toppings.
@@ -163,7 +163,7 @@ phrases:
   category: expression
   status: candidate
   confidence: 0.6
-  seen: 4
+  seen: 5
   source: edit
   notes: A better phrasing
   alternates:
@@ -174,7 +174,7 @@ phrases:
   category: expression
   status: candidate
   confidence: 0.6
-  seen: 4
+  seen: 5
   source: edit
   notes: B's 'let loose without losing their bearings' is too informal
   alternates:
@@ -185,7 +185,7 @@ phrases:
   category: expression
   status: candidate
   confidence: 0.6
-  seen: 4
+  seen: 5
   source: edit
   alternates:
   - I don't want to get so skinny that my old friends won't recognize me when I return to my original world.
@@ -194,7 +194,7 @@ phrases:
   category: expression
   status: candidate
   confidence: 0.6
-  seen: 4
+  seen: 5
   source: edit
   notes: B added 'Why even think about changing it?' and 'That’s what I keep wondering'
   alternates:
@@ -204,7 +204,7 @@ phrases:
   category: expression
   status: candidate
   confidence: 0.6
-  seen: 4
+  seen: 5
   source: edit
   notes: B added 'administration'
   alternates:
@@ -215,7 +215,7 @@ phrases:
   category: expression
   status: candidate
   confidence: 0.6
-  seen: 4
+  seen: 5
   source: edit
   notes: B added 'when he says so'
   alternates:
@@ -226,14 +226,14 @@ phrases:
   category: expression
   status: candidate
   confidence: 0.6
-  seen: 4
+  seen: 5
   source: edit
 - jp: そして、お茶漬けといえば、締めの定番。お腹がいっぱいでも十二分に美味しく味わえる。
   en: And when it comes to ochazuke, it's a classic way to finish a meal. Even when you're full, it's still incredibly delicious.
   category: expression
   status: candidate
   confidence: 0.6
-  seen: 4
+  seen: 5
   source: edit
   notes: B's 'green tea' is incorrect (should be 'tea')
   alternates:
@@ -244,7 +244,7 @@ phrases:
   category: expression
   status: candidate
   confidence: 0.6
-  seen: 4
+  seen: 5
   source: edit
   alternates:
   - It’s been growling the whole time, practically screaming from my bath, starving me silly.
@@ -254,7 +254,7 @@ phrases:
   category: expression
   status: candidate
   confidence: 0.6
-  seen: 4
+  seen: 5
   source: edit
   notes: A 'touch' is weak; B 'even touch' is better
   alternates:
@@ -265,7 +265,7 @@ phrases:
   category: expression
   status: candidate
   confidence: 0.6
-  seen: 4
+  seen: 5
   source: edit
   alternates:
   - This year, Clive is leaving for Millis. This might be the last time I see him.
@@ -274,14 +274,14 @@ phrases:
   category: expression
   status: candidate
   confidence: 0.6
-  seen: 4
+  seen: 5
   source: edit
 - jp: ララの言葉で、私はベッドから出た。ルロイという名には、当然ながら聞き覚えがあった。
   en: At Lara's words, I got out of bed. Naturally, the name Leroy was familiar to me.
   category: expression
   status: candidate
   confidence: 0.6
-  seen: 4
+  seen: 5
   source: edit
   alternates:
   - At Lara's words, I got out of bed. Naturally, I knew the name Leroy well.
@@ -290,7 +290,7 @@ phrases:
   category: expression
   status: candidate
   confidence: 0.6
-  seen: 4
+  seen: 5
   source: edit
   alternates:
   - Display may vary depending on the reading system used.
@@ -299,7 +299,7 @@ phrases:
   category: expression
   status: candidate
   confidence: 0.6
-  seen: 4
+  seen: 5
   source: edit
   notes: B added 'always popping around' and 'probably isn’t the right way to put it'
   alternates:
@@ -310,7 +310,7 @@ phrases:
   category: expression
   status: candidate
   confidence: 0.6
-  seen: 4
+  seen: 5
   source: edit
   notes: B too strong
   alternates:
@@ -320,7 +320,7 @@ phrases:
   category: expression
   status: candidate
   confidence: 0.6
-  seen: 4
+  seen: 5
   source: edit
   notes: addition (A's 'renowned' is not in the Japanese)
   alternates:
@@ -331,7 +331,7 @@ phrases:
   category: expression
   status: candidate
   confidence: 0.6
-  seen: 4
+  seen: 5
   source: edit
   alternates:
   - Though, I wonder if you could see something like this even back in my old world... Maybe at Machu Picchu?
@@ -340,7 +340,7 @@ phrases:
   category: expression
   status: candidate
   confidence: 0.6
-  seen: 4
+  seen: 5
   source: edit
   alternates:
   - I knew it wasn't proper, but the image of eating a rice ball with your hands was just too strong.
@@ -349,7 +349,7 @@ phrases:
   category: expression
   status: candidate
   confidence: 0.6
-  seen: 4
+  seen: 5
   source: edit
   notes: A weak; B better
   alternates:
@@ -359,7 +359,7 @@ phrases:
   category: expression
   status: candidate
   confidence: 0.6
-  seen: 4
+  seen: 5
   source: edit
   notes: A stiff; B better
   alternates:
@@ -369,7 +369,7 @@ phrases:
   category: expression
   status: candidate
   confidence: 0.6
-  seen: 4
+  seen: 5
   source: edit
   alternates:
   - Knowing him, he'll surely use his experience as student council president to become a truly outstanding priest.
@@ -378,7 +378,7 @@ phrases:
   category: expression
   status: candidate
   confidence: 0.6
-  seen: 4
+  seen: 5
   source: edit
   notes: B slightly more natural phrasing
   alternates:
@@ -388,7 +388,7 @@ phrases:
   category: expression
   status: candidate
   confidence: 0.6
-  seen: 4
+  seen: 5
   source: edit
   alternates:
   - That's what I was about to say, but Perugius skillfully wound the noodles around the fork and ate them with elegant precision.
@@ -398,7 +398,7 @@ phrases:
   category: expression
   status: candidate
   confidence: 0.6
-  seen: 4
+  seen: 5
   source: edit
   alternates:
   - I think a little weight is fine, but I'd hate to be so bloated that I'm mistaken for a different person when I go back.
@@ -407,7 +407,7 @@ phrases:
   category: expression
   status: candidate
   confidence: 0.6
-  seen: 4
+  seen: 5
   source: edit
   alternates:
   - Becoming an Asura noble isn’t necessarily a bad thing, but balance is key.
@@ -416,7 +416,7 @@ phrases:
   category: expression
   status: candidate
   confidence: 0.6
-  seen: 4
+  seen: 5
   source: edit
   alternates:
   - After the ceremony, Clive and I met up at a café we used to frequent all the time during our student days.
@@ -425,7 +425,7 @@ phrases:
   category: expression
   status: candidate
   confidence: 0.6
-  seen: 4
+  seen: 5
   source: edit
   alternates:
   - The light miso washed away the plum and soy flavors, leaving my mouth feeling clean and refreshed.
@@ -434,7 +434,7 @@ phrases:
   category: expression
   status: candidate
   confidence: 0.6
-  seen: 4
+  seen: 5
   source: edit
   alternates:
   - I used to eat only the bare minimum, but lately, I've been eating until I'm completely full.
@@ -444,7 +444,7 @@ phrases:
   category: expression
   status: candidate
   confidence: 0.6
-  seen: 4
+  seen: 5
   source: edit
   notes: B added 'overnight'
   alternates:
@@ -454,7 +454,7 @@ phrases:
   category: expression
   status: candidate
   confidence: 0.6
-  seen: 4
+  seen: 5
   source: edit
   alternates:
   - It’s been two years since I entered Asura Royal Academy, and it seems they still haven't decided on my fiancé.
@@ -463,7 +463,7 @@ phrases:
   category: expression
   status: candidate
   confidence: 0.6
-  seen: 4
+  seen: 5
   source: edit
   alternates:
   - Great-Aunt Elinalise said that and waved her hand as she left the living room.
@@ -472,7 +472,7 @@ phrases:
   category: expression
   status: candidate
   confidence: 0.6
-  seen: 4
+  seen: 5
   source: edit
   notes: A/B slight unnatural phrasing
   alternates:
@@ -482,7 +482,7 @@ phrases:
   category: expression
   status: candidate
   confidence: 0.6
-  seen: 4
+  seen: 5
   source: edit
   notes: A/B slight unnatural phrasing
   alternates:
@@ -492,7 +492,7 @@ phrases:
   category: expression
   status: candidate
   confidence: 0.6
-  seen: 4
+  seen: 5
   source: edit
   alternates:
   - If I had to point out a change, it was simply that we had started holding hands on our way to and from school.
@@ -501,7 +501,7 @@ phrases:
   category: expression
   status: candidate
   confidence: 0.6
-  seen: 4
+  seen: 5
   source: edit
   alternates:
   - Chewing the crispy charred crust against my molars released a smoky, soy-sauce aroma.
@@ -510,7 +510,7 @@ phrases:
   category: expression
   status: candidate
   confidence: 0.6
-  seen: 4
+  seen: 5
   source: edit
   alternates:
   - Should I go with okaka next? But I’ve already had two of those. Maybe ume would be better?
@@ -520,7 +520,7 @@ phrases:
   category: expression
   status: candidate
   confidence: 0.6
-  seen: 4
+  seen: 5
   source: edit
   alternates:
   - My opponent in the final was a former adventurer now thirty-two years old, and she was clearly seasoned by a wealth of
@@ -530,7 +530,7 @@ phrases:
   category: expression
   status: candidate
   confidence: 0.6
-  seen: 4
+  seen: 5
   source: edit
   notes: A slightly awkward phrasing
   alternates:
@@ -540,14 +540,14 @@ phrases:
   category: expression
   status: candidate
   confidence: 0.6
-  seen: 4
+  seen: 5
   source: edit
 - jp: 勝ったよ。その時は、運よく魔導鎧を身につけていたからな。父親の威厳は守られた
   en: I won. I only managed it because I happened to be wearing my magic armor at the time. My father's dignity was preserved.
   category: dialogue
   status: candidate
   confidence: 0.6
-  seen: 4
+  seen: 5
   source: edit
   alternates:
   - I won. I was lucky enough to have my Magic Armor on at the time, though. My fatherly dignity was preserved.
@@ -556,7 +556,7 @@ phrases:
   category: expression
   status: candidate
   confidence: 0.6
-  seen: 4
+  seen: 5
   source: edit
   alternates:
   - Sometimes, Rudeus uses lighthearted conversation as a lead-in to heavier topics.
@@ -565,7 +565,7 @@ phrases:
   category: expression
   status: candidate
   confidence: 0.6
-  seen: 4
+  seen: 5
   source: edit
   notes: A stiff; B more natural
   alternates:
@@ -575,14 +575,14 @@ phrases:
   category: expression
   status: candidate
   confidence: 0.6
-  seen: 4
+  seen: 5
   source: edit
 - jp: 聞けなかったといえば、パパに結婚相手について聞くことも、怖くてできなかった。
   en: And it terrified me to even ask Papa about who he might marry.
   category: expression
   status: candidate
   confidence: 0.6
-  seen: 4
+  seen: 5
   source: edit
   alternates:
   - Speaking of things we couldn't ask, I was too scared to even ask Papa who he intended to marry.
@@ -591,7 +591,7 @@ phrases:
   category: expression
   status: candidate
   confidence: 0.6
-  seen: 4
+  seen: 5
   source: edit
   alternates:
   - Because bringing it up meant... saying goodbye.
@@ -600,7 +600,7 @@ phrases:
   category: expression
   status: candidate
   confidence: 0.6
-  seen: 4
+  seen: 5
   source: edit
   alternates:
   - Even as I realized he’d kissed me—no, even *after* realizing it—I remained frozen for several seconds.
@@ -609,7 +609,7 @@ phrases:
   category: expression
   status: candidate
   confidence: 0.6
-  seen: 4
+  seen: 5
   source: edit
   alternates:
   - Whenever I'm troubled and need to talk things over, the mothers always listen with such a serious face.
@@ -619,7 +619,7 @@ phrases:
   category: expression
   status: candidate
   confidence: 0.6
-  seen: 4
+  seen: 5
   source: edit
   alternates:
   - It might have only been for a short time, but I knew that our parting after graduation wouldn't be our final farewell.
@@ -628,7 +628,7 @@ phrases:
   category: expression
   status: candidate
   confidence: 0.6
-  seen: 4
+  seen: 5
   source: edit
   notes: B's 'just said' is more natural; A's 'would say' is too formal
   alternates:
@@ -638,7 +638,7 @@ phrases:
   category: expression
   status: candidate
   confidence: 0.6
-  seen: 4
+  seen: 5
   source: edit
   alternates:
   - Lara is stubborn when it comes to this. No amount of reasoning will make her listen.
@@ -647,7 +647,7 @@ phrases:
   category: expression
   status: candidate
   confidence: 0.6
-  seen: 4
+  seen: 5
   source: edit
   notes: B's 'served this way' is more natural
   alternates:
@@ -657,7 +657,7 @@ phrases:
   category: expression
   status: candidate
   confidence: 0.6
-  seen: 4
+  seen: 5
   source: edit
   notes: B's 'slipped down my throat' is too literal
   alternates:
@@ -667,7 +667,7 @@ phrases:
   category: expression
   status: candidate
   confidence: 0.6
-  seen: 4
+  seen: 5
   source: edit
   alternates:
   - I wanted to stay with him forever, but there was no way I could actually go to Clive's house.
@@ -676,7 +676,7 @@ phrases:
   category: expression
   status: candidate
   confidence: 0.6
-  seen: 4
+  seen: 5
   source: edit
   notes: B added 'out of the corner of my eye'
   alternates:
@@ -686,7 +686,7 @@ phrases:
   category: expression
   status: candidate
   confidence: 0.6
-  seen: 4
+  seen: 5
   source: edit
   notes: 'A: omission (lack of emotional nuance), B: none'
   alternates:
@@ -696,7 +696,7 @@ phrases:
   category: expression
   status: candidate
   confidence: 0.6
-  seen: 4
+  seen: 5
   source: edit
   alternates:
   - It took courage to say it. I wondered if Papa would bless me with a smile like Mama White does.
@@ -705,7 +705,7 @@ phrases:
   category: dialogue
   status: candidate
   confidence: 0.6
-  seen: 4
+  seen: 5
   source: edit
   notes: glossary
   alternates:
@@ -715,7 +715,7 @@ phrases:
   category: expression
   status: candidate
   confidence: 0.6
-  seen: 4
+  seen: 5
   source: edit
   notes: omission (A's 'ready to be grilled' is redundant)
   alternates:
@@ -725,7 +725,7 @@ phrases:
   category: expression
   status: candidate
   confidence: 0.6
-  seen: 4
+  seen: 5
   source: edit
   notes: A better phrasing
   alternates:
@@ -735,7 +735,7 @@ phrases:
   category: expression
   status: candidate
   confidence: 0.6
-  seen: 4
+  seen: 5
   source: edit
   alternates:
   - Rudeus took up his knife and fork at my reply, slicing into the grilled rice ball.
@@ -745,7 +745,7 @@ phrases:
   category: expression
   status: candidate
   confidence: 0.6
-  seen: 4
+  seen: 5
   source: edit
   alternates:
   - I didn't think I *deserved* to win, but looking back, there was nothing preventing me from succeeding.
@@ -754,7 +754,7 @@ phrases:
   category: expression
   status: candidate
   confidence: 0.6
-  seen: 4
+  seen: 5
   source: edit
   alternates:
   - The atmosphere of Ranoa University of Magic shifts dramatically depending on the intentions of the Student Council members.
@@ -763,7 +763,7 @@ phrases:
   category: expression
   status: candidate
   confidence: 0.6
-  seen: 4
+  seen: 5
   source: edit
   alternates:
   - If we’re talking udon, I might even say *this* is the one.
@@ -772,7 +772,7 @@ phrases:
   category: expression
   status: candidate
   confidence: 0.6
-  seen: 4
+  seen: 5
   source: edit
   alternates:
   - I don’t remember much after that. I just headed home with a dazed, floaty gait.
@@ -781,7 +781,7 @@ phrases:
   category: expression
   status: candidate
   confidence: 0.6
-  seen: 4
+  seen: 5
   source: edit
   notes: A's 'two younger sisters' is incorrect; B is better but 'younger sisters' is more natural than 'sisters'
 - jp: 七星静香。別の世界からこの世界にやってきた女子高生。いわゆる転移者だ。
@@ -789,7 +789,7 @@ phrases:
   category: expression
   status: candidate
   confidence: 0.6
-  seen: 4
+  seen: 5
   source: edit
   notes: glossary
   alternates:
@@ -799,7 +799,7 @@ phrases:
   category: expression
   status: candidate
   confidence: 0.6
-  seen: 4
+  seen: 5
   source: edit
   alternates:
   - Well, it’s undeniably delicious... but I wanted to linger over the flavor a little longer.
@@ -808,7 +808,7 @@ phrases:
   category: expression
   status: candidate
   confidence: 0.6
-  seen: 4
+  seen: 5
   source: edit
   notes: B's 'grilled rice ball' is redundant (already established)
   alternates:
@@ -818,7 +818,7 @@ phrases:
   category: expression
   status: candidate
   confidence: 0.6
-  seen: 4
+  seen: 5
   source: edit
   alternates:
   - Even though coming to this world was, by any measure, the unluckiest thing that could have happened to me.
@@ -827,7 +827,7 @@ phrases:
   category: expression
   status: candidate
   confidence: 0.6
-  seen: 4
+  seen: 5
   source: edit
   alternates:
   - When I ran the graduation ceremony as Student Council Vice President last year, it was a complete mess—endless work.
@@ -836,7 +836,7 @@ phrases:
   category: expression
   status: candidate
   confidence: 0.6
-  seen: 4
+  seen: 5
   source: edit
   alternates:
   - Either way, by the time I return to this Shariia, he'll already be gone.
@@ -846,7 +846,7 @@ phrases:
   category: expression
   status: candidate
   confidence: 0.6
-  seen: 4
+  seen: 5
   source: edit
   alternates:
   - That hesitant vibe. And the way he's being so formal? Today’s gotta be something serious.
@@ -855,7 +855,7 @@ phrases:
   category: expression
   status: candidate
   confidence: 0.6
-  seen: 4
+  seen: 5
   source: edit
   alternates:
   - Since he doesn't see me every day, it might actually be more likely that he'd notice a change.
@@ -864,14 +864,14 @@ phrases:
   category: expression
   status: candidate
   confidence: 0.6
-  seen: 4
+  seen: 5
   source: edit
 - jp: なら、そこで培われてきた食文化の多くも失われてしまった、ということか。
   en: So that explains why much of their culinary culture was lost as well.
   category: expression
   status: candidate
   confidence: 0.6
-  seen: 4
+  seen: 5
   source: edit
   alternates:
   - So a lot of their culinary traditions must have vanished along with them, huh?
@@ -881,7 +881,7 @@ phrases:
   category: expression
   status: candidate
   confidence: 0.6
-  seen: 4
+  seen: 5
   source: edit
   alternates:
   - The noodles bobbed in the pot with a steady simmer. A different texture than before, it stirred memories in my mouth.
@@ -890,7 +890,7 @@ phrases:
   category: expression
   status: candidate
   confidence: 0.6
-  seen: 4
+  seen: 5
   source: edit
   notes: B added 'So that' and 'happening…'
   alternates:
@@ -900,7 +900,7 @@ phrases:
   category: expression
   status: candidate
   confidence: 0.6
-  seen: 4
+  seen: 5
   source: edit
   alternates:
   - We couldn't bring ourselves to ask about next year or what would happen after graduation.
@@ -909,7 +909,7 @@ phrases:
   category: expression
   status: candidate
   confidence: 0.6
-  seen: 4
+  seen: 5
   source: edit
   alternates:
   - When he saw me, he pressed a finger to his lips, gesturing for me to be quiet.
@@ -918,14 +918,14 @@ phrases:
   category: expression
   status: candidate
   confidence: 0.6
-  seen: 4
+  seen: 5
   source: edit
 - jp: しかし、白ママがただただ喜んでくれているのを見て、聞くことはやめた。
   en: But seeing White Momma beaming with such pure joy, I decided not to ask.
   category: expression
   status: candidate
   confidence: 0.6
-  seen: 4
+  seen: 5
   source: edit
   alternates:
   - But seeing White Mama beaming at me with such pure joy, I decided to hold back.
@@ -934,7 +934,7 @@ phrases:
   category: expression
   status: candidate
   confidence: 0.6
-  seen: 4
+  seen: 5
   source: edit
   notes: B slightly more natural phrasing
   alternates:
@@ -944,7 +944,7 @@ phrases:
   category: expression
   status: candidate
   confidence: 0.6
-  seen: 4
+  seen: 5
   source: edit
   notes: A weak; B better
   alternates:
@@ -954,14 +954,14 @@ phrases:
   category: expression
   status: candidate
   confidence: 0.6
-  seen: 4
+  seen: 5
   source: edit
 - jp: ルーデウスは、白いおにぎりにハケで醤油を塗りつけ、七輪の上に置いた。
   en: Rudeus brushed soy sauce onto a white rice ball and placed it on the hibachi.
   category: expression
   status: candidate
   confidence: 0.6
-  seen: 4
+  seen: 5
   source: edit
   alternates:
   - Rudeus brushed soy sauce onto the white rice balls and placed them on the hibachi.
@@ -970,7 +970,7 @@ phrases:
   category: expression
   status: candidate
   confidence: 0.6
-  seen: 4
+  seen: 5
   source: edit
   alternates:
   - If I managed to make it back, I'd travel all over the world to see places like this.
@@ -979,7 +979,7 @@ phrases:
   category: expression
   status: candidate
   confidence: 0.6
-  seen: 4
+  seen: 5
   source: edit
   notes: B added 'exactly'
   alternates:
@@ -989,7 +989,7 @@ phrases:
   category: expression
   status: candidate
   confidence: 0.6
-  seen: 4
+  seen: 5
   source: edit
   alternates:
   - Rudeus always makes sure I get to eat something good. But I’d be stupid not to stay alert.
@@ -998,7 +998,7 @@ phrases:
   category: expression
   status: candidate
   confidence: 0.6
-  seen: 4
+  seen: 5
   source: edit
   alternates:
   - Like how Ars is popular at school and he's worried about him getting into trouble with all the girls.
@@ -1007,7 +1007,7 @@ phrases:
   category: expression
   status: candidate
   confidence: 0.6
-  seen: 4
+  seen: 5
   source: edit
   alternates:
   - Whether it was such a massive gap in grades or simply due to Clive’s popularity, who could say?
@@ -1016,7 +1016,7 @@ phrases:
   category: expression
   status: candidate
   confidence: 0.6
-  seen: 4
+  seen: 5
   source: edit
   notes: B added 'probably' (implied but not stated)
   alternates:
@@ -1026,7 +1026,7 @@ phrases:
   category: expression
   status: candidate
   confidence: 0.6
-  seen: 4
+  seen: 5
   source: edit
   alternates:
   - Maybe if I go home now, I'll be confronted with those kinds of talks, but...
@@ -1035,7 +1035,7 @@ phrases:
   category: expression
   status: candidate
   confidence: 0.6
-  seen: 4
+  seen: 5
   source: edit
   notes: B's 'himself' should be 'her'
   alternates:
@@ -1045,7 +1045,7 @@ phrases:
   category: expression
   status: candidate
   confidence: 0.6
-  seen: 4
+  seen: 5
   source: edit
   notes: B's 'my two older brothers' is unnecessary; A is better
   alternates:
@@ -1056,7 +1056,7 @@ phrases:
   category: expression
   status: candidate
   confidence: 0.6
-  seen: 4
+  seen: 5
   source: edit
   alternates:
   - And if I remember correctly, the Greyrat family started attending Magic University at the age of seven.
@@ -1065,7 +1065,7 @@ phrases:
   category: expression
   status: candidate
   confidence: 0.6
-  seen: 4
+  seen: 5
   source: edit
   alternates:
   - Beyond it stretched a garden bursting with color and a sea of white clouds.
@@ -1074,7 +1074,7 @@ phrases:
   category: expression
   status: candidate
   confidence: 0.6
-  seen: 4
+  seen: 5
   source: edit
   alternates:
   - I wondered what he was doing, but it appeared he was using magic to heat it.
@@ -1083,7 +1083,7 @@ phrases:
   category: expression
   status: candidate
   confidence: 0.6
-  seen: 4
+  seen: 5
   source: edit
   alternates:
   - This tournament's history stretches back to Papa's generation.
@@ -1092,7 +1092,7 @@ phrases:
   category: expression
   status: candidate
   confidence: 0.6
-  seen: 4
+  seen: 5
   source: edit
   alternates:
   - I gave it everything I had, and everything unfolded exactly as expected, leading me to victory.
@@ -1101,7 +1101,7 @@ phrases:
   category: dialogue
   status: candidate
   confidence: 0.6
-  seen: 4
+  seen: 5
   source: edit
   notes: B added 'election' and 'Lucy'
   alternates:
@@ -1111,7 +1111,7 @@ phrases:
   category: expression
   status: candidate
   confidence: 0.6
-  seen: 4
+  seen: 5
   source: edit
   notes: B 'floated' better
   alternates:
@@ -1121,7 +1121,7 @@ phrases:
   category: expression
   status: candidate
   confidence: 0.6
-  seen: 4
+  seen: 5
   source: edit
   alternates:
   - Even if I visited an udon shop, I can’t picture myself ordering this.
@@ -1130,7 +1130,7 @@ phrases:
   category: expression
   status: candidate
   confidence: 0.6
-  seen: 4
+  seen: 5
   source: edit
   alternates:
   - And Lara is still being a kid, constantly pulling pranks and giving me headaches.
@@ -1139,7 +1139,7 @@ phrases:
   category: expression
   status: candidate
   confidence: 0.6
-  seen: 4
+  seen: 5
   source: edit
   alternates:
   - But we only talked about safe, neutral subjects—just general updates on our lives.
@@ -1148,14 +1148,14 @@ phrases:
   category: expression
   status: candidate
   confidence: 0.6
-  seen: 4
+  seen: 5
   source: edit
 - jp: そもそも攻撃魔術や剣術が得手ではないこともあるが、相手が悪かった。
   en: He isn't particularly skilled at attack magic or swordsmanship to begin with, but his opponent was just too strong.
   category: expression
   status: candidate
   confidence: 0.6
-  seen: 4
+  seen: 5
   source: edit
   alternates:
   - It wasn't just that he isn't particularly skilled in attack magic or swordsmanship; he simply faced a difficult opponent.
@@ -1164,7 +1164,7 @@ phrases:
   category: expression
   status: candidate
   confidence: 0.6
-  seen: 4
+  seen: 5
   source: edit
   notes: A correct; B adds 'finally'
   alternates:
@@ -1174,7 +1174,7 @@ phrases:
   category: expression
   status: candidate
   confidence: 0.6
-  seen: 4
+  seen: 5
   source: edit
   notes: A/B slight unnatural phrasing
   alternates:
@@ -1184,7 +1184,7 @@ phrases:
   category: expression
   status: candidate
   confidence: 0.6
-  seen: 4
+  seen: 5
   source: edit
   alternates:
   - There was no trace of the brother who used to look so lost and confused when he didn’t understand something.
@@ -1193,14 +1193,14 @@ phrases:
   category: expression
   status: candidate
   confidence: 0.6
-  seen: 4
+  seen: 5
   source: edit
 - jp: 私はパパのことが好きだ。尊敬している。認められたいと思っている。
   en: I love Papa. I respect him. I want to be recognized by him.
   category: expression
   status: candidate
   confidence: 0.6
-  seen: 4
+  seen: 5
   source: edit
   alternates:
   - I love Papa. I respect him. I want him to recognize me.
@@ -1209,7 +1209,7 @@ phrases:
   category: expression
   status: candidate
   confidence: 0.6
-  seen: 4
+  seen: 5
   source: edit
   alternates:
   - That’s why he told me to "keep it a respectful friendship."
@@ -1218,7 +1218,7 @@ phrases:
   category: expression
   status: candidate
   confidence: 0.6
-  seen: 4
+  seen: 5
   source: edit
   notes: A weak; B better
   alternates:
@@ -1228,7 +1228,7 @@ phrases:
   category: expression
   status: candidate
   confidence: 0.6
-  seen: 4
+  seen: 5
   source: edit
   alternates:
   - He couldn't really taste it anymore, though the memory of it being delicious remained.
@@ -1237,7 +1237,7 @@ phrases:
   category: expression
   status: candidate
   confidence: 0.6
-  seen: 4
+  seen: 5
   source: edit
   alternates:
   - It was Perugius, a silver-haired man dressed in lavish white-based attire.
@@ -1246,14 +1246,14 @@ phrases:
   category: expression
   status: candidate
   confidence: 0.6
-  seen: 4
+  seen: 5
   source: edit
 - jp: でも、よくよく考えてみると、別に何もしなくても空腹にはなるのだ。
   en: Still, when I really think about it, I get hungry even if I don't do anything at all.
   category: expression
   status: candidate
   confidence: 0.6
-  seen: 4
+  seen: 5
   source: edit
   alternates:
   - But if I really think about it, I'd get hungry even if I didn't do anything at all.
@@ -1262,7 +1262,7 @@ phrases:
   category: dialogue
   status: candidate
   confidence: 0.6
-  seen: 4
+  seen: 5
   source: edit
   alternates:
   - They were wiped out. During the Laplace War, to be precise. Though a few stragglers might remain...
@@ -1271,7 +1271,7 @@ phrases:
   category: expression
   status: candidate
   confidence: 0.6
-  seen: 4
+  seen: 5
   source: edit
   notes: 'QA flag: Tournament glossary violation'
 - jp: 図書館でのことを思い出し、うめき声と共に手足をバタバタさせた。
@@ -1279,7 +1279,7 @@ phrases:
   category: expression
   status: candidate
   confidence: 0.6
-  seen: 4
+  seen: 5
   source: edit
   alternates:
   - Remembering what happened at the library, I thrashed my limbs about with a groan.
@@ -1288,7 +1288,7 @@ phrases:
   category: expression
   status: candidate
   confidence: 0.6
-  seen: 4
+  seen: 5
   source: edit
   notes: B's 'another' is a slight improvement over A's 'a'.
   alternates:
@@ -1298,14 +1298,14 @@ phrases:
   category: expression
   status: candidate
   confidence: 0.6
-  seen: 4
+  seen: 5
   source: edit
 - jp: 同時に、テーブルで何かを用意するルーデウスの姿が視界に入った。
   en: At the same time, I saw Rudeus preparing something on the table.
   category: expression
   status: candidate
   confidence: 0.6
-  seen: 4
+  seen: 5
   source: edit
   alternates:
   - At the same time, Rudeus came into view, busying himself preparing something on the table.
@@ -1314,7 +1314,7 @@ phrases:
   category: expression
   status: candidate
   confidence: 0.6
-  seen: 4
+  seen: 5
   source: edit
   alternates:
   - I know how hard it is... actually, it's even harder for *me*. Though, I suppose it's not really comparable.
@@ -1323,14 +1323,14 @@ phrases:
   category: expression
   status: candidate
   confidence: 0.6
-  seen: 4
+  seen: 5
   source: edit
 - jp: 駆け落ちをして、変わってしまったかもしれないと心配にもなった。
   en: I also couldn't help but worry that she might have changed after running away like that.
   category: expression
   status: candidate
   confidence: 0.6
-  seen: 4
+  seen: 5
   source: edit
   alternates:
   - I even worried that the whole thing might have changed her.
@@ -1339,7 +1339,7 @@ phrases:
   category: expression
   status: candidate
   confidence: 0.6
-  seen: 4
+  seen: 5
   source: edit
   alternates:
   - But I couldn't exactly raise my voice while a baby was sleeping right over there.
@@ -1348,7 +1348,7 @@ phrases:
   category: expression
   status: candidate
   confidence: 0.6
-  seen: 4
+  seen: 5
   source: edit
   alternates:
   - Looking down, there was a single tray draped in cloth on the table.
@@ -1357,7 +1357,7 @@ phrases:
   category: expression
   status: candidate
   confidence: 0.6
-  seen: 4
+  seen: 5
   source: edit
   alternates:
   - The aroma hasn't reached me yet. I wonder what's inside.
@@ -1366,7 +1366,7 @@ phrases:
   category: expression
   status: candidate
   confidence: 0.6
-  seen: 4
+  seen: 5
   source: edit
   alternates:
   - Before it sat an earthenware pot, being heated over a stove-like apparatus.
@@ -1375,7 +1375,7 @@ phrases:
   category: expression
   status: candidate
   confidence: 0.6
-  seen: 4
+  seen: 5
   source: edit
   alternates:
   - In this world, stew-like soups aren't exactly rare.
@@ -1384,7 +1384,7 @@ phrases:
   category: expression
   status: candidate
   confidence: 0.6
-  seen: 4
+  seen: 5
   source: edit
   notes: B's 'diving back' is more dynamic than A's 'began eating'.
   alternates:
@@ -1394,14 +1394,14 @@ phrases:
   category: expression
   status: candidate
   confidence: 0.6
-  seen: 4
+  seen: 5
   source: edit
 - jp: こういうところ、確かに彼は女心的なものはわからないのだろう。
   en: In that regard, he certainly doesn't understand the nuances of a woman's heart.
   category: expression
   status: candidate
   confidence: 0.6
-  seen: 4
+  seen: 5
   source: edit
   alternates:
   - He probably doesn't understand the nuances of a woman's heart in situations like this.
@@ -1410,7 +1410,7 @@ phrases:
   category: dialogue
   status: candidate
   confidence: 0.6
-  seen: 4
+  seen: 5
   source: edit
   notes: glossary
 - jp: ……だから無意識にも、ドブに足を踏み外すことなどないのだ。
@@ -1418,7 +1418,7 @@ phrases:
   category: expression
   status: candidate
   confidence: 0.6
-  seen: 4
+  seen: 5
   source: edit
   alternates:
   - so, without even realizing it, I never managed to step into a sewer.
@@ -1427,7 +1427,7 @@ phrases:
   category: expression
   status: candidate
   confidence: 0.6
-  seen: 4
+  seen: 5
   source: edit
   notes: mistranslation (A - 'proper answer' is too formal, B is more natural)
   alternates:
@@ -1437,7 +1437,7 @@ phrases:
   category: expression
   status: candidate
   confidence: 0.6
-  seen: 4
+  seen: 5
   source: edit
   alternates:
   - Maybe she was worried about me being so depressed.
@@ -1446,7 +1446,7 @@ phrases:
   category: expression
   status: candidate
   confidence: 0.6
-  seen: 4
+  seen: 5
   source: edit
   alternates:
   - Now that I think about it, Japan probably has places like Machu Picchu, too.
@@ -1455,7 +1455,7 @@ phrases:
   category: expression
   status: candidate
   confidence: 0.6
-  seen: 4
+  seen: 5
   source: edit
   alternates:
   - It caught in my throat for a moment as I tried to swallow, so I washed it down with miso soup.
@@ -1464,7 +1464,7 @@ phrases:
   category: expression
   status: candidate
   confidence: 0.6
-  seen: 4
+  seen: 5
   source: edit
   alternates:
   - It was an elegant gesture. I felt embarrassed by the dirt on my own fingertips and around my lips.
@@ -1473,7 +1473,7 @@ phrases:
   category: expression
   status: candidate
   confidence: 0.6
-  seen: 4
+  seen: 5
   source: edit
   notes: A too formal; B more natural
   alternates:
@@ -1483,7 +1483,7 @@ phrases:
   category: expression
   status: candidate
   confidence: 0.6
-  seen: 4
+  seen: 5
   source: edit
   alternates:
   - It’s not as bright as curry udon, but Miso Nikomi Udon is still pretty dark.
@@ -1492,14 +1492,14 @@ phrases:
   category: expression
   status: candidate
   confidence: 0.6
-  seen: 4
+  seen: 5
   source: edit
 - jp: 駆け落ちをして家を騒がせたアルスに文句を言いたいのもある。
   en: Part of me just wants to scold Ars for running away and causing such a stir at home.
   category: expression
   status: candidate
   confidence: 0.6
-  seen: 4
+  seen: 5
   source: edit
   alternates:
   - Part of me wanted to lecture Ars for eloping and causing all that trouble at home.
@@ -1508,7 +1508,7 @@ phrases:
   category: expression
   status: candidate
   confidence: 0.6
-  seen: 4
+  seen: 5
   source: edit
   alternates:
   - From my perspective, they were figures who remained out of reach no matter how hard we tried.
@@ -1517,7 +1517,7 @@ phrases:
   category: expression
   status: candidate
   confidence: 0.6
-  seen: 4
+  seen: 5
   source: edit
   alternates:
   - Specifically, whether it was okay to actually start dating him—to be Clive's girlfriend.
@@ -1526,7 +1526,7 @@ phrases:
   category: expression
   status: candidate
   confidence: 0.6
-  seen: 4
+  seen: 5
   source: edit
   notes: A redundant 'the two of us'; B more concise
   alternates:
@@ -1536,14 +1536,14 @@ phrases:
   category: expression
   status: candidate
   confidence: 0.6
-  seen: 4
+  seen: 5
   source: edit
 - jp: 丸一日、何も食べなかったかのような飢えが、私を襲うのだ。
   en: A hunger that feels as if I haven't eaten a single thing all day washes over me.
   category: expression
   status: candidate
   confidence: 0.6
-  seen: 4
+  seen: 5
   source: edit
   notes: B added 'the moment I open my eyes'
   alternates:
@@ -1553,14 +1553,14 @@ phrases:
   category: expression
   status: candidate
   confidence: 0.6
-  seen: 4
+  seen: 5
   source: edit
 - jp: ハケについているのは、限りなく黒に近い、こげ茶色の液体。
   en: The brush was covered in a dark-brown liquid that was nearly black.
   category: expression
   status: candidate
   confidence: 0.6
-  seen: 4
+  seen: 5
   source: edit
   alternates:
   - The brush was covered in a dark brown liquid, nearly black.
@@ -1569,14 +1569,14 @@ phrases:
   category: expression
   status: candidate
   confidence: 0.6
-  seen: 4
+  seen: 5
   source: edit
 - jp: でも時に、返答に困るような、重い相談をされることがある。
   en: But sometimes, he brings me heavy matters that make it hard to know how to respond.
   category: expression
   status: candidate
   confidence: 0.6
-  seen: 4
+  seen: 5
   source: edit
   alternates:
   - But sometimes, he brings me heavy issues that leave me completely stumped.
@@ -1585,7 +1585,7 @@ phrases:
   category: dialogue
   status: candidate
   confidence: 0.6
-  seen: 4
+  seen: 5
   source: edit
   notes: B's 'as their father' is slightly more natural
   alternates:
@@ -1595,7 +1595,7 @@ phrases:
   category: expression
   status: candidate
   confidence: 0.6
-  seen: 4
+  seen: 5
   source: edit
   alternates:
   - He’s happy to share tales of his exploits, but he rarely speaks of anything sorrowful.
@@ -1604,7 +1604,7 @@ phrases:
   category: expression
   status: candidate
   confidence: 0.6
-  seen: 4
+  seen: 5
   source: edit
   notes: glossary
   alternates:
@@ -1614,7 +1614,7 @@ phrases:
   category: expression
   status: candidate
   confidence: 0.6
-  seen: 4
+  seen: 5
   source: edit
   alternates:
   - Furthermore, if you crack open the plum hidden inside the onigiri, it becomes plum tea rice.
@@ -1623,7 +1623,7 @@ phrases:
   category: expression
   status: candidate
   confidence: 0.6
-  seen: 4
+  seen: 5
   source: edit
   alternates:
   - But even so, it's not like I'm bursting with joy and rushing off to tell Rudeus.
@@ -1632,7 +1632,7 @@ phrases:
   category: dialogue
   status: candidate
   confidence: 0.6
-  seen: 4
+  seen: 5
   source: edit
   alternates:
   - So Lucy is heading to the Asura Kingdom after this, right? Are you leaving soon?
@@ -1641,7 +1641,7 @@ phrases:
   category: expression
   status: candidate
   confidence: 0.6
-  seen: 4
+  seen: 5
   source: edit
   alternates:
   - It's been so much fun, and I've been so happy. I wish it could last forever.
@@ -1650,7 +1650,7 @@ phrases:
   category: expression
   status: candidate
   confidence: 0.6
-  seen: 4
+  seen: 5
   source: edit
   notes: B added 'who simply slept' (unnecessary)
 - jp: 元の世界の料理を再現してくれているのは、主にアイシャだ。
@@ -1658,7 +1658,7 @@ phrases:
   category: expression
   status: candidate
   confidence: 0.6
-  seen: 4
+  seen: 5
   source: edit
   alternates:
   - Aisha is mostly the one who replicates dishes from my old world.
@@ -1667,7 +1667,7 @@ phrases:
   category: expression
   status: candidate
   confidence: 0.6
-  seen: 4
+  seen: 5
   source: edit
   notes: B's 'for me' clarifies the action.
   alternates:
@@ -1677,7 +1677,7 @@ phrases:
   category: expression
   status: candidate
   confidence: 0.6
-  seen: 4
+  seen: 5
   source: edit
   alternates:
   - But now that I know how delicious it is, I’d probably say something different.
@@ -1686,7 +1686,7 @@ phrases:
   category: expression
   status: candidate
   confidence: 0.6
-  seen: 4
+  seen: 5
   source: edit
   alternates:
   - But hey, he’s the one feeding me.
@@ -1695,7 +1695,7 @@ phrases:
   category: expression
   status: candidate
   confidence: 0.6
-  seen: 4
+  seen: 5
   source: edit
   notes: A too literal; B better flow
   alternates:
@@ -1705,7 +1705,7 @@ phrases:
   category: expression
   status: candidate
   confidence: 0.6
-  seen: 4
+  seen: 5
   source: edit
   alternates:
   - I figured my time on the student council would be helpful for that.
@@ -1714,7 +1714,7 @@ phrases:
   category: expression
   status: candidate
   confidence: 0.6
-  seen: 4
+  seen: 5
   source: edit
   alternates:
   - The graduation ceremony at Ranoa University of Magic wasn't much different from the one I had.
@@ -1723,7 +1723,7 @@ phrases:
   category: expression
   status: candidate
   confidence: 0.6
-  seen: 4
+  seen: 5
   source: edit
   alternates:
   - After the usual ceremony, a magic contest was held between the graduating students.
@@ -1732,7 +1732,7 @@ phrases:
   category: expression
   status: candidate
   confidence: 0.6
-  seen: 4
+  seen: 5
   source: edit
   alternates:
   - It’s just not proper for an unmarried man and woman to be alone in a house.
@@ -1741,7 +1741,7 @@ phrases:
   category: expression
   status: candidate
   confidence: 0.6
-  seen: 4
+  seen: 5
   source: edit
   alternates:
   - Papa is probably glued to Lara all day, since she's the star of the house today.
@@ -1750,7 +1750,7 @@ phrases:
   category: expression
   status: candidate
   confidence: 0.6
-  seen: 4
+  seen: 5
   source: edit
   notes: A tense inconsistency
 - jp: だから、私たちは別れ、それぞれの家に戻ることにしたのだ。
@@ -1758,21 +1758,21 @@ phrases:
   category: expression
   status: candidate
   confidence: 0.6
-  seen: 4
+  seen: 5
   source: edit
 - jp: あらあら、うちのクライブはフラれてしまったみたいですわね
   en: Oh dear, it looks like our Clive was rejected.
   category: dialogue
   status: candidate
   confidence: 0.6
-  seen: 4
+  seen: 5
   source: edit
 - jp: 赤ママはそう答えて、ワインをちびりと舐めるように飲んだ。
   en: Red Mama replied, taking a tiny sip of her wine.
   category: expression
   status: candidate
   confidence: 0.6
-  seen: 4
+  seen: 5
   source: edit
   alternates:
   - Red Mama answered, taking a small sip of wine.
@@ -1781,7 +1781,7 @@ phrases:
   category: expression
   status: candidate
   confidence: 0.6
-  seen: 4
+  seen: 5
   source: edit
   alternates:
   - I'm not the kind of child who would envy my little sister and cause Papa such worry.
@@ -1790,7 +1790,7 @@ phrases:
   category: expression
   status: candidate
   confidence: 0.6
-  seen: 4
+  seen: 5
   source: edit
   alternates:
   - There she was, Lara sprawled on her bed with a book in her lap.
@@ -1799,7 +1799,7 @@ phrases:
   category: expression
   status: candidate
   confidence: 0.6
-  seen: 4
+  seen: 5
   source: edit
   alternates:
   - Ars. My younger brother who'd eloped a year ago and caused such a ruckus.
@@ -1808,7 +1808,7 @@ phrases:
   category: expression
   status: candidate
   confidence: 0.6
-  seen: 4
+  seen: 5
   source: edit
   alternates:
   - White Mama seemed to sense something was wrong, her expression turning tense.
@@ -1817,7 +1817,7 @@ phrases:
   category: expression
   status: candidate
   confidence: 0.6
-  seen: 4
+  seen: 5
   source: edit
   notes: glossary
   alternates:
@@ -1827,7 +1827,7 @@ phrases:
   category: expression
   status: candidate
   confidence: 0.6
-  seen: 4
+  seen: 5
   source: edit
   alternates:
   - Papa wasn’t too thrilled about me dating Clive.
@@ -1836,7 +1836,7 @@ phrases:
   category: expression
   status: candidate
   confidence: 0.6
-  seen: 4
+  seen: 5
   source: edit
   alternates:
   - Taking a bath is a mandatory part of staying at Perugius’s stronghold.
@@ -1845,14 +1845,14 @@ phrases:
   category: expression
   status: candidate
   confidence: 0.6
-  seen: 4
+  seen: 5
   source: edit
 - jp: 数秒後、チリチリと醤油の焦げる匂いが周囲に漂い始める。
   en: A few seconds later, the sizzling scent of searing soy sauce began to waft through the air.
   category: expression
   status: candidate
   confidence: 0.6
-  seen: 4
+  seen: 5
   source: edit
   notes: A 'distinct' unnatural; B better
 - jp: ルーデウスはそう言うと、テーブルのやかんを持ち上げた。
@@ -1860,14 +1860,14 @@ phrases:
   category: expression
   status: candidate
   confidence: 0.6
-  seen: 4
+  seen: 5
   source: edit
 - jp: 彼はやかんの外側に手を当てて、数秒ほどじっとしていた。
   en: He placed his hand on the outside of the kettle and held it there for a few seconds.
   category: expression
   status: candidate
   confidence: 0.6
-  seen: 4
+  seen: 5
   source: edit
   alternates:
   - He pressed his hand against the outside of the kettle, holding it there for a few seconds.
@@ -1876,7 +1876,7 @@ phrases:
   category: expression
   status: candidate
   confidence: 0.6
-  seen: 4
+  seen: 5
   source: edit
   alternates:
   - Tea. But the scent isn't black tea—it's green tea.
@@ -1885,7 +1885,7 @@ phrases:
   category: expression
   status: candidate
   confidence: 0.6
-  seen: 4
+  seen: 5
   source: edit
   alternates:
   - Eating onigiri and drinking miso soup in a place like this...
@@ -1894,7 +1894,7 @@ phrases:
   category: expression
   status: candidate
   confidence: 0.6
-  seen: 4
+  seen: 5
   source: edit
   notes: B added 'across the table'
   alternates:
@@ -1904,7 +1904,7 @@ phrases:
   category: expression
   status: candidate
   confidence: 0.6
-  seen: 4
+  seen: 5
   source: edit
   alternates:
   - I rely on the abilities of those under his command to survive, only waking up once a month.
@@ -1913,7 +1913,7 @@ phrases:
   category: expression
   status: candidate
   confidence: 0.6
-  seen: 4
+  seen: 5
   source: edit
   alternates:
   - I scooped up the soft, simmered noodles floating in the Bowl.
@@ -1922,7 +1922,7 @@ phrases:
   category: expression
   status: candidate
   confidence: 0.6
-  seen: 4
+  seen: 5
   source: edit
   notes: B's 'and then… *another bowl*' is more engaging than A's list.
   alternates:
@@ -1932,7 +1932,7 @@ phrases:
   category: expression
   status: candidate
   confidence: 0.6
-  seen: 4
+  seen: 5
   source: edit
   alternates:
   - Still, even a *little* should've survived...
@@ -1941,7 +1941,7 @@ phrases:
   category: expression
   status: candidate
   confidence: 0.6
-  seen: 4
+  seen: 5
   source: edit
   alternates:
   - Another full belly today. My stomach was completely satisfied. The gluttony demon had plumped up nicely and returned to
@@ -1951,7 +1951,7 @@ phrases:
   category: expression
   status: candidate
   confidence: 0.6
-  seen: 4
+  seen: 5
   source: edit
   alternates:
   - But I wonder... did I get a little rounder after all?
@@ -1960,7 +1960,7 @@ phrases:
   category: expression
   status: candidate
   confidence: 0.6
-  seen: 4
+  seen: 5
   source: edit
   notes: A stiff; B more natural
   alternates:
@@ -1970,7 +1970,7 @@ phrases:
   category: expression
   status: candidate
   confidence: 0.6
-  seen: 4
+  seen: 5
   source: edit
   alternates:
   - My reply came out as something that was neither an affirmation nor a denial.
@@ -1979,14 +1979,14 @@ phrases:
   category: expression
   status: candidate
   confidence: 0.6
-  seen: 4
+  seen: 5
   source: edit
 - jp: しかし。さて、どうしたものか。どう返事をしたものか。
   en: But... what should I do? How should I even reply?
   category: expression
   status: candidate
   confidence: 0.6
-  seen: 4
+  seen: 5
   source: edit
   notes: 'A: stiff, B: none'
   alternates:
@@ -1996,7 +1996,7 @@ phrases:
   category: expression
   status: candidate
   confidence: 0.6
-  seen: 4
+  seen: 5
   source: edit
   notes: 'A: stiff, B: none'
   alternates:
@@ -2006,7 +2006,7 @@ phrases:
   category: expression
   status: candidate
   confidence: 0.6
-  seen: 4
+  seen: 5
   source: edit
   alternates:
   - While those thoughts crossed my mind, I recounted what had happened earlier.
@@ -2015,7 +2015,7 @@ phrases:
   category: expression
   status: candidate
   confidence: 0.6
-  seen: 4
+  seen: 5
   source: edit
   alternates:
   - Still, it felt nice to be cherished like that, and I liked it.
@@ -2024,7 +2024,7 @@ phrases:
   category: expression
   status: candidate
   confidence: 0.6
-  seen: 4
+  seen: 5
   source: edit
   alternates:
   - It was a purely curious question about what he had been doing.
@@ -2033,7 +2033,7 @@ phrases:
   category: expression
   status: candidate
   confidence: 0.6
-  seen: 4
+  seen: 5
   source: edit
   alternates:
   - Would he say *good for you*, just like Mama White?
@@ -2042,7 +2042,7 @@ phrases:
   category: expression
   status: candidate
   confidence: 0.6
-  seen: 4
+  seen: 5
   source: edit
   alternates:
   - Why did a feeling of happiness turn into this?
@@ -2051,7 +2051,7 @@ phrases:
   category: expression
   status: candidate
   confidence: 0.6
-  seen: 4
+  seen: 5
   source: edit
   alternates:
   - That’s what it means to be the eldest child of the Greyrat family.
@@ -2060,7 +2060,7 @@ phrases:
   category: expression
   status: candidate
   confidence: 0.6
-  seen: 4
+  seen: 5
   source: edit
   notes: omission
 - jp: 当然ながら、そこに滞在する人間も、汚くてはいけない。
@@ -2068,7 +2068,7 @@ phrases:
   category: expression
   status: candidate
   confidence: 0.6
-  seen: 4
+  seen: 5
   source: edit
   alternates:
   - Naturally, those who stay here are expected to maintain that same standard of cleanliness.
@@ -2077,7 +2077,7 @@ phrases:
   category: expression
   status: candidate
   confidence: 0.6
-  seen: 4
+  seen: 5
   source: edit
   alternates:
   - So, I headed straight to the bathhouse, enduring my hunger as I washed my body.
@@ -2086,14 +2086,14 @@ phrases:
   category: expression
   status: candidate
   confidence: 0.6
-  seen: 4
+  seen: 5
   source: edit
 - jp: かつてのように、出汁が入っていないということもない。
   en: It wasn't as if the dashi was completely absent, not like it used to be.
   category: expression
   status: candidate
   confidence: 0.6
-  seen: 4
+  seen: 5
   source: edit
   alternates:
   - It wasn't like it lacked dashi, as it might have back then.
@@ -2102,7 +2102,7 @@ phrases:
   category: expression
   status: candidate
   confidence: 0.6
-  seen: 4
+  seen: 5
   source: edit
   notes: A weak; B better
   alternates:
@@ -2112,7 +2112,7 @@ phrases:
   category: expression
   status: candidate
   confidence: 0.6
-  seen: 4
+  seen: 5
   source: edit
   notes: A/B identical
 - jp: 食べてもいないくせに……。こんなに美味しいのに……。
@@ -2120,7 +2120,7 @@ phrases:
   category: expression
   status: candidate
   confidence: 0.6
-  seen: 4
+  seen: 5
   source: edit
   notes: B incorrect speaker
   alternates:
@@ -2130,7 +2130,7 @@ phrases:
   category: expression
   status: candidate
   confidence: 0.6
-  seen: 4
+  seen: 5
   source: edit
   alternates:
   - Wait, what if I asked for half and half?
@@ -2139,7 +2139,7 @@ phrases:
   category: expression
   status: candidate
   confidence: 0.6
-  seen: 4
+  seen: 5
   source: edit
   notes: B slightly more natural phrasing
   alternates:
@@ -2149,7 +2149,7 @@ phrases:
   category: expression
   status: candidate
   confidence: 0.6
-  seen: 4
+  seen: 5
   source: edit
   alternates:
   - But… this miso aroma tickling my nose?
@@ -2158,7 +2158,7 @@ phrases:
   category: expression
   status: candidate
   confidence: 0.6
-  seen: 4
+  seen: 5
   source: edit
   alternates:
   - Then, it emerged from the thick cloud of steam.
@@ -2167,7 +2167,7 @@ phrases:
   category: expression
   status: candidate
   confidence: 0.6
-  seen: 4
+  seen: 5
   source: edit
   notes: A 'instinctively' is weak; B 'already watering' is better
   alternates:
@@ -2177,14 +2177,14 @@ phrases:
   category: expression
   status: candidate
   confidence: 0.6
-  seen: 4
+  seen: 5
   source: edit
 - jp: 正直、記憶にある姿と、あまり変わっていない気がする。
   en: Honestly, I didn't think I looked much different from how I remembered.
   category: expression
   status: candidate
   confidence: 0.6
-  seen: 4
+  seen: 5
   source: edit
   alternates:
   - Honestly, I don't think my reflection has changed much from what I remember.
@@ -2193,7 +2193,7 @@ phrases:
   category: expression
   status: candidate
   confidence: 0.6
-  seen: 4
+  seen: 5
   source: edit
   alternates:
   - After all, I might end up becoming someone else's wife someday.
@@ -2202,7 +2202,7 @@ phrases:
   category: expression
   status: candidate
   confidence: 0.6
-  seen: 4
+  seen: 5
   source: edit
   notes: A/B slight unnatural phrasing
   alternates:
@@ -2212,7 +2212,7 @@ phrases:
   category: dialogue
   status: candidate
   confidence: 0.6
-  seen: 4
+  seen: 5
   source: edit
   alternates:
   - I thought so too. Everyone makes mistakes sometimes.
@@ -2221,14 +2221,14 @@ phrases:
   category: dialogue
   status: candidate
   confidence: 0.6
-  seen: 4
+  seen: 5
   source: edit
 - jp: 前に相談した時は、友達と喧嘩した時だっただろうか。
   en: Was it when I had a fight with a friend last time?
   category: expression
   status: candidate
   confidence: 0.6
-  seen: 4
+  seen: 5
   source: edit
   alternates:
   - Was it when I had a fight with a friend the last time I consulted her?
@@ -2237,7 +2237,7 @@ phrases:
   category: dialogue
   status: candidate
   confidence: 0.6
-  seen: 4
+  seen: 5
   source: edit
   alternates:
   - Clive told me he wants me to be his girlfriend.
@@ -2246,7 +2246,7 @@ phrases:
   category: expression
   status: candidate
   confidence: 0.6
-  seen: 4
+  seen: 5
   source: edit
   alternates:
   - I had intended to ask her how I should proceed.
@@ -2255,7 +2255,7 @@ phrases:
   category: expression
   status: candidate
   confidence: 0.6
-  seen: 4
+  seen: 5
   source: edit
   alternates:
   - The thought looped over and over, grinding my thoughts to a halt.
@@ -2264,7 +2264,7 @@ phrases:
   category: expression
   status: candidate
   confidence: 0.6
-  seen: 4
+  seen: 5
   source: edit
   alternates:
   - But the only ones who should be in this room right now are Lara and Leo.
@@ -2273,14 +2273,14 @@ phrases:
   category: expression
   status: candidate
   confidence: 0.6
-  seen: 4
+  seen: 5
   source: edit
 - jp: アツアツの塊を指先でつかみ、持ち上げて口に運んだ。
   en: I pinched the steaming ball between my fingertips, lifted it to my mouth, and took a bite.
   category: expression
   status: candidate
   confidence: 0.6
-  seen: 4
+  seen: 5
   source: edit
   notes: omission (A lacks 'cupped')
   alternates:
@@ -2290,14 +2290,14 @@ phrases:
   category: expression
   status: candidate
   confidence: 0.6
-  seen: 4
+  seen: 5
   source: edit
 - jp: ふと、自分の皿を見ると、おかか味がなくなっていた。
   en: I glanced down at my own plate and realized the dried bonito flavor was already gone.
   category: expression
   status: candidate
   confidence: 0.6
-  seen: 4
+  seen: 5
   source: edit
   alternates:
   - He glanced at his own plate and noticed the okaka was already gone.
@@ -2306,7 +2306,7 @@ phrases:
   category: expression
   status: candidate
   confidence: 0.6
-  seen: 4
+  seen: 5
   source: edit
   alternates:
   - It felt almost unbelievably fortunate.
@@ -2315,7 +2315,7 @@ phrases:
   category: expression
   status: candidate
   confidence: 0.6
-  seen: 4
+  seen: 5
   source: edit
   alternates:
   - It was a little tart, but the juice seemed to seep right into my tired body.
@@ -2324,7 +2324,7 @@ phrases:
   category: expression
   status: candidate
   confidence: 0.6
-  seen: 4
+  seen: 5
   source: edit
   alternates:
   - Yet, that was what I said. Even then, it wasn't entirely true.
@@ -2333,7 +2333,7 @@ phrases:
   category: expression
   status: candidate
   confidence: 0.6
-  seen: 4
+  seen: 5
   source: edit
   alternates:
   - Come to think of it, I think I ate something like this once before.
@@ -2342,7 +2342,7 @@ phrases:
   category: expression
   status: candidate
   confidence: 0.6
-  seen: 4
+  seen: 5
   source: edit
   alternates:
   - It's not that I'm complaining about this Miso Nikomi Udon, mind you.
@@ -2351,7 +2351,7 @@ phrases:
   category: expression
   status: candidate
   confidence: 0.6
-  seen: 4
+  seen: 5
   source: edit
   alternates:
   - Rudeus said this as he pulled a pouch of noodles from his bag.
@@ -2360,7 +2360,7 @@ phrases:
   category: expression
   status: candidate
   confidence: 0.6
-  seen: 4
+  seen: 5
   source: edit
   alternates:
   - Even so, I'd still prefer to maintain my current build.
@@ -2369,14 +2369,14 @@ phrases:
   category: expression
   status: candidate
   confidence: 0.6
-  seen: 4
+  seen: 5
   source: edit
 - jp: 白ママは緊張の面持ちから一転、パッと手を広げた。
   en: White Mama’s tense expression vanished in an instant as she threw her hands out wide.
   category: expression
   status: candidate
   confidence: 0.6
-  seen: 4
+  seen: 5
   source: edit
   alternates:
   - White Mama's tense expression vanished in an instant as she threw her arms wide.
@@ -2385,7 +2385,7 @@ phrases:
   category: expression
   status: candidate
   confidence: 0.6
-  seen: 4
+  seen: 5
   source: edit
   alternates:
   - I had deliberately avoided making a list of what I needed to buy.
@@ -2394,7 +2394,7 @@ phrases:
   category: expression
   status: candidate
   confidence: 0.6
-  seen: 4
+  seen: 5
   source: edit
   alternates:
   - She was worlds away from being a proper lady.
@@ -2403,7 +2403,7 @@ phrases:
   category: expression
   status: candidate
   confidence: 0.6
-  seen: 4
+  seen: 5
   source: edit
   notes: omission (A's 'perhaps because' weakens the causal link)
   alternates:
@@ -2413,7 +2413,7 @@ phrases:
   category: expression
   status: candidate
   confidence: 0.6
-  seen: 4
+  seen: 5
   source: edit
   notes: B adds 'kotori' which is unnecessary
   alternates:
@@ -2423,7 +2423,7 @@ phrases:
   category: expression
   status: candidate
   confidence: 0.6
-  seen: 4
+  seen: 5
   source: edit
   notes: A redundant 'looking relieved'; B more concise
   alternates:
@@ -2433,14 +2433,14 @@ phrases:
   category: expression
   status: candidate
   confidence: 0.6
-  seen: 4
+  seen: 5
   source: edit
 - jp: このラノア魔法大学の卒業生の中でも最強の称号だ。
   en: It is the most prestigious title among all the alumni of Ranoa University of Magic.
   category: expression
   status: candidate
   confidence: 0.6
-  seen: 4
+  seen: 5
   source: edit
   alternates:
   - It confers the title of the strongest among all Ranoa University of Magic alumni.
@@ -2449,7 +2449,7 @@ phrases:
   category: expression
   status: candidate
   confidence: 0.6
-  seen: 4
+  seen: 5
   source: edit
   notes: omission (B)
   alternates:
@@ -2459,7 +2459,7 @@ phrases:
   category: expression
   status: candidate
   confidence: 0.6
-  seen: 4
+  seen: 5
   source: edit
   alternates:
   - Beneath the ingredients, I could see something long and white.
@@ -2468,7 +2468,7 @@ phrases:
   category: expression
   status: candidate
   confidence: 0.6
-  seen: 4
+  seen: 5
   source: edit
   notes: omission (A's 'her' is unnecessary)
   alternates:
@@ -2478,7 +2478,7 @@ phrases:
   category: expression
   status: candidate
   confidence: 0.6
-  seen: 4
+  seen: 5
   source: edit
   alternates:
   - I chewed it thoroughly, then gulped it down.
@@ -2487,7 +2487,7 @@ phrases:
   category: dialogue
   status: candidate
   confidence: 0.6
-  seen: 4
+  seen: 5
   source: edit
   alternates:
   - So without us even realizing it, she’s turned into a battle manga character...
@@ -2496,7 +2496,7 @@ phrases:
   category: expression
   status: candidate
   confidence: 0.6
-  seen: 4
+  seen: 5
   source: edit
   alternates:
   - Even the guy who sleeps all day is often depicted as chubby in illustrations.
@@ -2505,7 +2505,7 @@ phrases:
   category: expression
   status: candidate
   confidence: 0.6
-  seen: 4
+  seen: 5
   source: edit
   alternates:
   - She was as cheerful and energetic as ever, and even more brilliant.
@@ -2514,7 +2514,7 @@ phrases:
   category: expression
   status: candidate
   confidence: 0.6
-  seen: 4
+  seen: 5
   source: edit
   alternates:
   - Still, I can't help but wonder what my own future holds.
@@ -2523,7 +2523,7 @@ phrases:
   category: expression
   status: candidate
   confidence: 0.6
-  seen: 4
+  seen: 5
   source: edit
   alternates:
   - I think I said something similar and ended up crying.
@@ -2532,7 +2532,7 @@ phrases:
   category: expression
   status: candidate
   confidence: 0.6
-  seen: 4
+  seen: 5
   source: edit
   alternates:
   - As the eldest daughter of the Greyrat family, I have worked tirelessly day and night.
@@ -2541,7 +2541,7 @@ phrases:
   category: expression
   status: candidate
   confidence: 0.6
-  seen: 4
+  seen: 5
   source: edit
   alternates:
   - Besides, I am naturally better at wind magic than water anyway.
@@ -2550,7 +2550,7 @@ phrases:
   category: expression
   status: candidate
   confidence: 0.6
-  seen: 4
+  seen: 5
   source: edit
   notes: B's 'Come to think of it' is too informal; A is better
   alternates:
@@ -2560,14 +2560,14 @@ phrases:
   category: expression
   status: candidate
   confidence: 0.6
-  seen: 4
+  seen: 5
   source: edit
 - jp: 今日は、部屋の中に香ばしい匂いが充満していた。
   en: Today, the room was filled with a savory, smoky aroma.
   category: expression
   status: candidate
   confidence: 0.6
-  seen: 4
+  seen: 5
   source: edit
   alternates:
   - The air in the room was thick with a savory aroma.
@@ -2576,7 +2576,7 @@ phrases:
   category: expression
   status: candidate
   confidence: 0.6
-  seen: 4
+  seen: 5
   source: edit
   alternates:
   - As if agreeing to his suggestion, I took my seat.
@@ -2585,7 +2585,7 @@ phrases:
   category: expression
   status: candidate
   confidence: 0.6
-  seen: 4
+  seen: 5
   source: edit
   alternates:
   - It’s the look he gets when he feels a generational gap.
@@ -2594,7 +2594,7 @@ phrases:
   category: expression
   status: candidate
   confidence: 0.6
-  seen: 4
+  seen: 5
   source: edit
   alternates:
   - When he opened the lid, a fragrant cloud of miso wafted out.
@@ -2603,7 +2603,7 @@ phrases:
   category: expression
   status: candidate
   confidence: 0.6
-  seen: 4
+  seen: 5
   source: edit
   alternates:
   - Rudeus had already brought it to me many times.
@@ -2612,7 +2612,7 @@ phrases:
   category: expression
   status: candidate
   confidence: 0.6
-  seen: 4
+  seen: 5
   source: edit
   alternates:
   - Taking a breath, I repeated the cycle of eating and drinking.
@@ -2621,7 +2621,7 @@ phrases:
   category: expression
   status: candidate
   confidence: 0.6
-  seen: 4
+  seen: 5
   source: edit
   alternates:
   - They actually managed to recreate that taste... I can't wait to try some.
@@ -2630,7 +2630,7 @@ phrases:
   category: expression
   status: candidate
   confidence: 0.6
-  seen: 4
+  seen: 5
   source: edit
   alternates:
   - Or, "Sylphie just can't seem to have our third child."
@@ -2639,7 +2639,7 @@ phrases:
   category: expression
   status: candidate
   confidence: 0.6
-  seen: 4
+  seen: 5
   source: edit
   alternates:
   - Huh, wasn’t he Cliff and Elinalise’s son?
@@ -2648,7 +2648,7 @@ phrases:
   category: expression
   status: candidate
   confidence: 0.6
-  seen: 4
+  seen: 5
   source: edit
   alternates:
   - It was a straightforward win for a straightforward performance.
@@ -2657,7 +2657,7 @@ phrases:
   category: expression
   status: candidate
   confidence: 0.6
-  seen: 4
+  seen: 5
   source: edit
   notes: A stiff phrasing
   alternates:
@@ -2667,7 +2667,7 @@ phrases:
   category: expression
   status: candidate
   confidence: 0.6
-  seen: 4
+  seen: 5
   source: edit
   notes: B added translation of title
   alternates:
@@ -2677,7 +2677,7 @@ phrases:
   category: expression
   status: candidate
   confidence: 0.6
-  seen: 4
+  seen: 5
   source: edit
   notes: A 'hesitated' is weak; B 'hesitated' is better
   alternates:
@@ -2687,7 +2687,7 @@ phrases:
   category: expression
   status: candidate
   confidence: 0.6
-  seen: 4
+  seen: 5
   source: edit
   alternates:
   - They were soft enough to swallow without even chewing.
@@ -2696,7 +2696,7 @@ phrases:
   category: expression
   status: candidate
   confidence: 0.6
-  seen: 4
+  seen: 5
   source: edit
   alternates:
   - To be honest, I barely have any memory of us even talking when we were kids.
@@ -2705,7 +2705,7 @@ phrases:
   category: expression
   status: candidate
   confidence: 0.6
-  seen: 4
+  seen: 5
   source: edit
   alternates:
   - Perugius said that and picked up a fork.
@@ -2714,14 +2714,14 @@ phrases:
   category: expression
   status: candidate
   confidence: 0.6
-  seen: 4
+  seen: 5
   source: edit
 - jp: 私も、他の生徒たちと同様に帰省することにした。
   en: Like the other students, I decided to go back home as well.
   category: expression
   status: candidate
   confidence: 0.6
-  seen: 4
+  seen: 5
   source: edit
   notes: A stiff; B more natural
   alternates:
@@ -2731,7 +2731,7 @@ phrases:
   category: expression
   status: candidate
   confidence: 0.6
-  seen: 4
+  seen: 5
   source: edit
   alternates:
   - On top of that, the overall level of the participants had become higher.
@@ -2740,7 +2740,7 @@ phrases:
   category: expression
   status: candidate
   confidence: 0.6
-  seen: 4
+  seen: 5
   source: edit
   notes: glossary
   alternates:
@@ -2750,21 +2750,21 @@ phrases:
   category: expression
   status: candidate
   confidence: 0.6
-  seen: 4
+  seen: 5
   source: edit
 - jp: 私は七年生、最上級生であり、そろそろ卒業だ。
   en: I am a seventh-year student in my final year, and graduation is just around the corner.
   category: expression
   status: candidate
   confidence: 0.6
-  seen: 4
+  seen: 5
   source: edit
 - jp: そう考えると、胸が締めつけられるようだった。
   en: Thinking about that made my chest tighten.
   category: expression
   status: candidate
   confidence: 0.6
-  seen: 4
+  seen: 5
   source: edit
   alternates:
   - The thought made my chest tighten.
@@ -2773,7 +2773,7 @@ phrases:
   category: expression
   status: candidate
   confidence: 0.6
-  seen: 4
+  seen: 5
   source: edit
   alternates:
   - Hearing her say that, I could feel my face flushing hot.
@@ -2782,7 +2782,7 @@ phrases:
   category: expression
   status: candidate
   confidence: 0.6
-  seen: 4
+  seen: 5
   source: edit
   alternates:
   - For a while after that, we spent our days enjoying ourselves.
@@ -2791,7 +2791,7 @@ phrases:
   category: expression
   status: candidate
   confidence: 0.6
-  seen: 4
+  seen: 5
   source: edit
   alternates:
   - It wasn't a reprimanding tone at all.
@@ -2800,7 +2800,7 @@ phrases:
   category: expression
   status: candidate
   confidence: 0.6
-  seen: 4
+  seen: 5
   source: edit
   alternates:
   - Of course, Rudeus was the most frequent visitor.
@@ -2809,14 +2809,14 @@ phrases:
   category: expression
   status: candidate
   confidence: 0.6
-  seen: 4
+  seen: 5
   source: edit
 - jp: 調理法が貧乏臭いとか、見た目が悪いとか言う。
   en: He would complain about the meager cooking methods or the unappetizing appearance.
   category: expression
   status: candidate
   confidence: 0.6
-  seen: 4
+  seen: 5
   source: edit
   alternates:
   - He complains about the meager cooking methods or how unappetizing it looks.
@@ -2825,7 +2825,7 @@ phrases:
   category: expression
   status: candidate
   confidence: 0.6
-  seen: 4
+  seen: 5
   source: edit
   alternates:
   - Then, he speared a chunk with his fork and brought it to his mouth.
@@ -2834,7 +2834,7 @@ phrases:
   category: dialogue
   status: candidate
   confidence: 0.6
-  seen: 4
+  seen: 5
   source: edit
   notes: A's 'basic ingredients' is too technical
   alternates:
@@ -2844,7 +2844,7 @@ phrases:
   category: expression
   status: candidate
   confidence: 0.6
-  seen: 4
+  seen: 5
   source: edit
   notes: B's 'only made' is unnecessary
   alternates:
@@ -2854,7 +2854,7 @@ phrases:
   category: expression
   status: candidate
   confidence: 0.6
-  seen: 4
+  seen: 5
   source: edit
   alternates:
   - Perugius didn't offer a reply to her quiet remark.
@@ -2863,7 +2863,7 @@ phrases:
   category: expression
   status: candidate
   confidence: 0.6
-  seen: 4
+  seen: 5
   source: edit
   alternates:
   - The Graduation Ceremony at Ranoa University of Magic carries a special weight.
@@ -2872,7 +2872,7 @@ phrases:
   category: expression
   status: candidate
   confidence: 0.6
-  seen: 4
+  seen: 5
   source: edit
   alternates:
   - Getting into Ranoa University of Magic itself isn’t that difficult.
@@ -2881,7 +2881,7 @@ phrases:
   category: expression
   status: candidate
   confidence: 0.6
-  seen: 4
+  seen: 5
   source: edit
   alternates:
   - Clive is learning my methods and taking over the reins.
@@ -2890,7 +2890,7 @@ phrases:
   category: expression
   status: candidate
   confidence: 0.6
-  seen: 4
+  seen: 5
   source: edit
   alternates:
   - From far off, I could hear the clamor of distant revelry, like a festival.
@@ -2899,7 +2899,7 @@ phrases:
   category: expression
   status: candidate
   confidence: 0.6
-  seen: 4
+  seen: 5
   source: edit
   notes: B added 'exactly'
   alternates:
@@ -2909,7 +2909,7 @@ phrases:
   category: expression
   status: candidate
   confidence: 0.6
-  seen: 4
+  seen: 5
   source: edit
   alternates:
   - Thinking about it like that makes my eyes sting a little.
@@ -2918,14 +2918,14 @@ phrases:
   category: expression
   status: candidate
   confidence: 0.6
-  seen: 4
+  seen: 5
   source: edit
 - jp: もしそうなら、私に言ってほしかったなと思う。
   en: If that’s the case, I wish she’d told me.
   category: expression
   status: candidate
   confidence: 0.6
-  seen: 4
+  seen: 5
   source: edit
   alternates:
   - If so, I wish she’d told me.
@@ -2934,7 +2934,7 @@ phrases:
   category: expression
   status: candidate
   confidence: 0.6
-  seen: 4
+  seen: 5
   source: edit
   notes: B changed tense (should be present)
   alternates:
@@ -2944,7 +2944,7 @@ phrases:
   category: expression
   status: candidate
   confidence: 0.6
-  seen: 4
+  seen: 5
   source: edit
   alternates:
   - Blue Mama sighed in agreement with Papa’s words.
@@ -2953,14 +2953,14 @@ phrases:
   category: expression
   status: candidate
   confidence: 0.6
-  seen: 4
+  seen: 5
   source: edit
 - jp: ……ふと、部屋の外から泣き声が聞こえ始めた。
   en: '...Suddenly, I heard crying coming from outside the room.'
   category: expression
   status: candidate
   confidence: 0.6
-  seen: 4
+  seen: 5
   source: edit
   notes: A/B slight unnatural phrasing
   alternates:
@@ -2970,7 +2970,7 @@ phrases:
   category: expression
   status: candidate
   confidence: 0.6
-  seen: 4
+  seen: 5
   source: edit
   notes: A's 'It seemed natural, as if that's how things were supposed to be' is stiff; B's 'It all felt… utterly normal'
     is better
@@ -2981,7 +2981,7 @@ phrases:
   category: expression
   status: candidate
   confidence: 0.6
-  seen: 4
+  seen: 5
   source: edit
   alternates:
   - 'Lucy''s Melancholy Interlude: Clive Grimoire*'
@@ -2990,7 +2990,7 @@ phrases:
   category: expression
   status: candidate
   confidence: 0.6
-  seen: 4
+  seen: 5
   source: edit
   notes: B's 'gave me the most exasperated look imaginable' is too strong; A is better
   alternates:
@@ -3000,7 +3000,7 @@ phrases:
   category: expression
   status: candidate
   confidence: 0.6
-  seen: 4
+  seen: 5
   source: edit
   alternates:
   - That slightly cheered me up, which pretty much wiped out any lingering good feelings.
@@ -3009,7 +3009,7 @@ phrases:
   category: expression
   status: candidate
   confidence: 0.6
-  seen: 4
+  seen: 5
   source: edit
   alternates:
   - It wasn't my bedroom; it was a separate space designated specifically for me.
@@ -3018,7 +3018,7 @@ phrases:
   category: expression
   status: candidate
   confidence: 0.6
-  seen: 4
+  seen: 5
   source: edit
   notes: omission
 - jp: それがなんとも不思議な気分にさせてくれる。
@@ -3026,7 +3026,7 @@ phrases:
   category: expression
   status: candidate
   confidence: 0.6
-  seen: 4
+  seen: 5
   source: edit
   alternates:
   - It gave me a strangely wistful feeling.
@@ -3035,7 +3035,7 @@ phrases:
   category: expression
   status: candidate
   confidence: 0.6
-  seen: 4
+  seen: 5
   source: edit
   alternates:
   - Clive showed up just then.
@@ -3044,7 +3044,7 @@ phrases:
   category: expression
   status: candidate
   confidence: 0.6
-  seen: 4
+  seen: 5
   source: edit
   alternates:
   - Clive and I have only been dating for a few months.
@@ -3053,14 +3053,14 @@ phrases:
   category: expression
   status: candidate
   confidence: 0.6
-  seen: 4
+  seen: 5
   source: edit
 - jp: 白い麺だ。となればもしかするとこれは……。
   en: White noodles. If that was the case... could this be...?
   category: expression
   status: candidate
   confidence: 0.6
-  seen: 4
+  seen: 5
   source: edit
   alternates:
   - White noodles. If that was the case, then this must be...
@@ -3069,7 +3069,7 @@ phrases:
   category: expression
   status: candidate
   confidence: 0.6
-  seen: 4
+  seen: 5
   source: edit
   notes: A 'wafted' is weaker; B 'aroma' is more evocative
   alternates:
@@ -3079,7 +3079,7 @@ phrases:
   category: expression
   status: candidate
   confidence: 0.6
-  seen: 4
+  seen: 5
   source: edit
   alternates:
   - But I definitely want those smooth noodles too.
@@ -3088,7 +3088,7 @@ phrases:
   category: expression
   status: candidate
   confidence: 0.6
-  seen: 4
+  seen: 5
   source: edit
   alternates:
   - The brother who'd become a father in just one year.
@@ -3097,7 +3097,7 @@ phrases:
   category: expression
   status: candidate
   confidence: 0.6
-  seen: 4
+  seen: 5
   source: edit
   alternates:
   - I found myself unable to say anything in response to Ars's words.
@@ -3106,7 +3106,7 @@ phrases:
   category: expression
   status: candidate
   confidence: 0.6
-  seen: 4
+  seen: 5
   source: edit
   alternates:
   - Why did I think *that* might be true?
@@ -3115,7 +3115,7 @@ phrases:
   category: expression
   status: candidate
   confidence: 0.6
-  seen: 4
+  seen: 5
   source: edit
   alternates:
   - Lucy's Melancholy* & *Nanahoshi's Gourmet*
@@ -3124,14 +3124,14 @@ phrases:
   category: dialogue
   status: candidate
   confidence: 0.6
-  seen: 4
+  seen: 5
   source: edit
 - jp: 次の瞬間には、唇に柔らかい感触があった。
   en: The next instant, I felt a soft sensation against my lips.
   category: expression
   status: candidate
   confidence: 0.6
-  seen: 4
+  seen: 5
   source: edit
   alternates:
   - The next moment, I felt a soft pressure against my lips.
@@ -3140,7 +3140,7 @@ phrases:
   category: expression
   status: candidate
   confidence: 0.6
-  seen: 4
+  seen: 5
   source: edit
   alternates:
   - 'There''s no other way to put it: I asked the wrong person.'
@@ -3149,7 +3149,7 @@ phrases:
   category: expression
   status: candidate
   confidence: 0.6
-  seen: 4
+  seen: 5
   source: edit
   alternates:
   - That makes me feel incredibly lonely.
@@ -3158,7 +3158,7 @@ phrases:
   category: expression
   status: candidate
   confidence: 0.6
-  seen: 4
+  seen: 5
   source: edit
   alternates:
   - I was dumbfounded by Lara's firm declaration.
@@ -3167,7 +3167,7 @@ phrases:
   category: expression
   status: candidate
   confidence: 0.6
-  seen: 4
+  seen: 5
   source: edit
   alternates:
   - I don't know how Lucy would take it.
@@ -3176,14 +3176,14 @@ phrases:
   category: expression
   status: candidate
   confidence: 0.6
-  seen: 4
+  seen: 5
   source: edit
 - jp: こちらも若鶏というほどではないのだろう。
   en: It wasn't exactly young chicken, though.
   category: expression
   status: candidate
   confidence: 0.6
-  seen: 4
+  seen: 5
   source: edit
   notes: B's 'you understand' is unnecessary filler.
 - jp: ふ～ん……それで、腕相撲は？　勝ったの？
@@ -3191,7 +3191,7 @@ phrases:
   category: dialogue
   status: candidate
   confidence: 0.6
-  seen: 4
+  seen: 5
   source: edit
   alternates:
   - Hmm... So, the arm-wrestling? Did you win?
@@ -3200,7 +3200,7 @@ phrases:
   category: expression
   status: candidate
   confidence: 0.6
-  seen: 4
+  seen: 5
   source: edit
   notes: B added 'revolutions'
   alternates:
@@ -3210,14 +3210,14 @@ phrases:
   category: expression
   status: candidate
   confidence: 0.6
-  seen: 4
+  seen: 5
   source: edit
 - jp: それを聞いた時、私の胸は大きく高鳴った。
   en: When I heard that, my heart hammered against my ribs.
   category: expression
   status: candidate
   confidence: 0.6
-  seen: 4
+  seen: 5
   source: edit
   notes: B slightly unnatural
   alternates:
@@ -3227,7 +3227,7 @@ phrases:
   category: expression
   status: candidate
   confidence: 0.6
-  seen: 4
+  seen: 5
   source: edit
   alternates:
   - I caught her hand, and she finally let up.
@@ -3236,14 +3236,14 @@ phrases:
   category: expression
   status: candidate
   confidence: 0.6
-  seen: 4
+  seen: 5
   source: edit
 - jp: アルスの雰囲気が、そうさせるのだろうか。
   en: Is it Ars's aura that makes me feel that way?
   category: expression
   status: candidate
   confidence: 0.6
-  seen: 4
+  seen: 5
   source: edit
   alternates:
   - Was it Ars’s demeanor that made me feel that way?
@@ -3252,21 +3252,21 @@ phrases:
   category: expression
   status: candidate
   confidence: 0.6
-  seen: 4
+  seen: 5
   source: edit
 - jp: 帰り道も、どこを通ったか憶えていない。
   en: I don't even recall which path I took on the way back.
   category: expression
   status: candidate
   confidence: 0.6
-  seen: 4
+  seen: 5
   source: edit
 - jp: ララにだ。自分でもどうかしてると思う。
   en: It was Lara. I knew I was being ridiculous.
   category: expression
   status: candidate
   confidence: 0.6
-  seen: 4
+  seen: 5
   source: edit
   alternates:
   - Lara, I guess. Though I know I'm probably making a mess of this.
@@ -3275,7 +3275,7 @@ phrases:
   category: expression
   status: candidate
   confidence: 0.6
-  seen: 4
+  seen: 5
   source: edit
   alternates:
   - My father, Rudeus, was home.
@@ -3284,7 +3284,7 @@ phrases:
   category: expression
   status: candidate
   confidence: 0.6
-  seen: 4
+  seen: 5
   source: edit
   alternates:
   - The Asura Kingdom is the most likely candidate.
@@ -3293,14 +3293,14 @@ phrases:
   category: expression
   status: candidate
   confidence: 0.6
-  seen: 4
+  seen: 5
   source: edit
 - jp: 学校の友達の中にも、そういう子はいた。
   en: Even among my friends from school, there were girls like that.
   category: expression
   status: candidate
   confidence: 0.6
-  seen: 4
+  seen: 5
   source: edit
   alternates:
   - Even among my school friends, there were kids like that.
@@ -3309,7 +3309,7 @@ phrases:
   category: expression
   status: candidate
   confidence: 0.6
-  seen: 4
+  seen: 5
   source: edit
   alternates:
   - I yawned once before sitting up.
@@ -3318,21 +3318,21 @@ phrases:
   category: expression
   status: candidate
   confidence: 0.6
-  seen: 4
+  seen: 5
   source: edit
 - jp: ペルギウスは鼻を鳴らすと、席についた。
   en: Perugius snorted and took his seat.
   category: expression
   status: candidate
   confidence: 0.6
-  seen: 4
+  seen: 5
   source: edit
 - jp: でも、食べないという選択肢はないのだ。
   en: But there was no way he could choose not to eat it.
   category: expression
   status: candidate
   confidence: 0.6
-  seen: 4
+  seen: 5
   source: edit
   notes: B correct implication (no refusal)
   alternates:
@@ -3342,14 +3342,14 @@ phrases:
   category: expression
   status: candidate
   confidence: 0.6
-  seen: 4
+  seen: 5
   source: edit
 - jp: ペルギウスは目を細めて、窓の外を見た。
   en: Perugius narrowed his eyes and looked out the window.
   category: expression
   status: candidate
   confidence: 0.6
-  seen: 4
+  seen: 5
   source: edit
   alternates:
   - Perugius squinted, gazing out the window.
@@ -3358,14 +3358,14 @@ phrases:
   category: expression
   status: candidate
   confidence: 0.6
-  seen: 4
+  seen: 5
   source: edit
 - jp: 私は一心不乱に、お茶漬けをかきこんだ。
   en: I devoured the ochazuke with focused intensity.
   category: expression
   status: candidate
   confidence: 0.6
-  seen: 4
+  seen: 5
   source: edit
   notes: B's 'rice-cake-on-tea' is unnatural
   alternates:
@@ -3375,7 +3375,7 @@ phrases:
   category: dialogue
   status: candidate
   confidence: 0.6
-  seen: 4
+  seen: 5
   source: edit
   alternates:
   - Hey, you finished already? Aren't you busy?
@@ -3384,7 +3384,7 @@ phrases:
   category: expression
   status: candidate
   confidence: 0.6
-  seen: 4
+  seen: 5
   source: edit
   notes: A slightly more natural
   alternates:
@@ -3394,7 +3394,7 @@ phrases:
   category: expression
   status: candidate
   confidence: 0.6
-  seen: 4
+  seen: 5
   source: edit
   alternates:
   - Miso Nikomi Udon is naturally soft.
@@ -3403,7 +3403,7 @@ phrases:
   category: expression
   status: candidate
   confidence: 0.6
-  seen: 4
+  seen: 5
   source: edit
   alternates:
   - I took a look in the mirror after dinner today.
@@ -3412,7 +3412,7 @@ phrases:
   category: expression
   status: candidate
   confidence: 0.6
-  seen: 4
+  seen: 5
   source: edit
   notes: B added 'actually'
   alternates:
@@ -3422,7 +3422,7 @@ phrases:
   category: expression
   status: candidate
   confidence: 0.6
-  seen: 4
+  seen: 5
   source: edit
   alternates:
   - There was no way I could avoid bringing that up.
@@ -3431,14 +3431,14 @@ phrases:
   category: expression
   status: candidate
   confidence: 0.6
-  seen: 4
+  seen: 5
   source: edit
 - jp: 言う言わないじゃないと思いますけど……
   en: I think she would have said yes...
   category: dialogue
   status: candidate
   confidence: 0.6
-  seen: 4
+  seen: 5
   source: edit
   alternates:
   - I don't think it matters whether she says it or not, though...
@@ -3447,7 +3447,7 @@ phrases:
   category: expression
   status: candidate
   confidence: 0.6
-  seen: 4
+  seen: 5
   source: edit
   notes: A too vague; B specifies Leroy
 - jp: アルスは、スッと扉の向こうを指さした。
@@ -3455,7 +3455,7 @@ phrases:
   category: expression
   status: candidate
   confidence: 0.6
-  seen: 4
+  seen: 5
   source: edit
   alternates:
   - Ars gestured toward something beyond the door.
@@ -3464,7 +3464,7 @@ phrases:
   category: expression
   status: candidate
   confidence: 0.6
-  seen: 4
+  seen: 5
   source: edit
   alternates:
   - 'Nanahoshi''s Gourmet: Miso Nikomi Udon*'
@@ -3473,21 +3473,21 @@ phrases:
   category: expression
   status: candidate
   confidence: 0.6
-  seen: 4
+  seen: 5
   source: edit
 - jp: クライブの本名はクライブ・グリモル。
   en: Clive's full name is Clive Grimoire.
   category: expression
   status: candidate
   confidence: 0.6
-  seen: 4
+  seen: 5
   source: edit
 - jp: え、あ、ありがとう……でいいのかな？
   en: Oh, u-uh, thank you... Is that... okay to say?
   category: dialogue
   status: candidate
   confidence: 0.6
-  seen: 4
+  seen: 5
   source: edit
   alternates:
   - E-eh, th-thanks... Is that all I'm supposed to say?
@@ -3496,7 +3496,7 @@ phrases:
   category: expression
   status: candidate
   confidence: 0.6
-  seen: 4
+  seen: 5
   source: edit
   alternates:
   - However, the items they chose were both just everyday clothes.
@@ -3505,7 +3505,7 @@ phrases:
   category: expression
   status: candidate
   confidence: 0.6
-  seen: 4
+  seen: 5
   source: edit
   alternates:
   - After all, I wanted him to think I was even a little bit cute.
@@ -3514,7 +3514,7 @@ phrases:
   category: expression
   status: candidate
   confidence: 0.6
-  seen: 4
+  seen: 5
   source: edit
   alternates:
   - Minutes later, I was face-down on the bed.
@@ -3523,7 +3523,7 @@ phrases:
   category: expression
   status: candidate
   confidence: 0.6
-  seen: 4
+  seen: 5
   source: edit
   alternates:
   - Every time I woke up, someone was there.
@@ -3532,14 +3532,14 @@ phrases:
   category: expression
   status: candidate
   confidence: 0.6
-  seen: 4
+  seen: 5
   source: edit
 - jp: ……やっぱり、嫌なんじゃなかろうか。
   en: '...Yeah, I bet she’d hate that too.'
   category: expression
   status: candidate
   confidence: 0.6
-  seen: 4
+  seen: 5
   source: edit
   alternates:
   - Yeah, I bet she'd be annoyed.
@@ -3548,7 +3548,7 @@ phrases:
   category: expression
   status: candidate
   confidence: 0.6
-  seen: 4
+  seen: 5
   source: edit
   alternates:
   - By the time they graduate, they'll be reaching adulthood.
@@ -3557,7 +3557,7 @@ phrases:
   category: expression
   status: candidate
   confidence: 0.6
-  seen: 4
+  seen: 5
   source: edit
   alternates:
   - No, the cooking time is different for ume and okaka...
@@ -3566,7 +3566,7 @@ phrases:
   category: expression
   status: candidate
   confidence: 0.6
-  seen: 4
+  seen: 5
   source: edit
   alternates:
   - I'd bring onigiri with all sorts of fillings.
@@ -3575,7 +3575,7 @@ phrases:
   category: expression
   status: candidate
   confidence: 0.6
-  seen: 4
+  seen: 5
   source: edit
   alternates:
   - It's fine. He's going to eat it anyway.
@@ -3584,7 +3584,7 @@ phrases:
   category: exclamation
   status: candidate
   confidence: 0.6
-  seen: 4
+  seen: 5
   source: edit
   alternates:
   - Even though I was so hungry when I woke up this morning?
@@ -3593,7 +3593,7 @@ phrases:
   category: expression
   status: candidate
   confidence: 0.6
-  seen: 4
+  seen: 5
   source: edit
   alternates:
   - Well, I probably wouldn't have been able to do anything about it anyway.
@@ -3602,7 +3602,7 @@ phrases:
   category: expression
   status: candidate
   confidence: 0.6
-  seen: 4
+  seen: 5
   source: edit
   alternates:
   - But then... something has been bothering me.
@@ -3611,7 +3611,7 @@ phrases:
   category: expression
   status: candidate
   confidence: 0.6
-  seen: 4
+  seen: 5
   source: edit
   alternates:
   - Lara is starting at Asura Royal Academy next year, too.
@@ -3620,7 +3620,7 @@ phrases:
   category: expression
   status: candidate
   confidence: 0.6
-  seen: 4
+  seen: 5
   source: edit
   alternates:
   - 'Lucy''s Melancholy: Lucy, Eighteen Years Old*'
@@ -3629,14 +3629,14 @@ phrases:
   category: expression
   status: candidate
   confidence: 0.6
-  seen: 4
+  seen: 5
   source: edit
 - jp: 今は、卒業式ももうすぐという時期。
   en: Right now, the time for graduation ceremonies is fast approaching.
   category: expression
   status: candidate
   confidence: 0.6
-  seen: 4
+  seen: 5
   source: edit
   alternates:
   - We have reached the time when the graduation ceremony is fast approaching.
@@ -3645,7 +3645,7 @@ phrases:
   category: expression
   status: candidate
   confidence: 0.6
-  seen: 4
+  seen: 5
   source: edit
   alternates:
   - I could tell he was on edge.
@@ -3654,7 +3654,7 @@ phrases:
   category: expression
   status: candidate
   confidence: 0.6
-  seen: 4
+  seen: 5
   source: edit
   alternates:
   - My stomach let out a loud growl. I wanted to eat so badly.
@@ -3663,14 +3663,14 @@ phrases:
   category: expression
   status: candidate
   confidence: 0.6
-  seen: 4
+  seen: 5
   source: edit
 - jp: なら、今は放っておいたほうがいい。
   en: So, maybe I should just leave it alone for now.
   category: expression
   status: candidate
   confidence: 0.6
-  seen: 4
+  seen: 5
   source: edit
   alternates:
   - So maybe I should just leave them alone for now.
@@ -3679,7 +3679,7 @@ phrases:
   category: expression
   status: candidate
   confidence: 0.6
-  seen: 4
+  seen: 5
   source: edit
   notes: A too literal; B better but missing 'more'
   alternates:
@@ -3689,7 +3689,7 @@ phrases:
   category: expression
   status: candidate
   confidence: 0.6
-  seen: 4
+  seen: 5
   source: edit
   notes: A 'then' weak; B better
   alternates:
@@ -3699,7 +3699,7 @@ phrases:
   category: expression
   status: candidate
   confidence: 0.6
-  seen: 4
+  seen: 5
   source: edit
   notes: A 'figure' weak; B better
   alternates:
@@ -3709,7 +3709,7 @@ phrases:
   category: expression
   status: candidate
   confidence: 0.6
-  seen: 4
+  seen: 5
   source: edit
   alternates:
   - Ah. I’d forgotten to savor it again.
@@ -3718,14 +3718,14 @@ phrases:
   category: expression
   status: candidate
   confidence: 0.6
-  seen: 4
+  seen: 5
   source: edit
 - jp: これなら、いくらでも入ってしまう。
   en: With this, I could eat as much as I wanted.
   category: expression
   status: candidate
   confidence: 0.6
-  seen: 4
+  seen: 5
   source: edit
   alternates:
   - With this, I could keep eating forever.
@@ -3734,7 +3734,7 @@ phrases:
   category: expression
   status: candidate
   confidence: 0.6
-  seen: 4
+  seen: 5
   source: edit
   alternates:
   - Glancing away, I saw the garden and the sea of clouds.
@@ -3743,7 +3743,7 @@ phrases:
   category: expression
   status: candidate
   confidence: 0.6
-  seen: 4
+  seen: 5
   source: edit
   alternates:
   - The ultimate symbol of this graduation is the alumni magic duel tournament.
@@ -3752,7 +3752,7 @@ phrases:
   category: expression
   status: candidate
   confidence: 0.6
-  seen: 4
+  seen: 5
   source: edit
   alternates:
   - Everyone participating is steeled with determination.
@@ -3761,7 +3761,7 @@ phrases:
   category: expression
   status: candidate
   confidence: 0.6
-  seen: 4
+  seen: 5
   source: edit
   notes: B added 'combat'
   alternates:
@@ -3771,7 +3771,7 @@ phrases:
   category: expression
   status: candidate
   confidence: 0.6
-  seen: 4
+  seen: 5
   source: edit
   alternates:
   - I barely had time for a greeting before taking my seat.
@@ -3780,7 +3780,7 @@ phrases:
   category: expression
   status: candidate
   confidence: 0.6
-  seen: 4
+  seen: 5
   source: edit
   alternates:
   - Next, I eat the long-cut green onions.
@@ -3789,7 +3789,7 @@ phrases:
   category: expression
   status: candidate
   confidence: 0.6
-  seen: 4
+  seen: 5
   source: edit
   notes: B's 'in moments' is more natural than A's 'in an instant'.
 - jp: そんなサイクルで黙々と食べ続ける。
@@ -3797,7 +3797,7 @@ phrases:
   category: expression
   status: candidate
   confidence: 0.6
-  seen: 4
+  seen: 5
   source: edit
   alternates:
   - I continued eating in that same mechanical rhythm.
@@ -3806,14 +3806,14 @@ phrases:
   category: expression
   status: candidate
   confidence: 0.6
-  seen: 4
+  seen: 5
   source: edit
 - jp: 空腹が助長しているのもあるが……。
   en: Part of it is probably just my hunger getting the better of me, though...
   category: expression
   status: candidate
   confidence: 0.6
-  seen: 4
+  seen: 5
   source: edit
   alternates:
   - Part of it is the hunger... but still...
@@ -3822,7 +3822,7 @@ phrases:
   category: expression
   status: candidate
   confidence: 0.6
-  seen: 4
+  seen: 5
   source: edit
   alternates:
   - I wonder if Rudeus even noticed.
@@ -3831,7 +3831,7 @@ phrases:
   category: dialogue
   status: candidate
   confidence: 0.6
-  seen: 4
+  seen: 5
   source: edit
   alternates:
   - I get that. He *was* exceptional, though.
@@ -3840,7 +3840,7 @@ phrases:
   category: expression
   status: candidate
   confidence: 0.6
-  seen: 4
+  seen: 5
   source: edit
   notes: omission
   alternates:
@@ -3850,7 +3850,7 @@ phrases:
   category: expression
   status: candidate
   confidence: 0.6
-  seen: 4
+  seen: 5
   source: edit
   alternates:
   - I happened to overhear that.
@@ -3859,7 +3859,7 @@ phrases:
   category: expression
   status: candidate
   confidence: 0.6
-  seen: 4
+  seen: 5
   source: edit
   notes: A/B slight unnatural phrasing
 - jp: なんというか、違和感がすごかった。
@@ -3867,7 +3867,7 @@ phrases:
   category: expression
   status: candidate
   confidence: 0.6
-  seen: 4
+  seen: 5
   source: edit
   notes: A's 'It was just… incredibly strange' is weak; B's 'Which was strange in the worst way' is better
   alternates:
@@ -3877,7 +3877,7 @@ phrases:
   category: expression
   status: candidate
   confidence: 0.6
-  seen: 4
+  seen: 5
   source: edit
   notes: B added 'her'
   alternates:
@@ -3887,7 +3887,7 @@ phrases:
   category: expression
   status: candidate
   confidence: 0.6
-  seen: 4
+  seen: 5
   source: edit
   alternates:
   - 'Nanahoshi''s Gourmet: Grilled Rice Ball*'
@@ -3896,7 +3896,7 @@ phrases:
   category: expression
   status: candidate
   confidence: 0.6
-  seen: 4
+  seen: 5
   source: edit
   alternates:
   - 'Lucy''s Melancholy: Lucy''s Graduation*'
@@ -3905,7 +3905,7 @@ phrases:
   category: expression
   status: candidate
   confidence: 0.6
-  seen: 4
+  seen: 5
   source: edit
   alternates:
   - 'Lucy''s Melancholy: Lucy''s Homecoming*'
@@ -3914,7 +3914,7 @@ phrases:
   category: expression
   status: candidate
   confidence: 0.6
-  seen: 4
+  seen: 5
   source: edit
   alternates:
   - 'Nanahoshi''s Gourmet: Sandwich*'
@@ -3923,7 +3923,7 @@ phrases:
   category: expression
   status: candidate
   confidence: 0.6
-  seen: 4
+  seen: 5
   source: edit
   alternates:
   - 'Lucy''s Melancholy: Lucy''s Marriage*'
@@ -3932,7 +3932,7 @@ phrases:
   category: expression
   status: candidate
   confidence: 0.6
-  seen: 4
+  seen: 5
   source: edit
   alternates:
   - A profound sense of loss washed over me.
@@ -3941,7 +3941,7 @@ phrases:
   category: expression
   status: candidate
   confidence: 0.6
-  seen: 4
+  seen: 5
   source: edit
   notes: 'A: stiff, B: none'
 - jp: ルーシー。今日はすごく可愛いね！
@@ -3949,7 +3949,7 @@ phrases:
   category: dialogue
   status: candidate
   confidence: 0.6
-  seen: 4
+  seen: 5
   source: edit
   alternates:
   - Lucy, you look so cute today!
@@ -3958,21 +3958,21 @@ phrases:
   category: dialogue
   status: candidate
   confidence: 0.6
-  seen: 4
+  seen: 5
   source: edit
 - jp: 私はベッドの上に仰向けになった。
   en: I flopped onto my back on the bed.
   category: expression
   status: candidate
   confidence: 0.6
-  seen: 4
+  seen: 5
   source: edit
 - jp: でも、それならそれで、安心する。
   en: Still, if that's how he feels, I suppose I can relax a little.
   category: expression
   status: candidate
   confidence: 0.6
-  seen: 4
+  seen: 5
   source: edit
   alternates:
   - But if that’s what he’s thinking, then I can relax.
@@ -3981,7 +3981,7 @@ phrases:
   category: expression
   status: candidate
   confidence: 0.6
-  seen: 4
+  seen: 5
   source: edit
   alternates:
   - The Greyrat family is technically nobility, after all.
@@ -3990,21 +3990,21 @@ phrases:
   category: expression
   status: candidate
   confidence: 0.6
-  seen: 4
+  seen: 5
   source: edit
 - jp: 私は寝台から下りて、部屋を出た。
   en: I got out of bed and left my room.
   category: expression
   status: candidate
   confidence: 0.6
-  seen: 4
+  seen: 5
   source: edit
 - jp: 途端、口の中に強い刺激を感じた。
   en: A sudden, sharp tang exploded in my mouth.
   category: expression
   status: candidate
   confidence: 0.6
-  seen: 4
+  seen: 5
   source: edit
   notes: A too literal; B better
   alternates:
@@ -4014,7 +4014,7 @@ phrases:
   category: expression
   status: candidate
   confidence: 0.6
-  seen: 4
+  seen: 5
   source: edit
   notes: A too literal; B better
   alternates:
@@ -4024,7 +4024,7 @@ phrases:
   category: expression
   status: candidate
   confidence: 0.6
-  seen: 4
+  seen: 5
   source: edit
   notes: B incorrect (okaka is flakes, not flavor)
 - jp: できる限りのことを、全部やった。
@@ -4032,21 +4032,21 @@ phrases:
   category: expression
   status: candidate
   confidence: 0.6
-  seen: 4
+  seen: 5
   source: edit
 - jp: うどんを飲み込み、息継ぎをする。
   en: I swallow the udon and take a breath.
   category: expression
   status: candidate
   confidence: 0.6
-  seen: 4
+  seen: 5
   source: edit
 - jp: ルーデウスも難しい顔をしていた。
   en: Rudeus also had a troubled look on his face.
   category: expression
   status: candidate
   confidence: 0.6
-  seen: 4
+  seen: 5
   source: edit
   alternates:
   - Rudeus also had a troubled expression.
@@ -4055,7 +4055,7 @@ phrases:
   category: expression
   status: candidate
   confidence: 0.6
-  seen: 4
+  seen: 5
   source: edit
   alternates:
   - It's not like being fat is *bad* or anything...
@@ -4064,7 +4064,7 @@ phrases:
   category: expression
   status: candidate
   confidence: 0.6
-  seen: 4
+  seen: 5
   source: edit
   alternates:
   - I thought that just before falling asleep.
@@ -4073,7 +4073,7 @@ phrases:
   category: expression
   status: candidate
   confidence: 0.6
-  seen: 4
+  seen: 5
   source: edit
   alternates:
   - That’s right, Clive is graduating this year.
@@ -4082,7 +4082,7 @@ phrases:
   category: dialogue
   status: candidate
   confidence: 0.6
-  seen: 4
+  seen: 5
   source: edit
   alternates:
   - Congratulations on graduating, Clive! You did great.
@@ -4091,7 +4091,7 @@ phrases:
   category: dialogue
   status: candidate
   confidence: 0.6
-  seen: 4
+  seen: 5
   source: edit
   notes: mistranslation
   alternates:
@@ -4101,7 +4101,7 @@ phrases:
   category: expression
   status: candidate
   confidence: 0.6
-  seen: 4
+  seen: 5
   source: edit
   alternates:
   - Papa shrugged as he spoke.
@@ -4110,7 +4110,7 @@ phrases:
   category: expression
   status: candidate
   confidence: 0.6
-  seen: 4
+  seen: 5
   source: edit
   alternates:
   - That conversation had been off the table for a long time.
@@ -4119,7 +4119,7 @@ phrases:
   category: expression
   status: candidate
   confidence: 0.6
-  seen: 4
+  seen: 5
   source: edit
   alternates:
   - That single thought seized my heart.
@@ -4128,7 +4128,7 @@ phrases:
   category: expression
   status: candidate
   confidence: 0.6
-  seen: 4
+  seen: 5
   source: edit
   notes: A's 'her gaze' is incorrect (Ars is male); 'outside the room' is less natural than 'outside the room'
 - jp: ウチの妹たちは頼りにならない。
@@ -4136,7 +4136,7 @@ phrases:
   category: expression
   status: candidate
   confidence: 0.6
-  seen: 4
+  seen: 5
   source: edit
   notes: B's 'hopeless' is too strong; A's 'unreliable' is better
   alternates:
@@ -4146,14 +4146,14 @@ phrases:
   category: expression
   status: candidate
   confidence: 0.6
-  seen: 4
+  seen: 5
   source: edit
 - jp: クライブが何したっていうの!?
   en: What did you *do* to me, Clive?!
   category: dialogue
   status: candidate
   confidence: 0.6
-  seen: 4
+  seen: 5
   source: edit
   alternates:
   - What did Clive even do?!
@@ -4162,7 +4162,7 @@ phrases:
   category: expression
   status: candidate
   confidence: 0.6
-  seen: 4
+  seen: 5
   source: edit
   notes: B added 'these days'
 - jp: 私は彼の姿を見ると、安堵する。
@@ -4170,7 +4170,7 @@ phrases:
   category: expression
   status: candidate
   confidence: 0.6
-  seen: 4
+  seen: 5
   source: edit
   alternates:
   - Seeing him always put me at ease.
@@ -4179,7 +4179,7 @@ phrases:
   category: expression
   status: candidate
   confidence: 0.6
-  seen: 4
+  seen: 5
   source: edit
   alternates:
   - He comes to me with problems every so often.
@@ -4188,7 +4188,7 @@ phrases:
   category: dialogue
   status: candidate
   confidence: 0.6
-  seen: 4
+  seen: 5
   source: edit
   alternates:
   - It's not that I'm against it, but...
@@ -4197,7 +4197,7 @@ phrases:
   category: expression
   status: candidate
   confidence: 0.6
-  seen: 4
+  seen: 5
   source: edit
   alternates:
   - It all depends on how he approaches it.
@@ -4206,7 +4206,7 @@ phrases:
   category: expression
   status: candidate
   confidence: 0.6
-  seen: 4
+  seen: 5
   source: edit
   alternates:
   - Clive is going to be the Student Council President next year.
@@ -4215,7 +4215,7 @@ phrases:
   category: expression
   status: candidate
   confidence: 0.6
-  seen: 4
+  seen: 5
   source: edit
   alternates:
   - The words I’d secretly wished he would say.
@@ -4224,7 +4224,7 @@ phrases:
   category: expression
   status: candidate
   confidence: 0.6
-  seen: 4
+  seen: 5
   source: edit
   alternates:
   - But then, there’s the matter of food.
@@ -4233,7 +4233,7 @@ phrases:
   category: expression
   status: candidate
   confidence: 0.6
-  seen: 4
+  seen: 5
   source: edit
   alternates:
   - Ah, my stomach is growling again.
@@ -4242,7 +4242,7 @@ phrases:
   category: expression
   status: candidate
   confidence: 0.6
-  seen: 4
+  seen: 5
   source: edit
   alternates:
   - Rudeus lifted the lid off the earthenware pot.
@@ -4251,7 +4251,7 @@ phrases:
   category: expression
   status: candidate
   confidence: 0.6
-  seen: 4
+  seen: 5
   source: edit
   alternates:
   - I’d ask for something else entirely.
@@ -4260,7 +4260,7 @@ phrases:
   category: expression
   status: candidate
   confidence: 0.6
-  seen: 4
+  seen: 5
   source: edit
   alternates:
   - What would I possibly know... No, wait—
@@ -4269,7 +4269,7 @@ phrases:
   category: exclamation
   status: candidate
   confidence: 0.6
-  seen: 4
+  seen: 5
   source: edit
   alternates:
   - Alright, here it comes. What is it now...?
@@ -4278,14 +4278,14 @@ phrases:
   category: dialogue
   status: candidate
   confidence: 0.6
-  seen: 4
+  seen: 5
   source: edit
 - jp: それにしても『太った』……か。
   en: Still... "plump"? Hmph.
   category: expression
   status: candidate
   confidence: 0.6
-  seen: 4
+  seen: 5
   source: edit
   alternates:
   - Still... *plumped up*?
@@ -4294,14 +4294,14 @@ phrases:
   category: expression
   status: candidate
   confidence: 0.6
-  seen: 4
+  seen: 5
   source: edit
 - jp: クライブの言葉に胸はときめく。
   en: Clive’s words make my heart flutter.
   category: expression
   status: candidate
   confidence: 0.6
-  seen: 4
+  seen: 5
   source: edit
   alternates:
   - Clive's words make my heart flutter.
@@ -4310,14 +4310,14 @@ phrases:
   category: expression
   status: candidate
   confidence: 0.6
-  seen: 4
+  seen: 5
   source: edit
 - jp: 私だったら、やるって言うのに。
   en: At least I would have.
   category: expression
   status: candidate
   confidence: 0.6
-  seen: 4
+  seen: 5
   source: edit
   alternates:
   - I’d say I'd do it if I were her.
@@ -4326,7 +4326,7 @@ phrases:
   category: expression
   status: candidate
   confidence: 0.6
-  seen: 4
+  seen: 5
   source: edit
   notes: B adds 'voice'
   alternates:
@@ -4336,7 +4336,7 @@ phrases:
   category: expression
   status: candidate
   confidence: 0.6
-  seen: 4
+  seen: 5
   source: edit
   alternates:
   - The words slipped out of my mouth before I could stop them.
@@ -4345,7 +4345,7 @@ phrases:
   category: expression
   status: candidate
   confidence: 0.6
-  seen: 4
+  seen: 5
   source: edit
   notes: A/B slight unnatural phrasing
   alternates:
@@ -4355,7 +4355,7 @@ phrases:
   category: expression
   status: candidate
   confidence: 0.6
-  seen: 4
+  seen: 5
   source: edit
   notes: A's 'mirroring her posture' is unnatural; B's 'mimicking his relaxed posture' is better
   alternates:
@@ -4365,7 +4365,7 @@ phrases:
   category: expression
   status: candidate
   confidence: 0.6
-  seen: 4
+  seen: 5
   source: edit
   alternates:
   - 'Nanahoshi''s Gourmet: Takoyaki*'
@@ -4374,7 +4374,7 @@ phrases:
   category: expression
   status: candidate
   confidence: 0.6
-  seen: 4
+  seen: 5
   source: edit
   notes: addition
   alternates:
@@ -4384,14 +4384,14 @@ phrases:
   category: expression
   status: candidate
   confidence: 0.6
-  seen: 4
+  seen: 5
   source: edit
 - jp: クライブ、ぶん殴ってやる……
   en: I'm going to punch you, Clive...
   category: dialogue
   status: candidate
   confidence: 0.6
-  seen: 4
+  seen: 5
   source: edit
   notes: B too informal
   alternates:
@@ -4401,14 +4401,14 @@ phrases:
   category: expression
   status: candidate
   confidence: 0.6
-  seen: 4
+  seen: 5
   source: edit
 - jp: 私は小さく呟き、拳を握った。
   en: I muttered to myself and clenched my fist.
   category: expression
   status: candidate
   confidence: 0.6
-  seen: 4
+  seen: 5
   source: edit
   alternates:
   - I muttered quietly and clenched my fist.
@@ -4417,14 +4417,14 @@ phrases:
   category: expression
   status: candidate
   confidence: 0.6
-  seen: 4
+  seen: 5
   source: edit
 - jp: でも、あの顔には覚えがある。
   en: But I recognized that look.
   category: expression
   status: candidate
   confidence: 0.6
-  seen: 4
+  seen: 5
   source: edit
   alternates:
   - But I recognized that look on his face.
@@ -4433,7 +4433,7 @@ phrases:
   category: expression
   status: candidate
   confidence: 0.6
-  seen: 4
+  seen: 5
   source: edit
   alternates:
   - I just hope they might be of some help.
@@ -4442,14 +4442,14 @@ phrases:
   category: expression
   status: candidate
   confidence: 0.6
-  seen: 4
+  seen: 5
   source: edit
 - jp: そうね、言い方次第だと思うわ
   en: Yeah, I guess it depends on how they say it.
   category: dialogue
   status: candidate
   confidence: 0.6
-  seen: 4
+  seen: 5
   source: edit
   notes: B better phrasing
   alternates:
@@ -4459,7 +4459,7 @@ phrases:
   category: expression
   status: candidate
   confidence: 0.6
-  seen: 4
+  seen: 5
   source: edit
   notes: B incorrect subject
   alternates:
@@ -4469,7 +4469,7 @@ phrases:
   category: dialogue
   status: candidate
   confidence: 0.6
-  seen: 4
+  seen: 5
   source: edit
   alternates:
   - You must be exhausted, right? Here, have a drink.
@@ -4478,7 +4478,7 @@ phrases:
   category: expression
   status: candidate
   confidence: 0.6
-  seen: 4
+  seen: 5
   source: edit
   notes: B added 'last trick up my sleeve'
   alternates:
@@ -4488,7 +4488,7 @@ phrases:
   category: expression
   status: candidate
   confidence: 0.6
-  seen: 4
+  seen: 5
   source: edit
   alternates:
   - I feel somewhat like that.
@@ -4497,14 +4497,14 @@ phrases:
   category: expression
   status: candidate
   confidence: 0.6
-  seen: 4
+  seen: 5
   source: edit
 - jp: 変化に気づけるとは思えない。
   en: I doubt I’d notice any changes.
   category: expression
   status: candidate
   confidence: 0.6
-  seen: 4
+  seen: 5
   source: edit
   alternates:
   - I don't think I'd even notice a difference then.
@@ -4513,7 +4513,7 @@ phrases:
   category: expression
   status: candidate
   confidence: 0.6
-  seen: 4
+  seen: 5
   source: edit
   alternates:
   - Rudeus didn’t say anything.
@@ -4522,7 +4522,7 @@ phrases:
   category: expression
   status: candidate
   confidence: 0.6
-  seen: 4
+  seen: 5
   source: edit
   notes: B added 'privilege'
   alternates:
@@ -4532,7 +4532,7 @@ phrases:
   category: dialogue
   status: candidate
   confidence: 0.6
-  seen: 4
+  seen: 5
   source: edit
   alternates:
   - I'm sorry, Lucy. I just wasn't strong enough.
@@ -4541,7 +4541,7 @@ phrases:
   category: expression
   status: candidate
   confidence: 0.6
-  seen: 4
+  seen: 5
   source: edit
   alternates:
   - But it probably won't happen.
@@ -4550,14 +4550,14 @@ phrases:
   category: expression
   status: candidate
   confidence: 0.6
-  seen: 4
+  seen: 5
   source: edit
 - jp: パパが、そう決めたんですか？
   en: Did Papa decide that?
   category: dialogue
   status: candidate
   confidence: 0.6
-  seen: 4
+  seen: 5
   source: edit
   notes: A correct; B adds 'that'
   alternates:
@@ -4567,14 +4567,14 @@ phrases:
   category: expression
   status: candidate
   confidence: 0.6
-  seen: 4
+  seen: 5
   source: edit
 - jp: そして、パタリと止まった。
   en: Then, I stopped.
   category: expression
   status: candidate
   confidence: 0.6
-  seen: 4
+  seen: 5
   source: edit
   alternates:
   - Then, I came to a sudden halt.
@@ -4583,7 +4583,7 @@ phrases:
   category: expression
   status: candidate
   confidence: 0.6
-  seen: 4
+  seen: 5
   source: edit
   alternates:
   - I reported it, looking down slightly.
@@ -4592,7 +4592,7 @@ phrases:
   category: expression
   status: candidate
   confidence: 0.6
-  seen: 4
+  seen: 5
   source: edit
   alternates:
   - It seems there's no seaweed, though.
@@ -4601,7 +4601,7 @@ phrases:
   category: expression
   status: candidate
   confidence: 0.6
-  seen: 4
+  seen: 5
   source: edit
   notes: B correct tense (past)
   alternates:
@@ -4611,7 +4611,7 @@ phrases:
   category: expression
   status: candidate
   confidence: 0.6
-  seen: 4
+  seen: 5
   source: edit
   notes: B's 'Lucy Greyrat' is a glossary violation (should be 'I')
   alternates:
@@ -4621,7 +4621,7 @@ phrases:
   category: expression
   status: candidate
   confidence: 0.6
-  seen: 4
+  seen: 5
   source: edit
   alternates:
   - But let's put that aside for now.
@@ -4630,14 +4630,14 @@ phrases:
   category: expression
   status: candidate
   confidence: 0.6
-  seen: 4
+  seen: 5
   source: edit
 - jp: 私の方を向いたルーデウス。
   en: Rudeus turned toward me.
   category: expression
   status: candidate
   confidence: 0.6
-  seen: 4
+  seen: 5
   source: edit
   alternates:
   - Rudeus turned to face me.
@@ -4646,7 +4646,7 @@ phrases:
   category: expression
   status: candidate
   confidence: 0.6
-  seen: 4
+  seen: 5
   source: edit
   notes: A 'felt like' is weak; B 'practically hear' is better
   alternates:
@@ -4656,14 +4656,14 @@ phrases:
   category: expression
   status: candidate
   confidence: 0.6
-  seen: 4
+  seen: 5
   source: edit
 - jp: ま、この程度なら軽い話か。
   en: Well, this is a relatively light matter compared to what she's going through.
   category: expression
   status: candidate
   confidence: 0.6
-  seen: 4
+  seen: 5
   source: edit
   alternates:
   - Well, this is a relatively small matter.
@@ -4672,14 +4672,14 @@ phrases:
   category: expression
   status: candidate
   confidence: 0.6
-  seen: 4
+  seen: 5
   source: edit
 - jp: ……でも、太るのは嫌かも。
   en: '...But gaining weight *would* be unpleasant, though.'
   category: expression
   status: candidate
   confidence: 0.6
-  seen: 4
+  seen: 5
   source: edit
   alternates:
   - …Still, I kind of don’t want to get fat.
@@ -4688,7 +4688,7 @@ phrases:
   category: dialogue
   status: candidate
   confidence: 0.6
-  seen: 4
+  seen: 5
   source: edit
   notes: glossary
   alternates:
@@ -4698,7 +4698,7 @@ phrases:
   category: expression
   status: candidate
   confidence: 0.6
-  seen: 4
+  seen: 5
   source: edit
   alternates:
   - In fact, I'd always liked him.
@@ -4707,14 +4707,14 @@ phrases:
   category: expression
   status: candidate
   confidence: 0.6
-  seen: 4
+  seen: 5
   source: edit
 - jp: あの黒い液体……醤油だ。
   en: That black liquid… it was soy sauce.
   category: expression
   status: candidate
   confidence: 0.6
-  seen: 4
+  seen: 5
   source: edit
   notes: B correct tense
 - jp: 中に、何かが入っている。
@@ -4722,7 +4722,7 @@ phrases:
   category: expression
   status: candidate
   confidence: 0.6
-  seen: 4
+  seen: 5
   source: edit
   notes: A vague; B better
   alternates:
@@ -4732,7 +4732,7 @@ phrases:
   category: expression
   status: candidate
   confidence: 0.6
-  seen: 4
+  seen: 5
   source: edit
   notes: A weak; B better
   alternates:
@@ -4742,7 +4742,7 @@ phrases:
   category: expression
   status: candidate
   confidence: 0.6
-  seen: 4
+  seen: 5
   source: edit
   alternates:
   - A thermos full of miso soup.
@@ -4751,7 +4751,7 @@ phrases:
   category: expression
   status: candidate
   confidence: 0.6
-  seen: 4
+  seen: 5
   source: edit
   alternates:
   - A silence stretched between us for a moment.
@@ -4760,7 +4760,7 @@ phrases:
   category: expression
   status: candidate
   confidence: 0.6
-  seen: 4
+  seen: 5
   source: edit
   alternates:
   - But the ceremony is over now.
@@ -4769,7 +4769,7 @@ phrases:
   category: expression
   status: candidate
   confidence: 0.6
-  seen: 4
+  seen: 5
   source: edit
   alternates:
   - Or at least, that is what I tell myself.
@@ -4778,7 +4778,7 @@ phrases:
   category: dialogue
   status: candidate
   confidence: 0.6
-  seen: 4
+  seen: 5
   source: edit
   alternates:
   - Yeah, Miso Nikomi Udon.
@@ -4787,7 +4787,7 @@ phrases:
   category: expression
   status: candidate
   confidence: 0.6
-  seen: 4
+  seen: 5
   source: edit
   notes: B's 'truly' is more natural than A's 'truly'.
 - jp: そういやさ、聞いてくれよ
@@ -4795,7 +4795,7 @@ phrases:
   category: dialogue
   status: candidate
   confidence: 0.6
-  seen: 4
+  seen: 5
   source: edit
   alternates:
   - Hey, can you listen to this for a second?
@@ -4804,7 +4804,7 @@ phrases:
   category: expression
   status: candidate
   confidence: 0.6
-  seen: 4
+  seen: 5
   source: edit
   alternates:
   - Just trivial stuff like that.
@@ -4813,7 +4813,7 @@ phrases:
   category: expression
   status: candidate
   confidence: 0.6
-  seen: 4
+  seen: 5
   source: edit
   alternates:
   - And here we go again with the pointless stuff.
@@ -4822,7 +4822,7 @@ phrases:
   category: expression
   status: candidate
   confidence: 0.6
-  seen: 4
+  seen: 5
   source: edit
   notes: A too formal; B more natural
   alternates:
@@ -4832,7 +4832,7 @@ phrases:
   category: expression
   status: candidate
   confidence: 0.6
-  seen: 4
+  seen: 5
   source: edit
   notes: omission
   alternates:
@@ -4842,7 +4842,7 @@ phrases:
   category: expression
   status: candidate
   confidence: 0.6
-  seen: 4
+  seen: 5
   source: edit
   alternates:
   - It seems my worries were unnecessary.
@@ -4851,7 +4851,7 @@ phrases:
   category: expression
   status: candidate
   confidence: 0.6
-  seen: 4
+  seen: 5
   source: edit
   alternates:
   - He was cradling an infant.
@@ -4860,21 +4860,21 @@ phrases:
   category: dialogue
   status: candidate
   confidence: 0.6
-  seen: 4
+  seen: 5
   source: edit
 - jp: ルーシーなら大丈夫だよ
   en: You'll be fine, Lucy.
   category: dialogue
   status: candidate
   confidence: 0.6
-  seen: 4
+  seen: 5
   source: edit
 - jp: キスをされてしまった。
   en: I had been kissed.
   category: expression
   status: candidate
   confidence: 0.6
-  seen: 4
+  seen: 5
   source: edit
   notes: mistranslation (A - passive voice is unnatural here, B is more direct)
   alternates:
@@ -4884,7 +4884,7 @@ phrases:
   category: expression
   status: candidate
   confidence: 0.6
-  seen: 4
+  seen: 5
   source: edit
   alternates:
   - The date went off without a hitch.
@@ -4893,7 +4893,7 @@ phrases:
   category: expression
   status: candidate
   confidence: 0.6
-  seen: 4
+  seen: 5
   source: edit
   alternates:
   - But there was no food yet.
@@ -4902,7 +4902,7 @@ phrases:
   category: dialogue
   status: candidate
   confidence: 0.6
-  seen: 4
+  seen: 5
   source: edit
   alternates:
   - Yo, Nanahoshi! Morning.
@@ -4911,14 +4911,14 @@ phrases:
   category: expression
   status: candidate
   confidence: 0.6
-  seen: 4
+  seen: 5
   source: edit
 - jp: 私だったら嫌だと思う。
   en: I’d probably hate it.
   category: expression
   status: candidate
   confidence: 0.6
-  seen: 4
+  seen: 5
   source: edit
   alternates:
   - I would have been annoyed.
@@ -4927,7 +4927,7 @@ phrases:
   category: expression
   status: candidate
   confidence: 0.6
-  seen: 4
+  seen: 5
   source: edit
   alternates:
   - This is my third one now, though.
@@ -4936,7 +4936,7 @@ phrases:
   category: expression
   status: candidate
   confidence: 0.6
-  seen: 4
+  seen: 5
   source: edit
   alternates:
   - I blurted it out without thinking.
@@ -4945,7 +4945,7 @@ phrases:
   category: dialogue
   status: candidate
   confidence: 0.6
-  seen: 4
+  seen: 5
   source: edit
   notes: A's 'prepared' is stiff
   alternates:
@@ -4955,42 +4955,42 @@ phrases:
   category: expression
   status: candidate
   confidence: 0.6
-  seen: 4
+  seen: 5
   source: edit
 - jp: クライブはそう言った。
   en: Clive said those words.
   category: expression
   status: candidate
   confidence: 0.6
-  seen: 4
+  seen: 5
   source: edit
 - jp: 望んでいた言葉だった。
   en: They were the words I’d been hoping to hear.
   category: expression
   status: candidate
   confidence: 0.6
-  seen: 4
+  seen: 5
   source: edit
 - jp: ああ、おはようナナホシ
   en: Ah, morning, Nanahoshi.
   category: dialogue
   status: candidate
   confidence: 0.6
-  seen: 4
+  seen: 5
   source: edit
 - jp: だが、油断はならない。
   en: Still, I can't let my guard down.
   category: expression
   status: candidate
   confidence: 0.6
-  seen: 4
+  seen: 5
   source: edit
 - jp: まさに、食っちゃ寝だ。
   en: It's basically just eating and sleeping.
   category: expression
   status: candidate
   confidence: 0.6
-  seen: 4
+  seen: 5
   source: edit
   alternates:
   - It's basically just eat, sleep, repeat.
@@ -4999,28 +4999,28 @@ phrases:
   category: expression
   status: candidate
   confidence: 0.6
-  seen: 4
+  seen: 5
   source: edit
 - jp: そっか。順調みたいだな
   en: I see. Sounds like things are going smoothly.
   category: dialogue
   status: candidate
   confidence: 0.6
-  seen: 4
+  seen: 5
   source: edit
 - jp: はっきりとそう言った。
   en: He said it so firmly.
   category: expression
   status: candidate
   confidence: 0.6
-  seen: 4
+  seen: 5
   source: edit
 - jp: 全然嫌じゃなかった。
   en: And I hadn't hated it one bit.
   category: expression
   status: candidate
   confidence: 0.6
-  seen: 4
+  seen: 5
   source: edit
   alternates:
   - And I didn't hate it at all.
@@ -5029,7 +5029,7 @@ phrases:
   category: expression
   status: candidate
   confidence: 0.6
-  seen: 4
+  seen: 5
   source: edit
   alternates:
   - It was the best date ever.
@@ -5038,7 +5038,7 @@ phrases:
   category: dialogue
   status: candidate
   confidence: 0.6
-  seen: 4
+  seen: 5
   source: edit
   alternates:
   - O-Oh, welcome back, Lucy!
@@ -5047,7 +5047,7 @@ phrases:
   category: expression
   status: candidate
   confidence: 0.6
-  seen: 4
+  seen: 5
   source: edit
   alternates:
   - Papa's aura shifted.
@@ -5056,7 +5056,7 @@ phrases:
   category: expression
   status: candidate
   confidence: 0.6
-  seen: 4
+  seen: 5
   source: edit
   notes: omission
   alternates:
@@ -5066,21 +5066,21 @@ phrases:
   category: dialogue
   status: candidate
   confidence: 0.6
-  seen: 4
+  seen: 5
   source: edit
 - jp: あっという間に完食。
   en: I finished it in no time.
   category: expression
   status: candidate
   confidence: 0.6
-  seen: 4
+  seen: 5
   source: edit
 - jp: そしてそれで勝った。
   en: And with it, I won.
   category: expression
   status: candidate
   confidence: 0.6
-  seen: 4
+  seen: 5
   source: edit
   notes: B added 'that's how'
   alternates:
@@ -5090,7 +5090,7 @@ phrases:
   category: expression
   status: candidate
   confidence: 0.6
-  seen: 4
+  seen: 5
   source: edit
   alternates:
   - Our parting is fast approaching.
@@ -5099,14 +5099,14 @@ phrases:
   category: expression
   status: candidate
   confidence: 0.6
-  seen: 4
+  seen: 5
   source: edit
 - jp: 予想と違うのがきた。
   en: That wasn't what I expected.
   category: expression
   status: candidate
   confidence: 0.6
-  seen: 4
+  seen: 5
   source: edit
   notes: mistranslation
   alternates:
@@ -5116,7 +5116,7 @@ phrases:
   category: expression
   status: candidate
   confidence: 0.6
-  seen: 4
+  seen: 5
   source: edit
   alternates:
   - But... my stomach still gets hungry.
@@ -5125,7 +5125,7 @@ phrases:
   category: expression
   status: candidate
   confidence: 0.6
-  seen: 4
+  seen: 5
   source: edit
   alternates:
   - It has to be that. Yeah.
@@ -5134,7 +5134,7 @@ phrases:
   category: expression
   status: candidate
   confidence: 0.6
-  seen: 4
+  seen: 5
   source: edit
   alternates:
   - There wasn't an inch of miso broth left to splash.
@@ -5143,7 +5143,7 @@ phrases:
   category: dialogue
   status: candidate
   confidence: 0.6
-  seen: 4
+  seen: 5
   source: edit
   alternates:
   - Thanks, Lucy!
@@ -5152,7 +5152,7 @@ phrases:
   category: expression
   status: candidate
   confidence: 0.6
-  seen: 4
+  seen: 5
   source: edit
   alternates:
   - There was a moment of silence.
@@ -5161,28 +5161,28 @@ phrases:
   category: dialogue
   status: candidate
   confidence: 0.6
-  seen: 4
+  seen: 5
   source: edit
 - jp: ルーシーとクライブ
   en: Lucy and Clive
   category: dialogue
   status: candidate
   confidence: 0.6
-  seen: 4
+  seen: 5
   source: edit
 - jp: カリッとした食感。
   en: A satisfying crunch.
   category: expression
   status: candidate
   confidence: 0.6
-  seen: 4
+  seen: 5
   source: edit
 - jp: ああ……美味しい。
   en: Ah... this is delicious.
   category: expression
   status: candidate
   confidence: 0.6
-  seen: 4
+  seen: 5
   source: edit
   alternates:
   - Ah... delicious.
@@ -5191,7 +5191,7 @@ phrases:
   category: dialogue
   status: candidate
   confidence: 0.6
-  seen: 4
+  seen: 5
   source: edit
   alternates:
   - I swear I'll get back home someday.
@@ -5200,14 +5200,14 @@ phrases:
   category: expression
   status: candidate
   confidence: 0.6
-  seen: 4
+  seen: 5
   source: edit
 - jp: 大丈夫。任せてきた
   en: I’m fine. I left it in good hands.
   category: dialogue
   status: candidate
   confidence: 0.6
-  seen: 4
+  seen: 5
   source: edit
   alternates:
   - I'm fine. You can leave it to me.
@@ -5216,7 +5216,7 @@ phrases:
   category: dialogue
   status: candidate
   confidence: 0.6
-  seen: 4
+  seen: 5
   source: edit
   alternates:
   - It’s all over…
@@ -5225,7 +5225,7 @@ phrases:
   category: expression
   status: candidate
   confidence: 0.6
-  seen: 4
+  seen: 5
   source: edit
   notes: B added 'harder than usual'
   alternates:
@@ -5235,7 +5235,7 @@ phrases:
   category: expression
   status: candidate
   confidence: 0.6
-  seen: 4
+  seen: 5
   source: edit
   alternates:
   - Today, it looked like a hot pot dish.
@@ -5244,14 +5244,14 @@ phrases:
   category: dialogue
   status: candidate
   confidence: 0.6
-  seen: 4
+  seen: 5
   source: edit
 - jp: 言われずとも、だ。
   en: I knew, even without being told.
   category: expression
   status: candidate
   confidence: 0.6
-  seen: 4
+  seen: 5
   source: edit
   alternates:
   - Not that I needed to be told.
@@ -5260,7 +5260,7 @@ phrases:
   category: expression
   status: candidate
   confidence: 0.6
-  seen: 4
+  seen: 5
   source: edit
   alternates:
   - Ah, how nostalgic.
@@ -5269,14 +5269,14 @@ phrases:
   category: expression
   status: candidate
   confidence: 0.6
-  seen: 4
+  seen: 5
   source: edit
 - jp: 大会は残念だったね
   en: I'm sorry about the tournament.
   category: dialogue
   status: candidate
   confidence: 0.6
-  seen: 4
+  seen: 5
   source: edit
   alternates:
   - It’s a shame about the tournament.
@@ -5285,14 +5285,14 @@ phrases:
   category: dialogue
   status: candidate
   confidence: 0.6
-  seen: 4
+  seen: 5
   source: edit
 - jp: 向かう先は厨房。
   en: I headed for the kitchen.
   category: expression
   status: candidate
   confidence: 0.6
-  seen: 4
+  seen: 5
   source: edit
   notes: 'A: stiff, B: none'
 - jp: ちょっと嬉しい。
@@ -5300,7 +5300,7 @@ phrases:
   category: expression
   status: candidate
   confidence: 0.6
-  seen: 4
+  seen: 5
   source: edit
   alternates:
   - I felt a little bit happy about that.
@@ -5309,14 +5309,14 @@ phrases:
   category: expression
   status: candidate
   confidence: 0.6
-  seen: 4
+  seen: 5
   source: edit
 - jp: さあ、召し上がれ
   en: Now, please enjoy.
   category: dialogue
   status: candidate
   confidence: 0.6
-  seen: 4
+  seen: 5
   source: edit
   notes: B's 'Dig in' is too informal
   alternates:
@@ -5326,7 +5326,7 @@ phrases:
   category: dialogue
   status: candidate
   confidence: 0.6
-  seen: 4
+  seen: 5
   source: edit
   alternates:
   - '...I''ll miss you.'
@@ -5335,7 +5335,7 @@ phrases:
   category: expression
   status: candidate
   confidence: 0.6
-  seen: 4
+  seen: 5
   source: edit
   alternates:
   - Right now, I’m a famished beast.
@@ -5344,14 +5344,14 @@ phrases:
   category: expression
   status: candidate
   confidence: 0.6
-  seen: 4
+  seen: 5
   source: edit
 - jp: 太った……って。
   en: Gaining weight...
   category: expression
   status: candidate
   confidence: 0.6
-  seen: 4
+  seen: 5
   source: edit
   alternates:
   - Gained weight...?
@@ -5360,7 +5360,7 @@ phrases:
   category: expression
   status: candidate
   confidence: 0.6
-  seen: 4
+  seen: 5
   source: edit
   alternates:
   - It's only once a month.
@@ -5369,28 +5369,28 @@ phrases:
   category: dialogue
   status: candidate
   confidence: 0.6
-  seen: 4
+  seen: 5
   source: edit
 - jp: ……もう、寝ます
   en: '...I''m going to bed now.'
   category: dialogue
   status: candidate
   confidence: 0.6
-  seen: 4
+  seen: 5
   source: edit
 - jp: 名はクライブ。
   en: His name was Clive.
   category: expression
   status: candidate
   confidence: 0.6
-  seen: 4
+  seen: 5
   source: edit
 - jp: 私は赤面した。
   en: My face burned.
   category: expression
   status: candidate
   confidence: 0.6
-  seen: 4
+  seen: 5
   source: edit
   alternates:
   - I blushed.
@@ -5399,7 +5399,7 @@ phrases:
   category: expression
   status: candidate
   confidence: 0.6
-  seen: 4
+  seen: 5
   source: edit
   alternates:
   - So good.
@@ -5408,21 +5408,21 @@ phrases:
   category: dialogue
   status: candidate
   confidence: 0.6
-  seen: 4
+  seen: 5
   source: edit
 - jp: お疲れルーシー
   en: Good work, Lucy.
   category: dialogue
   status: candidate
   confidence: 0.6
-  seen: 4
+  seen: 5
   source: edit
 - jp: 今日は……ほら
   en: Today is… well, here.
   category: dialogue
   status: candidate
   confidence: 0.6
-  seen: 4
+  seen: 5
   source: edit
   alternates:
   - Today's... well,
@@ -5431,7 +5431,7 @@ phrases:
   category: dialogue
   status: candidate
   confidence: 0.6
-  seen: 4
+  seen: 5
   source: edit
   alternates:
   - Lucy's Return Home
@@ -5440,7 +5440,7 @@ phrases:
   category: expression
   status: candidate
   confidence: 0.6
-  seen: 4
+  seen: 5
   source: edit
   notes: B added 'steadily, surely'
 - jp: ＭＦブックス
@@ -5448,14 +5448,14 @@ phrases:
   category: expression
   status: candidate
   confidence: 0.6
-  seen: 4
+  seen: 5
   source: edit
 - jp: 子離れの時期
   en: A Time for Letting Go
   category: dialogue
   status: candidate
   confidence: 0.6
-  seen: 4
+  seen: 5
   source: edit
   alternates:
   - Time to Let Go
@@ -5464,7 +5464,7 @@ phrases:
   category: dialogue
   status: candidate
   confidence: 0.6
-  seen: 4
+  seen: 5
   source: edit
   alternates:
   - She went to bed a little while ago.
@@ -5474,7 +5474,7 @@ phrases:
   category: dialogue
   status: candidate
   confidence: 0.6
-  seen: 3
+  seen: 4
   source: edit
   notes: A repetition; B better phrasing
 - jp: そうなると、優勝するのが当然だったように思えてくるから、あまり誇らしくなれなかった。
@@ -5482,7 +5482,7 @@ phrases:
   category: expression
   status: candidate
   confidence: 0.6
-  seen: 3
+  seen: 4
   source: edit
 - jp: 王族として、将来的に国を回していくことの予行練習のような、そんな政治が行われていた。
   en: It was a form of politics that served as a rehearsal for the future, as if they were preparing for the day they would
@@ -5490,7 +5490,7 @@ phrases:
   category: expression
   status: candidate
   confidence: 0.6
-  seen: 3
+  seen: 4
   source: edit
   notes: B's 'dress rehearsal' is too informal
 - jp: えぇ……いや、どれでもいいよ……クライブもルーシー姉ならなんでもいいって言うよ……
@@ -5498,7 +5498,7 @@ phrases:
   category: dialogue
   status: candidate
   confidence: 0.6
-  seen: 3
+  seen: 4
   source: edit
   notes: A's 'anything is okay' is too literal; B's 'anything’s fine' is better
 - jp: いや、こう、恋愛もいいけど、勉強もちゃんとしなさいとか。避妊はちゃんとしなさいとか
@@ -5507,7 +5507,7 @@ phrases:
   category: dialogue
   status: candidate
   confidence: 0.6
-  seen: 3
+  seen: 4
   source: edit
   notes: B's 'practice contraception properly' is slightly more natural than A's 'Be careful about contraception'
 - jp: 焼きおにぎりというものです。握って固めた米に、醤油や味噌を塗り、焼いて食べるのです
@@ -5515,49 +5515,49 @@ phrases:
   category: dialogue
   status: candidate
   confidence: 0.6
-  seen: 3
+  seen: 4
   source: edit
 - jp: アイシャ姉は言っていた。駆け落ちが自分を変えたんだと、変わらなきゃいけないんだと。
   en: Aisha told me that running away had changed her, and that she had to change.
   category: expression
   status: candidate
   confidence: 0.6
-  seen: 3
+  seen: 4
   source: edit
 - jp: 歳の離れた姉のように接してきたアイシャ姉が下級生になったことに戸惑いはあった。
   en: I was a bit bewildered that Aisha, who had always treated me like an older sister, had become a junior student.
   category: expression
   status: candidate
   confidence: 0.6
-  seen: 3
+  seen: 4
   source: edit
 - jp: そうかな……？　そうだな。俺は馬鹿だからそれがわかんなかったし、間違ったんだよ
   en: Maybe not...? I guess I was just a fool for not seeing that. I was wrong.
   category: dialogue
   status: candidate
   confidence: 0.6
-  seen: 3
+  seen: 4
   source: edit
 - jp: 世話になった人が困っているというのに、聞きたくないと耳を塞ぐのも、よくない。
   en: It wouldn’t be right to plug my ears and refuse to listen when someone who has been so kind to me is in trouble.
   category: expression
   status: candidate
   confidence: 0.6
-  seen: 3
+  seen: 4
   source: edit
 - jp: もちろん、俺はパパやアイシャ姉に比べて圧倒的に間違ったり失敗することが多いよ
   en: Of course, I mess up way more than Papa or Sister Aisha do.
   category: dialogue
   status: candidate
   confidence: 0.6
-  seen: 3
+  seen: 4
   source: edit
 - jp: あまり考えたこともなかったが、クライブのことを嫌だと思ったことはなかった。
   en: I hadn't really thought about it much before, but I had never disliked Clive.
   category: expression
   status: candidate
   confidence: 0.6
-  seen: 3
+  seen: 4
   source: edit
   notes: B added 'until now'
 - jp: 木剣をそこらにポイッと投げ捨てると、ララはレオの腹をソファに、寝転がった。
@@ -5565,14 +5565,14 @@ phrases:
   category: expression
   status: candidate
   confidence: 0.6
-  seen: 3
+  seen: 4
   source: edit
 - jp: 静かな時間。時折、ルーデウスが味噌汁をすする、ズズッという音が響くぐらい。
   en: It was a quiet moment, broken only by the occasional slurping sound of Rudeus drinking his miso soup.
   category: expression
   status: candidate
   confidence: 0.6
-  seen: 3
+  seen: 4
   source: edit
   notes: B slightly more natural phrasing
 - jp: まだ始まったばかりでしょ？　これからだよ。私、クライブならうまくやると思う
@@ -5580,7 +5580,7 @@ phrases:
   category: dialogue
   status: candidate
   confidence: 0.6
-  seen: 3
+  seen: 4
   source: edit
   notes: B added 'if he were in the student council'
 - jp: そのせいで、ララに卒業資格を与えるかどうかで、かなり教師陣が揉めたと聞く。
@@ -5588,28 +5588,28 @@ phrases:
   category: expression
   status: candidate
   confidence: 0.6
-  seen: 3
+  seen: 4
   source: edit
 - jp: そうじゃない言葉を口にしようとして、しかしそれ以外の言葉が出てこなかった。
   en: I wanted to say something else, but no other words would come to me.
   category: expression
   status: candidate
   confidence: 0.6
-  seen: 3
+  seen: 4
   source: edit
 - jp: てことは、私がアスラから戻ってくる頃には、もういないのか……寂しくなるね
   en: That means by the time I return from Asura, you'll be gone... I'm going to miss you.
   category: dialogue
   status: candidate
   confidence: 0.6
-  seen: 3
+  seen: 4
   source: edit
 - jp: そう思うと、愛おしさがこみあげてきて、しばらくクライブを抱きしめていた。
   en: Thinking that, a wave of affection welled up inside me, and I held Clive in my arms for a long while.
   category: expression
   status: candidate
   confidence: 0.6
-  seen: 3
+  seen: 4
   source: edit
 - jp: バシェラント公国の王族が生徒会長だったのだが、貴族偏重の生徒会であった。
   en: The Student Council President was a member of the royal family of the Baserant Principality, and it was a Student Council
@@ -5617,7 +5617,7 @@ phrases:
   category: expression
   status: candidate
   confidence: 0.6
-  seen: 3
+  seen: 4
   source: edit
   notes: B's 'Bachelart Kingdom' is a glossary violation (should be 'Baserant Principality')
 - jp: しかも、久しぶりに会ったアイシャ姉は、なんだか少し柔らかい印象を受けた。
@@ -5625,7 +5625,7 @@ phrases:
   category: expression
   status: candidate
   confidence: 0.6
-  seen: 3
+  seen: 4
   source: edit
 - jp: 卒業式を終えた後、子供の頃のようにララを肩車して、とても嫌がられていた。
   en: After the graduation ceremony, he might even give Lara a shoulder ride like he did when she was a child, even though
@@ -5633,14 +5633,14 @@ phrases:
   category: expression
   status: candidate
   confidence: 0.6
-  seen: 3
+  seen: 4
   source: edit
 - jp: なんでパパに逆らったの？　駆け落ちなんて……ダメだってわかってたでしょ？
   en: Why did you go against Papa? You knew running away was wrong, didn't you?
   category: dialogue
   status: candidate
   confidence: 0.6
-  seen: 3
+  seen: 4
   source: edit
 - jp: 次の具はおかかだ。原料は鰹じゃないからちょっと風味は違うけど、うまいぞ
   en: Next is the dried bonito flakes. The flavor is a bit different since it's not made from skipjack tuna, but it's still
@@ -5648,14 +5648,14 @@ phrases:
   category: dialogue
   status: candidate
   confidence: 0.6
-  seen: 3
+  seen: 4
   source: edit
 - jp: もしどこかで負けていたら、きっと大きな後悔を残してしまっていただろう。
   en: If I had lost at any point, I would have undoubtedly been left with a massive sense of regret.
   category: expression
   status: candidate
   confidence: 0.6
-  seen: 3
+  seen: 4
   source: edit
   notes: B added 'probably'
 - jp: 自分のミスを、アイシャ姉やパパのせいにしている、と私からはそう見えた。
@@ -5663,21 +5663,21 @@ phrases:
   category: expression
   status: candidate
   confidence: 0.6
-  seen: 3
+  seen: 4
   source: edit
 - jp: この味噌煮込みうどんも、そうした試行錯誤の末、出来上がったのだろう。
   en: This miso-nikomi udon must have been the result of one of those sessions.
   category: expression
   status: candidate
   confidence: 0.6
-  seen: 3
+  seen: 4
   source: edit
 - jp: おー、よしよし、暗いの怖いなー。大丈夫だからなー。パパがいるからなー
   en: Oh, there you are, good boy, good boy. The dark is scary, isn't it? It’s okay, Papa’s here.
   category: dialogue
   status: candidate
   confidence: 0.6
-  seen: 3
+  seen: 4
   source: edit
   notes: A too literal; B more natural
 - jp: ただ、この世界の人間のためとか、そういう殊勝なことは考えていない。
@@ -5685,7 +5685,7 @@ phrases:
   category: expression
   status: candidate
   confidence: 0.6
-  seen: 3
+  seen: 4
   source: edit
   notes: B added 'unlike the hero of that tale' (unnecessary)
 - jp: アイシャ姉のお陰で、アスラ王立学校も、少しずつ意識が変わっている。
@@ -5693,7 +5693,7 @@ phrases:
   category: expression
   status: candidate
   confidence: 0.6
-  seen: 3
+  seen: 4
   source: edit
   notes: B added 'too'
 - jp: ああ……一応、成人したら獣族の里に行って儀式を行うことになってるよ
@@ -5701,7 +5701,7 @@ phrases:
   category: dialogue
   status: candidate
   confidence: 0.6
-  seen: 3
+  seen: 4
   source: edit
   notes: B tense inconsistency
 - jp: 「おかえり」と言われた気がしたが、無視して隣のベッドに突っ伏した。
@@ -5709,21 +5709,21 @@ phrases:
   category: expression
   status: candidate
   confidence: 0.6
-  seen: 3
+  seen: 4
   source: edit
 - jp: だが、最近はルーデウスのお陰もあってか、心穏やかに過ごせている。
   en: But lately, thanks to Rudeus, I’ve been able to spend those days peacefully.
   category: expression
   status: candidate
   confidence: 0.6
-  seen: 3
+  seen: 4
   source: edit
 - jp: 私は十二歳の頃は、誰かと恋愛するなんて、欠片も考えなかったけど。
   en: I wouldn’t have even considered dating at twelve.
   category: expression
   status: candidate
   confidence: 0.6
-  seen: 3
+  seen: 4
   source: edit
   notes: B's 'dating' is slightly more natural than A's 'romantic relationship'
 - jp: あ、なるほどね。節度か。いいワードだな。わかったよ。ありがとう
@@ -5731,7 +5731,7 @@ phrases:
   category: dialogue
   status: candidate
   confidence: 0.6
-  seen: 3
+  seen: 4
   source: edit
   notes: A stiff; B more natural
 - jp: 思い返すのは、このケイオスブレイカーに居候を始めてからの生活。
@@ -5739,14 +5739,14 @@ phrases:
   category: expression
   status: candidate
   confidence: 0.6
-  seen: 3
+  seen: 4
   source: edit
 - jp: もっと本音で。叫んだり、声を荒らげてもいい。喧嘩を売っていこう
   en: Be honest with him. You can yell, you can raise your voice. Go ahead and pick a fight.
   category: dialogue
   status: candidate
   confidence: 0.6
-  seen: 3
+  seen: 4
   source: edit
   notes: B too informal
 - jp: でもよかった。どうやら、今回はそれほど重い話ではないようだ。
@@ -5754,7 +5754,7 @@ phrases:
   category: expression
   status: candidate
   confidence: 0.6
-  seen: 3
+  seen: 4
   source: edit
   notes: A's 'matter' is more natural than B's 'thing'
 - jp: アスラ王国の王族に連なる男子生徒が接近してきたこともあった。
@@ -5762,7 +5762,7 @@ phrases:
   category: expression
   status: candidate
   confidence: 0.6
-  seen: 3
+  seen: 4
   source: edit
   notes: A stiff; B more natural
 - jp: そんなにわかりやすかっただろうか。自分では気づかないけど。
@@ -5770,35 +5770,35 @@ phrases:
   category: expression
   status: candidate
   confidence: 0.6
-  seen: 3
+  seen: 4
   source: edit
 - jp: なんでパパはクライブとのことを祝福してくれないのだろうか。
   en: Why wouldn't Papa bless my relationship with Clive?
   category: expression
   status: candidate
   confidence: 0.6
-  seen: 3
+  seen: 4
   source: edit
 - jp: 伝統といっても、トーナメントは毎年少しずつ形を変えていた。
   en: While it is a tradition, the tournament evolves slightly every year.
   category: expression
   status: candidate
   confidence: 0.6
-  seen: 3
+  seen: 4
   source: edit
 - jp: 彼は当然のように席につくと、スムーズに自分の分を要求した。
   en: He took his seat as if it were only natural and smoothly requested his portion.
   category: expression
   status: candidate
   confidence: 0.6
-  seen: 3
+  seen: 4
   source: edit
 - jp: なにせクライブの曽祖父は元教皇。幹部中の幹部なのだから。
   en: After all, Clive's great-grandfather was the former Pope. He was one of the highest-ranking officials in the organization.
   category: expression
   status: candidate
   confidence: 0.6
-  seen: 3
+  seen: 4
   source: edit
   notes: 'B: glossary: クライブ should be ''Clive'''
 - jp: そのことに、以前の私だったら焦りのひとつも覚えただろう。
@@ -5806,21 +5806,21 @@ phrases:
   category: expression
   status: candidate
   confidence: 0.6
-  seen: 3
+  seen: 4
   source: edit
 - jp: 素手でおにぎりを食べる動作に、憧れていたのかもしれない。
   en: Perhaps I’d even romanticized the act of it.
   category: expression
   status: candidate
   confidence: 0.6
-  seen: 3
+  seen: 4
   source: edit
 - jp: ああ、これは申し訳ありません。換気はしているのですが……
   en: Ah, I apologize for the oversight. We have been circulating fresh air, but...
   category: dialogue
   status: candidate
   confidence: 0.6
-  seen: 3
+  seen: 4
   source: edit
   notes: A 'area' wrong; B better
 - jp: 僕も真似してるけど、なかなかルーシーみたいにはいかないや
@@ -5828,42 +5828,42 @@ phrases:
   category: dialogue
   status: candidate
   confidence: 0.6
-  seen: 3
+  seen: 4
   source: edit
 - jp: 単なるルーデウスの親馬鹿という可能性は捨てきれないけど。
   en: I can't entirely rule out the possibility that it's just a case of Rudeus being an overprotective, doting father.
   category: expression
   status: candidate
   confidence: 0.6
-  seen: 3
+  seen: 4
   source: edit
 - jp: ただ、本当に何もないかというと、そんなことはなかった。
   en: Though to say there was nothing between us would be a lie.
   category: expression
   status: candidate
   confidence: 0.6
-  seen: 3
+  seen: 4
   source: edit
 - jp: まずはアイシャ姉にお礼を言わなきゃ、なんて考えていた。
   en: My first thought was that I had to thank Sister Aisha.
   category: expression
   status: candidate
   confidence: 0.6
-  seen: 3
+  seen: 4
   source: edit
 - jp: ルーデウスも何も言わず、おにぎりを焼かずに食べていた。
   en: Rudeus, too, ate his rice ball without saying a word.
   category: expression
   status: candidate
   confidence: 0.6
-  seen: 3
+  seen: 4
   source: edit
 - jp: ちゃんとこなせてホッとした、という気持ちの方が大きい。
   en: The feeling of relief that I managed to pull it off is much stronger.
   category: expression
   status: candidate
   confidence: 0.6
-  seen: 3
+  seen: 4
   source: edit
   notes: B added 'without disaster'
 - jp: 服を気にするのが女心かどうかは、私にもわからないけど。
@@ -5871,63 +5871,63 @@ phrases:
   category: expression
   status: candidate
   confidence: 0.6
-  seen: 3
+  seen: 4
   source: edit
 - jp: ルロイという名の男の子だということも、私は知っている。
   en: I also knew the boy’s name was Leroy.
   category: expression
   status: candidate
   confidence: 0.6
-  seen: 3
+  seen: 4
   source: edit
 - jp: けれども、パパが知らないはずがない。そう思っていた。
   en: But I figured Papa would know anyway. I was sure of it.
   category: expression
   status: candidate
   confidence: 0.6
-  seen: 3
+  seen: 4
   source: edit
 - jp: そう、時間停止から目覚めた時、とてもお腹がすくのだ。
   en: Yes, when I wake up from the time-stop, I’m incredibly ravenous.
   category: expression
   status: candidate
   confidence: 0.6
-  seen: 3
+  seen: 4
   source: edit
 - jp: あぁ～！　俺は日頃から転移を使ってるから、忘れてたな
   en: Ah! I'm so used to teleporting around that I completely forgot.
   category: dialogue
   status: candidate
   confidence: 0.6
-  seen: 3
+  seen: 4
   source: edit
 - jp: そういえば、クライブ、その……パパから、何かあった？
   en: By the way, Clive, um... did something happen with Papa?
   category: dialogue
   status: candidate
   confidence: 0.6
-  seen: 3
+  seen: 4
   source: edit
 - jp: そんな風に思っていたが、私の方も何も言われていない。
   en: That's what I was thinking, but nothing has been said to me either.
   category: expression
   status: candidate
   confidence: 0.6
-  seen: 3
+  seen: 4
   source: edit
 - jp: クライブは、少し弱ったような、困ったような顔をした。
   en: Clive gave me a look that was a mix of weakness and distress.
   category: expression
   status: candidate
   confidence: 0.6
-  seen: 3
+  seen: 4
   source: edit
 - jp: アルスは、どうするの？　当主、やめて別のことやるの？
   en: What are you going to do, Ars? Are you going to be Head of the Family, or give it up and do something else?
   category: dialogue
   status: candidate
   confidence: 0.6
-  seen: 3
+  seen: 4
   source: edit
   notes: A question order unnatural
 - jp: しかし、そろそろそれも終わりを迎えようとしていた。
@@ -5935,49 +5935,49 @@ phrases:
   category: expression
   status: candidate
   confidence: 0.6
-  seen: 3
+  seen: 4
   source: edit
 - jp: クライブは、卒業したらミリスの神父になるんだよね？
   en: So, Clive is going to be a priest in Millis after he graduates, right?
   category: dialogue
   status: candidate
   confidence: 0.6
-  seen: 3
+  seen: 4
   source: edit
 - jp: そうだね、スカートとかケープとかのほうがいいと思う
   en: Yeah, I think a skirt or a cape would be good.
   category: dialogue
   status: candidate
   confidence: 0.6
-  seen: 3
+  seen: 4
   source: edit
 - jp: 私はクライブから、甘い果実のジュースを受け取った。
   en: Clive handed me a sweet fruit juice.
   category: expression
   status: candidate
   confidence: 0.6
-  seen: 3
+  seen: 4
   source: edit
 - jp: でも、私の結婚相手は、パパが選ぶかもしれないし……
   en: But my husband might be chosen by Papa...
   category: dialogue
   status: candidate
   confidence: 0.6
-  seen: 3
+  seen: 4
   source: edit
 - jp: ……儀式？　そもそも救世主って、何をするんですか？
   en: '...A ritual? What exactly does the Savior *do*?'
   category: dialogue
   status: candidate
   confidence: 0.6
-  seen: 3
+  seen: 4
   source: edit
 - jp: それが自分にとって甥になることを、私は知っている。
   en: I knew that child was my nephew.
   category: expression
   status: candidate
   confidence: 0.6
-  seen: 3
+  seen: 4
   source: edit
   notes: A 'niece or nephew' too cautious; B better
 - jp: やはり最後に頼りになるのは、アイシャ姉であった。
@@ -5985,21 +5985,21 @@ phrases:
   category: expression
   status: candidate
   confidence: 0.6
-  seen: 3
+  seen: 4
   source: edit
 - jp: 先ほどの相談事を聞きながら、食べてしまったのだ。
   en: I must have finished them while listening to his concerns earlier.
   category: expression
   status: candidate
   confidence: 0.6
-  seen: 3
+  seen: 4
   source: edit
 - jp: 室内で飯を焼くなど、貴様には常識がないと見えるな
   en: Cooking a meal inside? You truly have no common sense.
   category: dialogue
   status: candidate
   confidence: 0.6
-  seen: 3
+  seen: 4
   source: edit
   notes: A too wordy; B better
 - jp: そういうアイデアを、アイシャ姉はたくさんくれた。
@@ -6007,7 +6007,7 @@ phrases:
   category: expression
   status: candidate
   confidence: 0.6
-  seen: 3
+  seen: 4
   source: edit
   notes: B added 'That’s exactly why'
 - jp: 他にも何人か、対策をもって臨んだ者がいたようだ。
@@ -6015,35 +6015,35 @@ phrases:
   category: expression
   status: candidate
   confidence: 0.6
-  seen: 3
+  seen: 4
   source: edit
 - jp: そんな言葉が出てきそうになったけど、飲み込んだ。
   en: I swallowed the words before they could escape my mouth.
   category: expression
   status: candidate
   confidence: 0.6
-  seen: 3
+  seen: 4
   source: edit
 - jp: じゃあなんで、『節度を守れ』なんて言ったの……？
   en: Then why did you tell me to 'behave'...?
   category: dialogue
   status: candidate
   confidence: 0.6
-  seen: 3
+  seen: 4
   source: edit
 - jp: 名前を呼び捨てにされることは、嫌じゃなかった。
   en: I didn't mind him dropping the honorifics.
   category: expression
   status: candidate
   confidence: 0.6
-  seen: 3
+  seen: 4
   source: edit
 - jp: うち、あんまりおにぎりって作らない家だったから
   en: My family wasn't really a house that made rice balls very often.
   category: dialogue
   status: candidate
   confidence: 0.6
-  seen: 3
+  seen: 4
   source: edit
   notes: B's 'so…' is unnecessary
 - jp: 相談といっても、大抵は大したことのないものだ。
@@ -6051,21 +6051,21 @@ phrases:
   category: expression
   status: candidate
   confidence: 0.6
-  seen: 3
+  seen: 4
   source: edit
 - jp: いや、なんか、昔よりふっくらしてきたような……
   en: Well, it's just that... you seem a bit rounder than you used to be...
   category: dialogue
   status: candidate
   confidence: 0.6
-  seen: 3
+  seen: 4
   source: edit
 - jp: それで回っているし、それで秩序が保たれている。
   en: That is how things operate, and that is how order is maintained.
   category: expression
   status: candidate
   confidence: 0.6
-  seen: 3
+  seen: 4
   source: edit
   notes: B added 'for a long time'
 - jp: 私は、自分で言うのもなんだけど、うまくやれた。
@@ -6073,7 +6073,7 @@ phrases:
   category: expression
   status: candidate
   confidence: 0.6
-  seen: 3
+  seen: 4
   source: edit
   notes: B too wordy
 - jp: あー……ルーシー姉は、どこ行っても大丈夫だよ
@@ -6081,119 +6081,119 @@ phrases:
   category: dialogue
   status: candidate
   confidence: 0.6
-  seen: 3
+  seen: 4
   source: edit
 - jp: 私は、そういうクライブの気遣いが好きだった。
   en: I liked that kind of thoughtfulness in Clive.
   category: expression
   status: candidate
   confidence: 0.6
-  seen: 3
+  seen: 4
   source: edit
 - jp: 私は卒業した。もう、この学校の生徒ではない。
   en: I had graduated. I was no longer a student of this school.
   category: expression
   status: candidate
   confidence: 0.6
-  seen: 3
+  seen: 4
   source: edit
 - jp: なあ、ナナホシさんや。話は変わるんだけど……
   en: Um, Nanahoshi... I'm changing the subject a bit, but...
   category: dialogue
   status: candidate
   confidence: 0.6
-  seen: 3
+  seen: 4
   source: edit
 - jp: ルーシー姉も、もっとパパと話をしたほうがいい
   en: Lucy, you should talk to Papa more.
   category: dialogue
   status: candidate
   confidence: 0.6
-  seen: 3
+  seen: 4
   source: edit
 - jp: 駆け落ちなんかしても、助けられないと思うけど
   en: I don't think running away would have helped you save her, though.
   category: dialogue
   status: candidate
   confidence: 0.6
-  seen: 3
+  seen: 4
   source: edit
 - jp: ルーシー姉も、同じぐらい期待されてると思うよ
   en: I think Sister Lucy has about the same.
   category: dialogue
   status: candidate
   confidence: 0.6
-  seen: 3
+  seen: 4
   source: edit
 - jp: アイシャ姉ごめんね、ちょっと白ママ借りるね
   en: Aisha, sorry—I'm going to need to borrow White Mama for a moment.
   category: dialogue
   status: candidate
   confidence: 0.6
-  seen: 3
+  seen: 4
   source: edit
 - jp: そう思いつつ動かずにいると、ララが言った。
   en: Just as I was thinking that, remaining perfectly still, Lara spoke up.
   category: expression
   status: candidate
   confidence: 0.6
-  seen: 3
+  seen: 4
   source: edit
 - jp: そのうえ、私の主観で言えば十二日で一年だ。
   en: And in my subjective perception, twelve days feels like a year.
   category: expression
   status: candidate
   confidence: 0.6
-  seen: 3
+  seen: 4
   source: edit
 - jp: 一対一の決闘形式で行われるトーナメントだ。
   en: It is a tournament held in a one-on-one duel format.
   category: expression
   status: candidate
   confidence: 0.6
-  seen: 3
+  seen: 4
   source: edit
 - jp: 結果論だが、ギリギリということはなかった。
   en: In hindsight, it wasn't a close call.
   category: expression
   status: candidate
   confidence: 0.6
-  seen: 3
+  seen: 4
   source: edit
 - jp: もちろん、この世界の人にはお世話になった。
   en: Of course, I have been helped by the people of this world.
   category: expression
   status: candidate
   confidence: 0.6
-  seen: 3
+  seen: 4
   source: edit
 - jp: こないだ、ジークと腕相撲したんだよ。腕相撲
   en: I had an arm-wrestling match with Sieg the other day. Arm-wrestling.
   category: dialogue
   status: candidate
   confidence: 0.6
-  seen: 3
+  seen: 4
   source: edit
 - jp: 私が出歩く範囲には一枚もないことはざらだ。
   en: It’s common for me to go stretches without seeing a single one while I'm out and about.
   category: expression
   status: candidate
   confidence: 0.6
-  seen: 3
+  seen: 4
   source: edit
 - jp: ルーシー。次の休日、一緒に買い物に行こう
   en: Lucy, let’s go shopping together next holiday.
   category: dialogue
   status: candidate
   confidence: 0.6
-  seen: 3
+  seen: 4
   source: edit
 - jp: なにせ二人はクライブと歳の近い男の子だ。
   en: After all, they are boys close to Clive’s age.
   category: expression
   status: candidate
   confidence: 0.6
-  seen: 3
+  seen: 4
   source: edit
   notes: B's 'guys who’d understand him best' is an addition; A is better
 - jp: その、今日は、クライブと出かけていました
@@ -6201,28 +6201,28 @@ phrases:
   category: dialogue
   status: candidate
   confidence: 0.6
-  seen: 3
+  seen: 4
   source: edit
 - jp: なあ、ナナホシ。食べながらでいいんだけど
   en: Hey, Nanahoshi. You can talk while you eat.
   category: dialogue
   status: candidate
   confidence: 0.6
-  seen: 3
+  seen: 4
   source: edit
 - jp: でも、すごく嬉しいということはなかった。
   en: But it wasn't like I was ecstatic or anything.
   category: expression
   status: candidate
   confidence: 0.6
-  seen: 3
+  seen: 4
   source: edit
 - jp: 箸をいったん置いて、スプーンを手にした。
   en: I set the chopsticks down and picked up the spoon instead.
   category: expression
   status: candidate
   confidence: 0.6
-  seen: 3
+  seen: 4
   source: edit
   notes: A 'picked up' is weak; B 'instead' is better
 - jp: ありがとうナナホシ。お陰でスッキリしたよ
@@ -6230,28 +6230,28 @@ phrases:
   category: dialogue
   status: candidate
   confidence: 0.6
-  seen: 3
+  seen: 4
   source: edit
 - jp: アイシャ姉やパパが、間違うわけないじゃん
   en: Sister Aisha and Papa would never be wrong!
   category: dialogue
   status: candidate
   confidence: 0.6
-  seen: 3
+  seen: 4
   source: edit
 - jp: ルーシー姉に対しても、そうなんじゃない？
   en: Doesn't that apply to Sister Lucy, too?
   category: dialogue
   status: candidate
   confidence: 0.6
-  seen: 3
+  seen: 4
   source: edit
 - jp: じゃあ、何が問題なの？　相談なのよね？
   en: Then what's the problem? You're here to ask for advice, right?
   category: dialogue
   status: candidate
   confidence: 0.6
-  seen: 3
+  seen: 4
   source: edit
   notes: B's 'You're here to ask for advice?' is slightly more conversational
 - jp: ……最近、ちょっと太ったんじゃないか？
@@ -6259,14 +6259,14 @@ phrases:
   category: dialogue
   status: candidate
   confidence: 0.6
-  seen: 3
+  seen: 4
   source: edit
 - jp: その問いに、パパたちは顔を見合わせた。
   en: At my question, my parents exchanged glances.
   category: expression
   status: candidate
   confidence: 0.6
-  seen: 3
+  seen: 4
   source: edit
   notes: B adds 'hung in the air'
 - jp: あと買い物の後で、一緒にご飯食べよう
@@ -6274,35 +6274,35 @@ phrases:
   category: dialogue
   status: candidate
   confidence: 0.6
-  seen: 3
+  seen: 4
   source: edit
 - jp: パパは仕事の内容を話してはくれない。
   en: Papa never tells me the details of his work.
   category: expression
   status: candidate
   confidence: 0.6
-  seen: 3
+  seen: 4
   source: edit
 - jp: パパ、私、クライブと恋人になりました
   en: Papa, I'm dating Clive.
   category: dialogue
   status: candidate
   confidence: 0.6
-  seen: 3
+  seen: 4
   source: edit
 - jp: ごめん、二人って今、何歳だったっけ？
   en: Sorry, I'm terrible at math. How old were you two again?
   category: dialogue
   status: candidate
   confidence: 0.6
-  seen: 3
+  seen: 4
   source: edit
 - jp: 焼きおにぎりといえば、最後はコレです
   en: When it comes to grilled rice balls, this is the finale.
   category: dialogue
   status: candidate
   confidence: 0.6
-  seen: 3
+  seen: 4
   source: edit
   notes: B 'finale' is addition
 - jp: ペルギウス様の庭園って、綺麗ですよね
@@ -6310,42 +6310,42 @@ phrases:
   category: dialogue
   status: candidate
   confidence: 0.6
-  seen: 3
+  seen: 4
   source: edit
 - jp: けど、アイシャ姉はアイシャ姉だった。
   en: But Aisha was still Aisha.
   category: expression
   status: candidate
   confidence: 0.6
-  seen: 3
+  seen: 4
   source: edit
 - jp: そういうことを想定してのことだろう。
   en: I suspect she said that with those things in mind.
   category: expression
   status: candidate
   confidence: 0.6
-  seen: 3
+  seen: 4
   source: edit
 - jp: でもララって、役目があるんですよね？
   en: But Lara has a role to play, doesn't she?
   category: dialogue
   status: candidate
   confidence: 0.6
-  seen: 3
+  seen: 4
   source: edit
 - jp: ごそごそと、誰かが何かをしている。
   en: There was a rustling sound—someone was doing something.
   category: expression
   status: candidate
   confidence: 0.6
-  seen: 3
+  seen: 4
   source: edit
 - jp: ブツブツと失礼なことを言っている。
   en: She was muttering something pretty rude under her breath.
   category: expression
   status: candidate
   confidence: 0.6
-  seen: 3
+  seen: 4
   source: edit
   notes: A gender mismatch (speaker is female)
 - jp: 赤い髪を首元あたりでまとめた男子。
@@ -6353,7 +6353,7 @@ phrases:
   category: expression
   status: candidate
   confidence: 0.6
-  seen: 3
+  seen: 4
   source: edit
   notes: A 'young man' too strong; B better
 - jp: ただいま……まだ夜泣き、ひどいの？
@@ -6361,42 +6361,42 @@ phrases:
   category: dialogue
   status: candidate
   confidence: 0.6
-  seen: 3
+  seen: 4
   source: edit
 - jp: まるでアルスじゃないように見えた。
   en: He didn’t look like Ars at all.
   category: expression
   status: candidate
   confidence: 0.6
-  seen: 3
+  seen: 4
   source: edit
 - jp: おめでとう！　やったねルーシー！
   en: Congratulations! You did it, Lucy!
   category: dialogue
   status: candidate
   confidence: 0.6
-  seen: 3
+  seen: 4
   source: edit
 - jp: ……のだが、一つだけ問題がある。
   en: …Though, there’s one problem.
   category: expression
   status: candidate
   confidence: 0.6
-  seen: 3
+  seen: 4
   source: edit
 - jp: あ、誘いはもちろん、断ったけど。
   en: Oh, and I definitely turned down the offer.
   category: expression
   status: candidate
   confidence: 0.6
-  seen: 3
+  seen: 4
   source: edit
 - jp: ……私は、誰と結婚するんですか？
   en: '...Who am I going to marry?'
   category: dialogue
   status: candidate
   confidence: 0.6
-  seen: 3
+  seen: 4
   source: edit
   notes: A correct; B wrong speaker
 - jp: ルーシー姉は、当主になりたいの？
@@ -6404,42 +6404,42 @@ phrases:
   category: dialogue
   status: candidate
   confidence: 0.6
-  seen: 3
+  seen: 4
   source: edit
 - jp: クライブは開口一番そう言った。
   en: Those were the first words out of Clive's mouth.
   category: expression
   status: candidate
   confidence: 0.6
-  seen: 3
+  seen: 4
   source: edit
 - jp: ちょっと背伸びしてくれている。
   en: He was trying to act the part of a man.
   category: expression
   status: candidate
   confidence: 0.6
-  seen: 3
+  seen: 4
   source: edit
 - jp: 節度のあるお付き合いをしなさい
   en: You must exercise restraint in your relationship with him.
   category: dialogue
   status: candidate
   confidence: 0.6
-  seen: 3
+  seen: 4
   source: edit
 - jp: ララはサボってるだけじゃん……
   en: Lara, you're just slacking off...
   category: dialogue
   status: candidate
   confidence: 0.6
-  seen: 3
+  seen: 4
   source: edit
 - jp: 焼きおにぎり……初めて食べるわ
   en: Grilled rice balls... I've never had these before.
   category: dialogue
   status: candidate
   confidence: 0.6
-  seen: 3
+  seen: 4
   source: edit
   notes: B's 'one' is incorrect; A's 'these' is correct
 - jp: クライブ君と付き合いだしたんだ
@@ -6447,21 +6447,21 @@ phrases:
   category: dialogue
   status: candidate
   confidence: 0.6
-  seen: 3
+  seen: 4
   source: edit
 - jp: それが終わったら、迎えに来るよ
   en: Once I’m done there, I’ll come get you.
   category: dialogue
   status: candidate
   confidence: 0.6
-  seen: 3
+  seen: 4
   source: edit
 - jp: しっかりと出汁の利いたスープ。
   en: The broth was deeply flavorful, rich with dashi.
   category: expression
   status: candidate
   confidence: 0.6
-  seen: 3
+  seen: 4
   source: edit
   notes: A 'richly flavored' is weak; B 'deeply flavorful' is better
 - jp: 当然、この部屋にも置いてない。
@@ -6469,49 +6469,49 @@ phrases:
   category: expression
   status: candidate
   confidence: 0.6
-  seen: 3
+  seen: 4
   source: edit
 - jp: 女心ですか……どうにも不勉強で
   en: The hearts of women... I must confess, I'm rather ignorant on the matter.
   category: dialogue
   status: candidate
   confidence: 0.6
-  seen: 3
+  seen: 4
   source: edit
 - jp: あ、お帰りルーシー。早かったね
   en: Oh, Lucy, you're back early.
   category: dialogue
   status: candidate
   confidence: 0.6
-  seen: 3
+  seen: 4
   source: edit
 - jp: アイシャ姉を、助けたかったんだ
   en: I wanted to save Sister Aisha.
   category: dialogue
   status: candidate
   confidence: 0.6
-  seen: 3
+  seen: 4
   source: edit
 - jp: うん。お父さんを手伝いたくて
   en: Yeah. I want to help my father out.
   category: dialogue
   status: candidate
   confidence: 0.6
-  seen: 3
+  seen: 4
   source: edit
 - jp: 寛大なお言葉、感謝いたします
   en: I thank you for your generosity.
   category: dialogue
   status: candidate
   confidence: 0.6
-  seen: 3
+  seen: 4
   source: edit
 - jp: ママたちは苦笑していたけど、
   en: Mama and the others gave wry smiles, but—
   category: expression
   status: candidate
   confidence: 0.6
-  seen: 3
+  seen: 4
   source: edit
   notes: B added em dash
 - jp: だけどさ、とアルスは続ける。
@@ -6519,14 +6519,14 @@ phrases:
   category: expression
   status: candidate
   confidence: 0.6
-  seen: 3
+  seen: 4
   source: edit
 - jp: 今日は焼きおにぎりにしよう
   en: Let's have grilled rice balls today.
   category: dialogue
   status: candidate
   confidence: 0.6
-  seen: 3
+  seen: 4
   source: edit
   notes: B added 'for dinner tonight'
 - jp: えっ？　食べたことないの？
@@ -6534,14 +6534,14 @@ phrases:
   category: dialogue
   status: candidate
   confidence: 0.6
-  seen: 3
+  seen: 4
   source: edit
 - jp: いかがですか、ペルギウス様
   en: How is it, Lord Perugius?
   category: dialogue
   status: candidate
   confidence: 0.6
-  seen: 3
+  seen: 4
   source: edit
   notes: A incorrect title
 - jp: はい、と言いそうになった。
@@ -6549,70 +6549,70 @@ phrases:
   category: expression
   status: candidate
   confidence: 0.6
-  seen: 3
+  seen: 4
   source: edit
 - jp: あ、食べ方はわかりますか？
   en: Ah, do you know how to eat it?
   category: dialogue
   status: candidate
   confidence: 0.6
-  seen: 3
+  seen: 4
   source: edit
 - jp: ああ、もちろん。召し上がれ
   en: Of course. Help yourself.
   category: dialogue
   status: candidate
   confidence: 0.6
-  seen: 3
+  seen: 4
   source: edit
 - jp: 話したよ……今日だって……
   en: I did... even today...
   category: dialogue
   status: candidate
   confidence: 0.6
-  seen: 3
+  seen: 4
   source: edit
 - jp: ん。ルーシー姉と一緒に行く
   en: Mm. I'm going with Lucy.
   category: dialogue
   status: candidate
   confidence: 0.6
-  seen: 3
+  seen: 4
   source: edit
 - jp: アイシャ姉から聞いていた。
   en: Sister Aisha had told me.
   category: expression
   status: candidate
   confidence: 0.6
-  seen: 3
+  seen: 4
   source: edit
 - jp: アルスは……次期当主じゃん
   en: Ars is... the next Head of the Family, isn't he?
   category: dialogue
   status: candidate
   confidence: 0.6
-  seen: 3
+  seen: 4
   source: edit
 - jp: 言いにくいことなんだけど
   en: It’s something I don’t really want to bring up...
   category: dialogue
   status: candidate
   confidence: 0.6
-  seen: 3
+  seen: 4
   source: edit
 - jp: その、結婚とか、婚約とか
   en: Well, about... marriage or an engagement?
   category: dialogue
   status: candidate
   confidence: 0.6
-  seen: 3
+  seen: 4
   source: edit
 - jp: ……クライブじゃないの？
   en: '...Isn''t it Clive?'
   category: dialogue
   status: candidate
   confidence: 0.6
-  seen: 3
+  seen: 4
   source: edit
   notes: A correct; B unnatural
 - jp: ……ララ、卒業おめでとう
@@ -6620,14 +6620,14 @@ phrases:
   category: dialogue
   status: candidate
   confidence: 0.6
-  seen: 3
+  seen: 4
   source: edit
 - jp: どう転ぶか予想できない。
   en: You never know how things will turn out with her.
   category: expression
   status: candidate
   confidence: 0.6
-  seen: 3
+  seen: 4
   source: edit
   notes: A/B slight unnatural phrasing
 - jp: ……ルーシー姉、おかえり
@@ -6635,42 +6635,42 @@ phrases:
   category: dialogue
   status: candidate
   confidence: 0.6
-  seen: 3
+  seen: 4
   source: edit
 - jp: アルス、一つ聞いていい？
   en: Ars, can I ask you one thing?
   category: dialogue
   status: candidate
   confidence: 0.6
-  seen: 3
+  seen: 4
   source: edit
 - jp: 白ママ、ちょっといい？
   en: White Mama, can I talk to you for a second?
   category: dialogue
   status: candidate
   confidence: 0.6
-  seen: 3
+  seen: 4
   source: edit
 - jp: してないよ。クライブは
   en: You didn't do anything. Clive didn't.
   category: dialogue
   status: candidate
   confidence: 0.6
-  seen: 3
+  seen: 4
   source: edit
 - jp: ちょっと相談があるんだ
   en: I wanted to ask you something.
   category: dialogue
   status: candidate
   confidence: 0.6
-  seen: 3
+  seen: 4
   source: edit
 - jp: して、何を食べている？
   en: So, what are you eating?
   category: dialogue
   status: candidate
   confidence: 0.6
-  seen: 3
+  seen: 4
   source: edit
   notes: B added 'exactly'
 - jp: さて、締めにしましょう
@@ -6678,7 +6678,7 @@ phrases:
   category: dialogue
   status: candidate
   confidence: 0.6
-  seen: 3
+  seen: 4
   source: edit
   notes: B 'special' is addition
 - jp: ちゃんと褒めてあげた？
@@ -6686,35 +6686,35 @@ phrases:
   category: dialogue
   status: candidate
   confidence: 0.6
-  seen: 3
+  seen: 4
   source: edit
 - jp: もしかするとだけど……
   en: Maybe... it's just me, but...
   category: dialogue
   status: candidate
   confidence: 0.6
-  seen: 3
+  seen: 4
   source: edit
 - jp: はあ、なるほど。どうぞ
   en: Ah, I see. Please, go ahead.
   category: dialogue
   status: candidate
   confidence: 0.6
-  seen: 3
+  seen: 4
   source: edit
 - jp: そうおっしゃると思って
   en: I thought you might say that.
   category: dialogue
   status: candidate
   confidence: 0.6
-  seen: 3
+  seen: 4
   source: edit
 - jp: ララも、アスラ王国だよ
   en: Lara, you're still part of the Asura Kingdom.
   category: dialogue
   status: candidate
   confidence: 0.6
-  seen: 3
+  seen: 4
   source: edit
   notes: B adds nuance
 - jp: いつも一緒に寝てるの？
@@ -6722,63 +6722,63 @@ phrases:
   category: dialogue
   status: candidate
   confidence: 0.6
-  seen: 3
+  seen: 4
   source: edit
 - jp: よかったね、ルーシー
   en: Good for you, Lucy.
   category: dialogue
   status: candidate
   confidence: 0.6
-  seen: 3
+  seen: 4
   source: edit
 - jp: 実は、ルーシーが……
   en: Actually, Lucy…
   category: dialogue
   status: candidate
   confidence: 0.6
-  seen: 3
+  seen: 4
   source: edit
 - jp: 庶民の食べ物ですから
   en: It is common food for the lower classes.
   category: dialogue
   status: candidate
   confidence: 0.6
-  seen: 3
+  seen: 4
   source: edit
 - jp: ……ううん。行かない
   en: No... I'm not going.
   category: dialogue
   status: candidate
   confidence: 0.6
-  seen: 3
+  seen: 4
   source: edit
 - jp: 私もおかわり、いい？
   en: Can I have some more?
   category: dialogue
   status: candidate
   confidence: 0.6
-  seen: 3
+  seen: 4
   source: edit
 - jp: ……ちょっと運動しよ
   en: '...I should get some exercise.'
   category: dialogue
   status: candidate
   confidence: 0.6
-  seen: 3
+  seen: 4
   source: edit
 - jp: ダメダメじゃない……
   en: I'm not a mess...
   category: dialogue
   status: candidate
   confidence: 0.6
-  seen: 3
+  seen: 4
   source: edit
 - jp: アイシャ姉の部屋だ。
   en: It was coming from Aisha's room.
   category: expression
   status: candidate
   confidence: 0.6
-  seen: 3
+  seen: 4
   source: edit
   notes: A/B slight unnatural phrasing
 - jp: いいよ。何買うの？
@@ -6786,35 +6786,35 @@ phrases:
   category: dialogue
   status: candidate
   confidence: 0.6
-  seen: 3
+  seen: 4
   source: edit
 - jp: 何もしてない……？
   en: I didn't do anything...?
   category: dialogue
   status: candidate
   confidence: 0.6
-  seen: 3
+  seen: 4
   source: edit
 - jp: いや、懐かしい味だ
   en: No, it's a nostalgic taste.
   category: dialogue
   status: candidate
   confidence: 0.6
-  seen: 3
+  seen: 4
   source: edit
 - jp: はいはい、凄い凄い
   en: Yes, yes, very impressive.
   category: dialogue
   status: candidate
   confidence: 0.6
-  seen: 3
+  seen: 4
   source: edit
 - jp: え、うん。多分……
   en: Yeah, I guess so. Probably...
   category: dialogue
   status: candidate
   confidence: 0.6
-  seen: 3
+  seen: 4
   source: edit
   notes: A hesitant; B more natural
 - jp: ……うん、待ってる
@@ -6822,28 +6822,28 @@ phrases:
   category: dialogue
   status: candidate
   confidence: 0.6
-  seen: 3
+  seen: 4
   source: edit
 - jp: 僕はレイリィ先生
   en: I am Professor Reilly.
   category: dialogue
   status: candidate
   confidence: 0.6
-  seen: 3
+  seen: 4
   source: edit
 - jp: 返事しないと……
   en: I have to answer him...
   category: dialogue
   status: candidate
   confidence: 0.6
-  seen: 3
+  seen: 4
   source: edit
 - jp: 私より成績はいい
   en: My grades are better than his, though.
   category: dialogue
   status: candidate
   confidence: 0.6
-  seen: 3
+  seen: 4
   source: edit
   notes: A wrong subject; B correct
 - jp: ……よし、頑張ろ
@@ -6851,77 +6851,77 @@ phrases:
   category: dialogue
   status: candidate
   confidence: 0.6
-  seen: 3
+  seen: 4
   source: edit
 - jp: 手で食べるのか？
   en: Are you going to eat it with your hands?
   category: dialogue
   status: candidate
   confidence: 0.6
-  seen: 3
+  seen: 4
   source: edit
 - jp: お粗末さまでした
   en: You're very welcome.
   category: dialogue
   status: candidate
   confidence: 0.6
-  seen: 3
+  seen: 4
   source: edit
 - jp: 結婚してください
   en: Marry me.
   category: dialogue
   status: candidate
   confidence: 0.6
-  seen: 3
+  seen: 4
   source: edit
 - jp: え？　何かって？
   en: Huh? What do you mean?
   category: dialogue
   status: candidate
   confidence: 0.6
-  seen: 3
+  seen: 4
   source: edit
 - jp: ねぇ、ルーシー
   en: Hey, Lucy.
   category: dialogue
   status: candidate
   confidence: 0.6
-  seen: 3
+  seen: 4
   source: edit
 - jp: 一つもらおうか
   en: I'll have one.
   category: dialogue
   status: candidate
   confidence: 0.6
-  seen: 3
+  seen: 4
   source: edit
 - jp: ふん、味はいい
   en: Hmph. The flavor is good.
   category: dialogue
   status: candidate
   confidence: 0.6
-  seen: 3
+  seen: 4
   source: edit
 - jp: 治癒魔術かぁ
   en: Healing magic, huh?
   category: dialogue
   status: candidate
   confidence: 0.6
-  seen: 3
+  seen: 4
   source: edit
 - jp: あのね、ママ
   en: Um, Mom...
   category: dialogue
   status: candidate
   confidence: 0.6
-  seen: 3
+  seen: 4
   source: edit
 - jp: 美味であった
   en: It was good.
   category: dialogue
   status: candidate
   confidence: 0.6
-  seen: 3
+  seen: 4
   source: edit
 - jp: しかしながら、首席卒業の生徒は挨拶を辞退し、生徒会長かつ次席のクライブが代わりを務めた。
   en: However, the top-graduating student declined to give a speech, so Clive, serving as both the Student Council President
@@ -6929,7 +6929,7 @@ phrases:
   category: expression
   status: candidate
   confidence: 0.6
-  seen: 1
+  seen: 2
   source: edit
   notes: glossary
 - jp: それどころか、人攫いに出遭っていたとしても、気づかず攫われてしまっていたかもしれない。
@@ -6937,28 +6937,28 @@ phrases:
   category: expression
   status: candidate
   confidence: 0.6
-  seen: 1
+  seen: 2
   source: edit
 - jp: お金さえあれば入学できるし、お金がなくても在野での実績があれば入学できることもある。
   en: If you have the money, you can enroll; even without it, some students get in based on their achievements in the field.
   category: expression
   status: candidate
   confidence: 0.6
-  seen: 1
+  seen: 2
   source: edit
 - jp: 通ぶった態度でウンチクとか語りだすかもしれない。あまり知識があるわけじゃないけど。
   en: I might start showing off like I knew more about it than I do. Not that I actually know much.
   category: expression
   status: candidate
   confidence: 0.6
-  seen: 1
+  seen: 2
   source: edit
 - jp: それでも水にこだわったのは、やはりパパの得意魔術が水と土だったことが原因だろう。
   en: Still, my insistence on water stemmed from the fact that Papa’s strongest magic was water and earth.
   category: expression
   status: candidate
   confidence: 0.6
-  seen: 1
+  seen: 2
   source: edit
   notes: 'A/B: glossary: パパ should be ''Papa'''
 - jp: なにせペルギウスは、綺麗好きだ。この凄まじく広い城の中には、塵一つ落ちていない。
@@ -6966,14 +6966,14 @@ phrases:
   category: expression
   status: candidate
   confidence: 0.6
-  seen: 1
+  seen: 2
   source: edit
 - jp: 何かを言おうとして、しかしそれが文句か、あるいは暴言であると思い、口をつぐんだ。
   en: I tried to say something, but I bit my tongue, fearing my words would come out as a complaint or an insult.
   category: expression
   status: candidate
   confidence: 0.6
-  seen: 1
+  seen: 2
   source: edit
 - jp: とはいえ、我も久しぶりだ。戦時に一度食したのみ。そして、このような味付けは初だ
   en: Even so, it's been ages since I had this. I only tasted it once during wartime, and never before something seasoned
@@ -6981,91 +6981,91 @@ phrases:
   category: dialogue
   status: candidate
   confidence: 0.6
-  seen: 1
+  seen: 2
   source: edit
 - jp: 特に示し合わせたわけではなかったけど、歩いていたらなんとなくここに着いていた。
   en: We hadn't specifically planned it, but somehow we always ended up here when we walked.
   category: expression
   status: candidate
   confidence: 0.6
-  seen: 1
+  seen: 2
   source: edit
 - jp: 私にそっくりな人形を作ってきて、実はこれエッチなこともできちゃうんだ、とか。
   en: Like, "I had this doll made that looks exactly like you, and you know what? It can even do *this*."
   category: expression
   status: candidate
   confidence: 0.6
-  seen: 1
+  seen: 2
   source: edit
 - jp: この世界のネギは、かなり青臭い。生で食べると、毒のある雑草のような味がする。
   en: The green onions in this world are quite pungent. Raw, they taste like some kind of poisonous weed.
   category: expression
   status: candidate
   confidence: 0.6
-  seen: 1
+  seen: 2
   source: edit
 - jp: しかしそう言われて、私はスゥッと息を吸った。自分が緊張しているのがわかる。
   en: But hearing him say that, I took a sharp breath. I could feel my own nerves fluttering.
   category: expression
   status: candidate
   confidence: 0.6
-  seen: 1
+  seen: 2
   source: edit
 - jp: 子供がどうだとか、ちょっと妻と口喧嘩しちゃったけど何が悪かったのか、とか。
   en: It's usually things like his kids, or him arguing with his wife and not knowing what he did wrong.
   category: expression
   status: candidate
   confidence: 0.6
-  seen: 1
+  seen: 2
   source: edit
 - jp: ふっくら、しているだろうか。最近、鏡を見ていないから、どうにもわからない。
   en: Am I rounder? I hadn't looked in a mirror lately, so I had no idea.
   category: expression
   status: candidate
   confidence: 0.6
-  seen: 1
+  seen: 2
   source: edit
 - jp: 普段あまり動きたがらないララだけど、たまに活発に動いては変なことをする。
   en: Lara usually doesn't like to move much, but she gets energetic at times and does strange things.
   category: expression
   status: candidate
   confidence: 0.6
-  seen: 1
+  seen: 2
   source: edit
 - jp: うどんにネギの味が絡まり、より一層、うどんの味が引き立つのが感じられる。
   en: The flavor of the green onions blends with the udon, making the noodles taste even richer.
   category: expression
   status: candidate
   confidence: 0.6
-  seen: 1
+  seen: 2
   source: edit
 - jp: まるで、質問の意味がわからないとばかりに、パパは目をパチクリさせている。
   en: Papa blinked as if he didn't even understand what I was asking.
   category: expression
   status: candidate
   confidence: 0.6
-  seen: 1
+  seen: 2
   source: edit
 - jp: そういう時も一応、何かしら答えはするけど、参考になっている気はしない。
   en: Even in those moments, I give him some kind of answer, but I never feel like it's actually useful.
   category: expression
   status: candidate
   confidence: 0.6
-  seen: 1
+  seen: 2
   source: edit
 - jp: やはりクライブと一緒にいるのは楽しい……というか、心地よい、安心する。
   en: Being with Clive is still fun... or rather, it's comforting and reassuring.
   category: expression
   status: candidate
   confidence: 0.6
-  seen: 1
+  seen: 2
   source: edit
 - jp: 誰もいない自室へと戻り、己の母をベッドに座らせ、自分もその隣に座る。
   en: Returning to my empty room, I had my mother sit on the bed and took a seat beside her.
   category: expression
   status: candidate
   confidence: 0.6
-  seen: 1
+  seen: 2
   source: edit
   notes: 'A: stiff, B: none'
 - jp: めんどくせぇ会話になったぞ、というのがララの表情にありありと表れた。
@@ -7073,14 +7073,14 @@ phrases:
   category: expression
   status: candidate
   confidence: 0.6
-  seen: 1
+  seen: 2
   source: edit
 - jp: 味噌煮込みうどんなんて、たぶん元の世界では滅多に食べなかっただろう。
   en: I probably never ate Miso Nikomi Udon back in my old world.
   category: expression
   status: candidate
   confidence: 0.6
-  seen: 1
+  seen: 2
   source: edit
   notes: omission
 - jp: ルーデウスよ。貴様は三人も妻を娶りながら、まだ女心がわからんと見える
@@ -7088,28 +7088,28 @@ phrases:
   category: dialogue
   status: candidate
   confidence: 0.6
-  seen: 1
+  seen: 2
   source: edit
 - jp: 煮込んでいるのだから当然だ。ああ、だから本場では硬いのを使うのかな？
   en: It's expected, since it's simmered in broth. Ah, so the authentic version uses firmer noodles?
   category: expression
   status: candidate
   confidence: 0.6
-  seen: 1
+  seen: 2
   source: edit
 - jp: それにしても、クライブは卒業式において役割が多く、大変そうに見えた。
   en: Still, Clive looked like he had a lot on his plate during the ceremony—he seemed stretched thin.
   category: expression
   status: candidate
   confidence: 0.6
-  seen: 1
+  seen: 2
   source: edit
 - jp: ララは、将来パパと一緒に、そのヒトガミというのと戦うってことですか？
   en: So, Lara’s going to fight that Man-God with you someday, Papa?
   category: dialogue
   status: candidate
   confidence: 0.6
-  seen: 1
+  seen: 2
   source: edit
   notes: glossary
 - jp: 身綺麗にしていなければ、シルヴァリルに疎ましい目で見られてしまう。
@@ -7117,42 +7117,42 @@ phrases:
   category: expression
   status: candidate
   confidence: 0.6
-  seen: 1
+  seen: 2
   source: edit
 - jp: そんなものを箸でつまみ、ギュッとした歯ごたえを感じつつ噛みしめる。
   en: I pick up a piece with my chopsticks and bite into its satisfyingly firm texture.
   category: expression
   status: candidate
   confidence: 0.6
-  seen: 1
+  seen: 2
   source: edit
 - jp: ルーデウスはそう言うと、その麺を土鍋の中に入れて、一度沸騰させた。
   en: Rudeus said this, then placed the noodles into the Earthenware Pot and brought them to a boil.
   category: expression
   status: candidate
   confidence: 0.6
-  seen: 1
+  seen: 2
   source: edit
 - jp: むしろ、次のうどんを口に含むための前準備のような感覚すらあった。
   en: If anything, it feels like a prelude to taking the next bite of udon.
   category: expression
   status: candidate
   confidence: 0.6
-  seen: 1
+  seen: 2
   source: edit
 - jp: 私はその前準備に逆らうことなく、次のうどんをちゅるりと口にする。
   en: I don't resist the prelude, slurping down the next strand of noodles.
   category: expression
   status: candidate
   confidence: 0.6
-  seen: 1
+  seen: 2
   source: edit
 - jp: だが、長時間煮込んでいたせいか、口の中に入れるとホロリと崩れた。
   en: But because it had been simmered for so long, it crumbled apart as soon as it hit my tongue.
   category: expression
   status: candidate
   confidence: 0.6
-  seen: 1
+  seen: 2
   source: edit
   notes: B's 'loosened it' is more natural than A's 'crumbled and melted'.
 - jp: 聞けば、きっと味がわからなくなるぐらい、ぐったりした気分になる。
@@ -7160,14 +7160,14 @@ phrases:
   category: expression
   status: candidate
   confidence: 0.6
-  seen: 1
+  seen: 2
   source: edit
 - jp: 浮ついた気持ちがキュッと引き締まり、体に力が入るのがわかった。
   en: My dreamy mood snapped into focus, and I could feel my body tense up.
   category: expression
   status: candidate
   confidence: 0.6
-  seen: 1
+  seen: 2
   source: edit
 - jp: 相手の顔をよく見ると、意外に自分よりも苦しそうな顔をしていた。
   en: When I looked closely at her face, I was surprised to see that she actually looked like she was struggling even more
@@ -7175,7 +7175,7 @@ phrases:
   category: expression
   status: candidate
   confidence: 0.6
-  seen: 1
+  seen: 2
   source: edit
   notes: mistranslation
 - jp: しかし、そう言われると、私も普通のうどんが食べたくなってくる。
@@ -7183,21 +7183,21 @@ phrases:
   category: expression
   status: candidate
   confidence: 0.6
-  seen: 1
+  seen: 2
   source: edit
 - jp: カフェが閉店になったので、別のお店に行って、そこでも閉店まで。
   en: When the café closed, we went to another shop and stayed there until they shut down, too.
   category: expression
   status: candidate
   confidence: 0.6
-  seen: 1
+  seen: 2
   source: edit
 - jp: しかし、答えられないわけではないというのは、雰囲気でわかった。
   en: Still, I could tell from his demeanor that he wasn't simply avoiding the question.
   category: expression
   status: candidate
   confidence: 0.6
-  seen: 1
+  seen: 2
   source: edit
   notes: mistranslation (A implies she *could* answer, but B captures the nuance of avoiding the question)
 - jp: アルスが期待されていると、その理由を挙げて、なんとか抗弁する。
@@ -7205,28 +7205,28 @@ phrases:
   category: expression
   status: candidate
   confidence: 0.6
-  seen: 1
+  seen: 2
   source: edit
 - jp: 体に力が入らない。瀕死の魚というのはこんな感じなのだろうか。
   en: I couldn’t summon any strength in my body. Was this what it felt like to be a dying fish?
   category: expression
   status: candidate
   confidence: 0.6
-  seen: 1
+  seen: 2
   source: edit
 - jp: 今は落ち込んでいるから、あんまり変なイタズラはやめてほしい。
   en: I'm feeling down right now, so I'd really appreciate it if you didn't pull any weird pranks.
   category: expression
   status: candidate
   confidence: 0.6
-  seen: 1
+  seen: 2
   source: edit
 - jp: ペルギウスが過去にどんな思いを持っているのか、私は知らない。
   en: I don't know what feelings Perugius holds about the past.
   category: expression
   status: candidate
   confidence: 0.6
-  seen: 1
+  seen: 2
   source: edit
   notes: B's 'haunt him' is an addition not present in the Japanese.
 - jp: でも、不幸中の幸いというには、あまりにも幸せなひと時だった。
@@ -7234,84 +7234,84 @@ phrases:
   category: expression
   status: candidate
   confidence: 0.6
-  seen: 1
+  seen: 2
   source: edit
 - jp: デートでよく行っていたこのカフェは、学校からの帰り道にある。
   en: This café, where we often went on dates, is located on the way home from school.
   category: expression
   status: candidate
   confidence: 0.6
-  seen: 1
+  seen: 2
   source: edit
 - jp: 手ぬぐいと石鹸を手に、寝ぼけ眼をこすりながら、ごしごしと。
   en: With a washcloth and soap in hand, I scrubbed away the sleep from my eyes.
   category: expression
   status: candidate
   confidence: 0.6
-  seen: 1
+  seen: 2
   source: edit
 - jp: 頭ごなしに否定したり、興味ありすぎる風な態度は、よくない。
   en: Being dismissive or coming on *way* too strong isn't good either.
   category: expression
   status: candidate
   confidence: 0.6
-  seen: 1
+  seen: 2
   source: edit
 - jp: はいと言いたかった。けれども、私はそう答えるしかなかった。
   en: I wanted to say yes. But I had no choice but to give that answer.
   category: expression
   status: candidate
   confidence: 0.6
-  seen: 1
+  seen: 2
   source: edit
 - jp: なんて思いつつ部屋に戻ると、ふわりといい匂いが漂っていた。
   en: With that thought in mind, I returned to the room to find a delicious aroma wafting through the air.
   category: expression
   status: candidate
   confidence: 0.6
-  seen: 1
+  seen: 2
   source: edit
 - jp: 噛めば噛むほどにネギ特有の匂いが出てくるも、不快感はない。
   en: Chewing them releases their distinctive aroma, but it isn't unpleasant.
   category: expression
   status: candidate
   confidence: 0.6
-  seen: 1
+  seen: 2
   source: edit
 - jp: 食べた直後だからか、確かにお腹は少し出っ張ってたけど……。
   en: My stomach was definitely sticking out a bit, probably just from having eaten so much...
   category: expression
   status: candidate
   confidence: 0.6
-  seen: 1
+  seen: 2
   source: edit
 - jp: クライブと付き合い始めたということは、まだ伝えていない。
   en: He doesn't know I've started dating Clive yet.
   category: expression
   status: candidate
   confidence: 0.6
-  seen: 1
+  seen: 2
   source: edit
 - jp: ていうか、あのルーシーが、一体どうしたというのだろうか。
   en: But seriously, what could *that* Lucy possibly be up to?
   category: expression
   status: candidate
   confidence: 0.6
-  seen: 1
+  seen: 2
   source: edit
 - jp: ジーク君は確か、アレクサンダー？　に弟子入りしたのよね？
   en: Wasn’t Sieg supposed to be Alexander’s disciple?
   category: dialogue
   status: candidate
   confidence: 0.6
-  seen: 1
+  seen: 2
   source: edit
 - jp: いやでも、と踏みとどまれたのは、赤ママが言ったからだ。
   en: But I held myself back—because it was Red Mama who had said it.
   category: expression
   status: candidate
   confidence: 0.6
-  seen: 1
+  seen: 2
   source: edit
   notes: B adds 'that is'
 - jp: 恋人になったといっても、大きく変わったことはない。
@@ -7319,35 +7319,35 @@ phrases:
   category: expression
   status: candidate
   confidence: 0.6
-  seen: 1
+  seen: 2
   source: edit
 - jp: あと一個。それが、私が美味しく味わえる限界だろう。
   en: One more. That’s about my limit for enjoying these properly.
   category: expression
   status: candidate
   confidence: 0.6
-  seen: 1
+  seen: 2
   source: edit
 - jp: ふわりと香った匂いで、私はやかんの中身がわかった。
   en: A fragrant scent wafted up, letting me know exactly what was inside.
   category: expression
   status: candidate
   confidence: 0.6
-  seen: 1
+  seen: 2
   source: edit
 - jp: 以外とあっさりと、でも決勝戦だけは少し苦戦した。
   en: It was surprisingly easy until the final match, where I struggled a bit.
   category: expression
   status: candidate
   confidence: 0.6
-  seen: 1
+  seen: 2
   source: edit
 - jp: シイタケの旨味に鶏肉、ネギに味噌。そしてうどん。
   en: Shiitake's umami, chicken, green onions, miso... and the udon.
   category: expression
   status: candidate
   confidence: 0.6
-  seen: 1
+  seen: 2
   source: edit
   notes: B's 'tender chicken' is more descriptive; A's list is too mechanical.
 - jp: まさか、グレて暴走族になったとかじゃあるまい。
@@ -7355,21 +7355,21 @@ phrases:
   category: expression
   status: candidate
   confidence: 0.6
-  seen: 1
+  seen: 2
   source: edit
 - jp: 中には冒険者になる者もいるけど、大勢ではない。
   en: A few may become adventurers, but they are in the minority.
   category: expression
   status: candidate
   confidence: 0.6
-  seen: 1
+  seen: 2
   source: edit
 - jp: はやく固形物をおくれ。焦らすのはやめておくれ。
   en: Hurry up and give me something solid! Stop teasing me.*
   category: expression
   status: candidate
   confidence: 0.6
-  seen: 1
+  seen: 2
   source: edit
   notes: A 'teasing' is weak; B 'waiting' is better
 - jp: 即座に言い返されて、私は二の句を継げなかった。
@@ -7377,63 +7377,63 @@ phrases:
   category: expression
   status: candidate
   confidence: 0.6
-  seen: 1
+  seen: 2
   source: edit
 - jp: しかし、こちらもあまり参考にはならなかった。
   en: But they weren't much help either.
   category: expression
   status: candidate
   confidence: 0.6
-  seen: 1
+  seen: 2
   source: edit
 - jp: パパこそ、お帰りなさい。今回はどうでしたか？
   en: Welcome home, Papa. How did it go this time?
   category: dialogue
   status: candidate
   confidence: 0.6
-  seen: 1
+  seen: 2
   source: edit
 - jp: ぽつりと呟くと、クライブがにこやかに笑った。
   en: I muttered under my breath, and Clive gave me a bright smile.
   category: expression
   status: candidate
   confidence: 0.6
-  seen: 1
+  seen: 2
   source: edit
 - jp: ルーデウスさんには、優勝したって報告に行く？
   en: Should I go tell Rudeus that you won?
   category: dialogue
   status: candidate
   confidence: 0.6
-  seen: 1
+  seen: 2
   source: edit
 - jp: 特にダークホースとなりうる相手もいなかった。
   en: There weren't any dark horses to worry about, either.
   category: expression
   status: candidate
   confidence: 0.6
-  seen: 1
+  seen: 2
   source: edit
 - jp: ふと名を呼ばれ、私はクライブの方を向いた。
   en: Hearing my name, I turned toward Clive.
   category: expression
   status: candidate
   confidence: 0.6
-  seen: 1
+  seen: 2
   source: edit
 - jp: 目指す場所は、洗い場……すなわち風呂場だ。
   en: My destination was the washroom—in other words, the bathhouse.
   category: expression
   status: candidate
   confidence: 0.6
-  seen: 1
+  seen: 2
   source: edit
 - jp: でもアスラ王国には、そういう雰囲気はない。
   en: But the Asura Kingdom doesn't have that atmosphere.
   category: expression
   status: candidate
   confidence: 0.6
-  seen: 1
+  seen: 2
   source: edit
   notes: B added 'kind of'
 - jp: 時に彼は、『相談事』を持ってくるからだ。
@@ -7441,21 +7441,21 @@ phrases:
   category: expression
   status: candidate
   confidence: 0.6
-  seen: 1
+  seen: 2
   source: edit
 - jp: ララの青髪を見ながら、ルーシーは思った。
   en: Watching Lara's blue hair, Lucy mused.
   category: expression
   status: candidate
   confidence: 0.6
-  seen: 1
+  seen: 2
   source: edit
 - jp: 恋人になってほしいと言われてしまった。
   en: He told me he wanted us to be lovers.
   category: expression
   status: candidate
   confidence: 0.6
-  seen: 1
+  seen: 2
   source: edit
   notes: mistranslation (A - 'girlfriend' is too specific, B is more accurate)
 - jp: シルヴァリルがそんなことを言い出した。
@@ -7463,35 +7463,35 @@ phrases:
   category: expression
   status: candidate
   confidence: 0.6
-  seen: 1
+  seen: 2
   source: edit
 - jp: なら、太るのだろうか、今の生活で……。
   en: So, maybe I *will* gain weight with this lifestyle after all...
   category: expression
   status: candidate
   confidence: 0.6
-  seen: 1
+  seen: 2
   source: edit
 - jp: うどんはフォークでは食べにくいと思う。
   en: I don't think noodles are really meant to be eaten with a fork.
   category: expression
   status: candidate
   confidence: 0.6
-  seen: 1
+  seen: 2
   source: edit
 - jp: その後なら……まあ、自己責任だろう。
   en: After that... well, that's on them to handle.
   category: expression
   status: candidate
   confidence: 0.6
-  seen: 1
+  seen: 2
   source: edit
 - jp: その瞬間、お腹がグゥと急かしてきた。
   en: The instant I took that first sip, my stomach let out a hungry rumble.
   category: expression
   status: candidate
   confidence: 0.6
-  seen: 1
+  seen: 2
   source: edit
   notes: A 'growled loudly' is weak; B 'deep rumble' is better
 - jp: とはいえ、特筆することはあまりない。
@@ -7499,70 +7499,70 @@ phrases:
   category: expression
   status: candidate
   confidence: 0.6
-  seen: 1
+  seen: 2
   source: edit
 - jp: クライブもあと二年したら卒業だ。
   en: Clive will be graduating in two years as well.
   category: expression
   status: candidate
   confidence: 0.6
-  seen: 1
+  seen: 2
   source: edit
 - jp: それ、本当に守られたのかしら……
   en: I’m not sure *that’s* what actually preserved it...
   category: dialogue
   status: candidate
   confidence: 0.6
-  seen: 1
+  seen: 2
   source: edit
 - jp: 思わず自分の頬に手を触れてみた。
   en: I reflexively touched my cheek.
   category: expression
   status: candidate
   confidence: 0.6
-  seen: 1
+  seen: 2
   source: edit
 - jp: その代わりに言った言葉がコレだ。
   en: Instead, he said this.
   category: expression
   status: candidate
   confidence: 0.6
-  seen: 1
+  seen: 2
   source: edit
 - jp: 拳を握りしめてわなわなと震えた。
   en: I clenched my fists, my hands trembling.
   category: expression
   status: candidate
   confidence: 0.6
-  seen: 1
+  seen: 2
   source: edit
 - jp: ルーシーにとっては、幼馴染か。
   en: So he's Lucy’s childhood friend, huh?
   category: expression
   status: candidate
   confidence: 0.6
-  seen: 1
+  seen: 2
   source: edit
 - jp: グツグツといい音が響いている。
   en: It bubbled and simmered with a pleasant sound.
   category: expression
   status: candidate
   confidence: 0.6
-  seen: 1
+  seen: 2
   source: edit
 - jp: ささ、伸びちゃう前に食べてくれ
   en: Hurry up and eat it before the noodles get too soggy.
   category: dialogue
   status: candidate
   confidence: 0.6
-  seen: 1
+  seen: 2
   source: edit
 - jp: うどんの汁からいただくのだ。
   en: I had to start with the broth.
   category: expression
   status: candidate
   confidence: 0.6
-  seen: 1
+  seen: 2
   source: edit
   notes: A 'decided' is weak; B 'was supposed' is better
 - jp: その言葉に、私は胸を張った。
@@ -7570,35 +7570,35 @@ phrases:
   category: expression
   status: candidate
   confidence: 0.6
-  seen: 1
+  seen: 2
   source: edit
 - jp: 釈然としない気持ちはあった。
   en: Something still didn't sit right with me.
   category: expression
   status: candidate
   confidence: 0.6
-  seen: 1
+  seen: 2
   source: edit
 - jp: そんな安心感が、あった。
   en: I had that sense of security.
   category: expression
   status: candidate
   confidence: 0.6
-  seen: 1
+  seen: 2
   source: edit
 - jp: 味噌汁もあるぞ。飲むか？
   en: There’s miso soup, too. Want some?
   category: dialogue
   status: candidate
   confidence: 0.6
-  seen: 1
+  seen: 2
   source: edit
 - jp: ルロイだ。また泣いてる
   en: It's Leroy. He's crying again.
   category: dialogue
   status: candidate
   confidence: 0.6
-  seen: 1
+  seen: 2
   source: edit
   notes: A/B slight unnatural phrasing
 - jp: しかし、パパは。
@@ -7606,6 +7606,6 @@ phrases:
   category: expression
   status: candidate
   confidence: 0.6
-  seen: 1
+  seen: 2
   source: edit
   notes: A adds 'replied'; B adds 'just'

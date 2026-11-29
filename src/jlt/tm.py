@@ -78,7 +78,14 @@ def _char_ngrams(text: str) -> Counter:
     return grams
 
 
-def detect_series(*, configured: str = "auto", glossary_file: str | None = None, title: str = "", project_name: str = "") -> str:
+def detect_series(
+    *,
+    configured: str = "auto",
+    glossary_file: str | None = None,
+    title: str = "",
+    project_name: str = "",
+    sample_text: str = "",
+) -> str:
     """Resolve the active series tag for TM scoping ('mushoku', 'rezero', etc., or '' if unknown)."""
     cfg_val = (configured or "auto").strip().lower()
     if cfg_val in ("none", "off", "disabled"):
@@ -86,13 +93,29 @@ def detect_series(*, configured: str = "auto", glossary_file: str | None = None,
     if cfg_val not in ("auto", ""):
         return cfg_val
 
-    hay = f"{glossary_file or ''} {title} {project_name}".lower()
-    if any(k in hay for k in ("mushoku", "無職転生", "蛇足編", "redundancy", "greyrat")):
+    # 1. Check the book's own title, project name, and text FIRST so an unrelated config never mis-tags a book.
+    book_hay = f"{title} {project_name}".lower()
+    sample = sample_text or ""
+    if (
+        any(k in book_hay for k in ("mushoku", "無職転生", "蛇足編", "redundancy", "greyrat"))
+        or any(k in sample for k in ("ルーデウス", "グレイラット", "エリス・ボレアス", "シルフィエット"))
+    ):
         return "mushoku"
-    if any(k in hay for k in ("rezero", "re_zero", "re:zero", "リゼロ", "ゼロから始める")):
+    if (
+        any(k in book_hay for k in ("rezero", "re_zero", "re:zero", "リゼロ", "ゼロから始める"))
+        or any(k in sample for k in ("ナツキ・スバル", "ロズワール", "魔女教", "死に戻り"))
+    ):
         return "rezero"
-    if glossary_file:
-        stem = Path(glossary_file).stem.lower()
+
+    # 2. Only fall back to an explicitly chosen glossary file (ignoring 'auto' / 'none').
+    gl_raw = (glossary_file or "").strip()
+    if gl_raw and gl_raw.lower() not in ("auto", "none", "null"):
+        gl_low = gl_raw.lower()
+        if any(k in gl_low for k in ("mushoku", "無職転生", "redundancy")):
+            return "mushoku"
+        if any(k in gl_low for k in ("rezero", "re_zero", "re:zero")):
+            return "rezero"
+        stem = Path(gl_raw).stem.lower()
         for suf in ("_official", "_glossary", "-official", "-glossary"):
             if stem.endswith(suf):
                 stem = stem[: -len(suf)]

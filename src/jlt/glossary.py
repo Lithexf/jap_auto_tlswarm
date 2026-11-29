@@ -250,6 +250,7 @@ def build_glossary(
     client: OllamaClient,
     spec: ModelSpec,
     glossary_path: Path,
+    user_file_path: Path | None = None,
     progress_cb=None,
     kb=None,
     budget=None,
@@ -258,11 +259,12 @@ def build_glossary(
     gcfg = cfg.section("glossary")
     blocks = store.blocks()
     glossary = Glossary()
+    full_jp = "\n".join(b.jp for b in blocks if b.kind != "scene_break")
+    total_jp_chars = len(full_jp)
 
     # 0. Seed from local Knowledge Base (only terms that actually occur in this book!).
     kb_count = 0
     if kb is not None:
-        full_jp = "\n".join(b.jp for b in blocks if b.kind != "scene_break")
         min_conf = float(cfg.section("knowledge").get("min_confidence", 0.65))
         for t in kb.matching_glossary_terms(full_jp, min_confidence=min_conf):
             glossary.upsert(t, prefer_existing_locked=False)
@@ -277,20 +279,25 @@ def build_glossary(
             glossary.upsert(t, prefer_existing_locked=False)
             existing_count += 1
 
-    # 2. Load optional user_file (always locked).
+    # 2. Load optional series/user glossary file (always locked; skip 'auto'/'none' sentinels).
     user_count = 0
-    user_file = cfg.resolve_path(gcfg.get("user_file"))
+    user_file = user_file_path
+    if user_file is None:
+        raw_uf = str(gcfg.get("user_file") or "").strip()
+        if raw_uf and raw_uf.lower() not in ("auto", "none", "null", "off"):
+            user_file = cfg.resolve_path(raw_uf)
     if user_file and user_file.exists():
         for t in Glossary.load_yaml(user_file, force_locked=True).all():
             glossary.upsert(t, prefer_existing_locked=False)
             user_count += 1
 
     min_occ = int(gcfg.get("min_occurrences", 3))
+    eff_min_occ = min(min_occ, 2) if total_jp_chars < 4000 else min_occ
     max_terms = int(gcfg.get("max_terms", 200))
     batch_size = int(gcfg.get("batch_size", 25))
     n_samples = int(gcfg.get("sample_chunks", 10))
 
-    candidates = [c for c in mine_candidates(blocks, min_occurrences=min_occ, max_candidates=max_terms) if c[0] not in glossary.terms]
+    candidates = [c for c in mine_candidates(blocks, min_occurrences=eff_min_occ, max_candidates=max_terms) if c[0] not in glossary.terms]
     passages = _sample_passages(blocks, n_samples)
     batches = [candidates[i:i + batch_size] for i in range(0, len(candidates), batch_size)]
     total_steps = len(batches) + len(passages)
@@ -408,8 +415,9 @@ def build_glossary(
         t.count = _count_occurrences(blocks, t.jp)
     ordered = glossary.all()
     locked_terms = [t for t in ordered if t.locked]
+    min_keep_occ = 1 if total_jp_chars < 4000 else max(1, min_occ - 1)
     mined_terms = sorted(
-        [t for t in ordered if not t.locked and t.count >= max(1, min_occ - 1)],
+        [t for t in ordered if not t.locked and t.count >= min_keep_occ],
         key=lambda t: (-t.count, -len(t.jp), t.jp),
     )[:max_terms]
     kept = locked_terms + mined_terms

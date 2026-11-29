@@ -1717,7 +1717,7 @@ public sealed class MainForm : Form
     private void LoadGlossaries()
     {
         _cmbGlossary.Items.Clear();
-        _cmbGlossary.Items.Add(new GlossaryChoice("(From config.yaml)", null));
+        _cmbGlossary.Items.Add(new GlossaryChoice("(Auto-detect series)", null));
         _cmbGlossary.Items.Add(new GlossaryChoice("(None)", "none"));
         var gdir = Path.Combine(_bridge.RepoRoot, "data", "glossaries");
         if (Directory.Exists(gdir))
