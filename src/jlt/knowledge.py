@@ -48,7 +48,8 @@ CREATE TABLE IF NOT EXISTS phrases(
     jp TEXT PRIMARY KEY,
     en TEXT NOT NULL,
     category TEXT DEFAULT 'expression',
-    confidence REAL DEFAULT 0.70,
+    status TEXT DEFAULT 'candidate',
+    confidence REAL DEFAULT 0.60,
     confirmed_count INTEGER DEFAULT 1,
     source_stage TEXT DEFAULT 'judge',
     judge_choice TEXT DEFAULT '',
@@ -73,6 +74,29 @@ CREATE TABLE IF NOT EXISTS runs(
 _PUNCT_ONLY_RE = re.compile(r"^[\s\u3000。、！？!?…‥・―─\-—「」『』（）()\[\].,:;'\"]+$")
 _DIALOGUE_WRAP_RE = re.compile(r"^「([^「」]{2,48})」$")
 _BOILERPLATE_RE = re.compile(r"(電子書籍|無断転載|著作権|ISBN|発行所|株式会社|カバーイラスト|デジタル版)")
+_SINGLE_KATAKANA_RE = re.compile(r"^[\u30a0-\u30ffー・\s。、！？!?…]+$")
+_SINGLE_HIRAGANA_SHORT_RE = re.compile(r"^[\u3040-\u309fー\s。、！？!?…]{1,8}$")
+_META_JUDGE_NOTE_RE = re.compile(
+    r"^(?:stiff\b|none\b|[ABC](?:'s)?\s+(?:used|is|was|more|had|glossary|omitted|unnatural|literal|awkward)|"
+    r"both\s+[ABC]|unnatural|awkward|wrong name order)",
+    re.I,
+)
+_TRIVIAL_PHRASES = {
+    "おはよう", "おはようございます", "こんにちは", "こんばんは", "おやすみ", "おやすみなさい",
+    "ただいま", "おかえり", "おかえりなさい", "ありがとう", "ありがとうございます", "ありがとうございまし",
+    "ごめん", "ごめんなさい", "すみません", "すいません", "はい", "いいえ", "うん", "ええ", "ああ",
+    "えっ", "あっ", "うっ", "ふむ", "ふっ", "はぁ", "まあ", "なるほど", "わかった", "わかりました",
+    "了解", "そうですか", "そうか", "そうですね", "本当", "本当か", "本当に", "大丈夫", "大丈夫だ",
+    "大丈夫か", "大丈夫です", "もちろん", "よろしく", "よろしくお願いします", "失礼します", "お邪魔します",
+    "いただきます", "ごちそうさまでした", "いってきます", "いってらっしゃい",
+}
+
+
+def _clean_phrase_note(note: str) -> str:
+    s = (note or "").strip()
+    if not s or _META_JUDGE_NOTE_RE.match(s):
+        return ""
+    return s
 
 
 @dataclass
@@ -80,7 +104,8 @@ class LearnedPhrase:
     jp: str
     en: str
     category: str = "expression"
-    confidence: float = 0.70
+    status: str = "candidate"  # official | approved | candidate
+    confidence: float = 0.60
     confirmed_count: int = 1
     source_stage: str = "judge"
     judge_choice: str = ""
@@ -93,6 +118,7 @@ class LearnedPhrase:
             "jp": self.jp,
             "en": self.en,
             "category": self.category,
+            "status": self.status,
             "confidence": round(self.confidence, 2),
             "confirmed": self.confirmed_count,
         }
@@ -148,16 +174,32 @@ def _normalize_phrase_pair(jp: str, en: str) -> tuple[str, str, str]:
     return jp_s, en_s, "expression"
 
 
-def _is_learnable_phrase(jp: str, en: str, *, max_jp_chars: int = 52) -> bool:
+def _is_learnable_phrase(
+    jp: str,
+    en: str,
+    *,
+    max_jp_chars: int = 44,
+    glossary_keys: set[str] | None = None,
+    allow_single_word: bool = False,
+) -> bool:
     if not jp or not en:
         return False
-    if len(jp) < 4 or len(jp) > max_jp_chars:
+    jp_clean = jp.strip(" 「」『』、。！？!?…")
+    if len(jp_clean) < 6 or len(jp) > max_jp_chars:
+        return False
+    if jp_clean in _TRIVIAL_PHRASES:
+        return False
+    if glossary_keys and jp_clean in glossary_keys:
+        return False
+    if _SINGLE_KATAKANA_RE.match(jp_clean) or _SINGLE_HIRAGANA_SHORT_RE.match(jp_clean):
         return False
     if _BOILERPLATE_RE.search(jp):
         return False
-    if count_japanese(jp) < 2 or _PUNCT_ONLY_RE.match(jp):
+    if count_japanese(jp) < 4 or _PUNCT_ONLY_RE.match(jp):
         return False
-    if has_japanese(en) or len(en) < 2 or len(en) > 220:
+    if has_japanese(en) or len(en) < 4 or len(en) > 200:
+        return False
+    if not allow_single_word and len(re.findall(r"[A-Za-z0-9']+", en)) < 2:
         return False
     if "[[UNTRANSLATED]]" in en:
         return False
@@ -181,8 +223,18 @@ class KnowledgeBase:
         self.conn.execute("PRAGMA journal_mode=WAL")
         self.conn.execute("PRAGMA synchronous=NORMAL")
         self.conn.executescript(KB_SCHEMA)
+        self._migrate()
         self.conn.commit()
         self._phrase_cache: list[LearnedPhrase] | None = None
+
+    def _migrate(self) -> None:
+        cols = {r["name"] for r in self.conn.execute("PRAGMA table_info(phrases)")}
+        if "status" not in cols:
+            self.conn.execute("ALTER TABLE phrases ADD COLUMN status TEXT DEFAULT 'candidate'")
+            # Locked rows become approved; official-source rows become official; all self-learned rows stay candidate.
+            self.conn.execute("UPDATE phrases SET status='approved' WHERE locked=1")
+            self.conn.execute("UPDATE phrases SET status='official' WHERE locked=0 AND source_stage='official'")
+            self.conn.execute("UPDATE phrases SET status='candidate', confidence=MIN(confidence, 0.60) WHERE locked=0 AND source_stage!='official'")
 
     def close(self) -> None:
         self.conn.close()
@@ -233,14 +285,19 @@ class KnowledgeBase:
                         en = str(it.get("en") or "").strip()
                         if not jp or not en or has_japanese(en):
                             continue
+                        is_locked = bool(it.get("locked", False))
+                        raw_status = str(it.get("status") or ("approved" if is_locked else "candidate")).strip().lower()
+                        if raw_status not in ("official", "approved", "candidate"):
+                            raw_status = "approved" if is_locked else "candidate"
                         self.upsert_phrase(
                             jp=jp,
                             en=en,
                             category=str(it.get("category") or "expression"),
-                            confidence=float(it.get("confidence") or (1.0 if it.get("locked") else 0.75)),
+                            status=raw_status,
+                            confidence=float(it.get("confidence") or (1.0 if is_locked else (0.92 if raw_status == "official" else 0.60))),
                             source_stage=str(it.get("source") or "yaml"),
-                            notes=str(it.get("notes") or ""),
-                            locked=bool(it.get("locked", False)),
+                            notes=_clean_phrase_note(str(it.get("notes") or "")),
+                            locked=is_locked,
                             prefer_incoming_if_locked=True,
                         )
             except Exception as exc:
@@ -283,22 +340,25 @@ class KnowledgeBase:
         )
 
         phrase_rows = self.conn.execute(
-            "SELECT * FROM phrases ORDER BY locked DESC, confidence DESC, confirmed_count DESC, length(jp) DESC"
+            "SELECT * FROM phrases ORDER BY locked DESC, "
+            "CASE status WHEN 'official' THEN 0 WHEN 'approved' THEN 1 ELSE 2 END ASC, "
+            "confidence DESC, confirmed_count DESC, length(jp) DESC"
         ).fetchall()
         phrases_out = []
         for r in phrase_rows:
+            st = (r["status"] or ("approved" if r["locked"] else "candidate")).lower()
             d = {
                 "jp": r["jp"],
                 "en": r["en"],
                 "category": r["category"] or "expression",
-                "confidence": round(float(r["confidence"] or 0.70), 2),
-                "confirmed": int(r["confirmed_count"] or 1),
+                "status": st,
+                "confidence": round(float(r["confidence"] or 0.60), 2),
+                "seen": int(r["confirmed_count"] or 1),
                 "source": r["source_stage"] or "judge",
             }
-            if r["judge_choice"]:
-                d["judge_choice"] = r["judge_choice"]
-            if r["notes"]:
-                d["notes"] = r["notes"]
+            clean_note = _clean_phrase_note(r["notes"] or "")
+            if clean_note:
+                d["notes"] = clean_note
             if r["locked"]:
                 d["locked"] = True
             alts = _json_list(r["alternates"])
@@ -307,9 +367,10 @@ class KnowledgeBase:
             phrases_out.append(d)
 
         ph_header = (
-            "# Local Knowledge Base — Learned Phrase & Expression Memory\n"
-            "# Automatically extended and refined from verified Judge & Editor decisions.\n"
-            "# Edit any entry and set `locked: true` to enforce it on all future translations.\n\n"
+            "# Local Knowledge Base — Phrase & Expression Memory\n"
+            "# Self-learned entries start as `status: candidate` and are NOT injected into prompts until you\n"
+            "# review them and set `status: approved` or `locked: true` (prevents self-confirmation loops).\n"
+            "# Entries with `status: official` come from aligned official JP/EN books and are trusted automatically.\n\n"
         )
         self.phrases_yaml_path.write_text(
             ph_header + yaml.safe_dump({"phrases": phrases_out}, allow_unicode=True, sort_keys=False, width=120),
@@ -419,7 +480,8 @@ class KnowledgeBase:
         jp: str,
         en: str,
         category: str = "expression",
-        confidence: float = 0.72,
+        status: str = "candidate",
+        confidence: float = 0.60,
         source_stage: str = "judge",
         judge_choice: str = "",
         notes: str = "",
@@ -427,23 +489,34 @@ class KnowledgeBase:
         book_name: str = "",
         prefer_incoming_if_locked: bool = False,
     ) -> str:
-        """Insert or refine a learned phrase/expression. Returns 'added' | 'refined' | 'unchanged'."""
+        """Insert or refine a phrase entry without self-confirmation inflation.
+
+        - Self-learned phrases (judge/edit) ALWAYS remain `status='candidate'` with capped confidence (<=0.60)
+          and repetition NEVER raises their confidence.
+        - Only `locked=True`, `status='approved'`, or `status='official'` phrases are injected into prompts.
+        """
         jp = (jp or "").strip()
         en = " ".join((en or "").split()).strip()
+        notes = _clean_phrase_note(notes)
         if not jp or not en or has_japanese(en):
             return "unchanged"
+
+        eff_status = "approved" if locked else ("official" if source_stage == "official" else (status or "candidate").lower())
+        if eff_status not in ("official", "approved", "candidate"):
+            eff_status = "candidate"
+        eff_conf = 1.0 if locked else (0.95 if eff_status == "official" else (0.90 if eff_status == "approved" else min(0.60, max(0.45, confidence))))
 
         row = self.conn.execute("SELECT * FROM phrases WHERE jp=?", (jp,)).fetchone()
         if row is None:
             books = [book_name] if book_name else []
-            eff_conf = 1.0 if locked else min(0.96, max(0.5, confidence))
             self.conn.execute(
-                "INSERT INTO phrases(jp, en, category, confidence, confirmed_count, source_stage, judge_choice, notes, locked, books, alternates, updated_at) "
-                "VALUES(?,?,?,?,?,?,?,?,?,?,?,?)",
+                "INSERT INTO phrases(jp, en, category, status, confidence, confirmed_count, source_stage, judge_choice, notes, locked, books, alternates, updated_at) "
+                "VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)",
                 (
                     jp,
                     en,
                     category,
+                    eff_status,
                     eff_conf,
                     1,
                     source_stage,
@@ -460,15 +533,17 @@ class KnowledgeBase:
             return "added"
 
         cur_locked = bool(row["locked"])
+        cur_status = (row["status"] or ("approved" if cur_locked else "candidate")).lower()
         cur_en = row["en"]
-        cur_conf = float(row["confidence"] or 0.70)
+        cur_conf = float(row["confidence"] or 0.60)
         cur_confirmed = int(row["confirmed_count"] or 1)
         books = _json_list(row["books"])
         if book_name and book_name not in books:
             books.append(book_name)
         alts = _json_list(row["alternates"])
 
-        if cur_locked and not (locked and prefer_incoming_if_locked):
+        # Locked / official entries are never downgraded by self-learned candidates.
+        if (cur_locked or cur_status == "official") and not (locked and prefer_incoming_if_locked) and eff_status == "candidate":
             if en != cur_en and en not in alts:
                 alts.append(en)
             self.conn.execute(
@@ -481,40 +556,51 @@ class KnowledgeBase:
 
         new_en = cur_en
         new_conf = cur_conf
+        new_status = cur_status
         new_stage = row["source_stage"] or source_stage
         new_choice = judge_choice or row["judge_choice"] or ""
-        new_notes = notes or row["notes"] or ""
+        new_notes = notes or _clean_phrase_note(row["notes"] or "")
         new_locked = cur_locked or locked
-        status = "unchanged"
+        outcome = "unchanged"
 
-        sim = similarity(cur_en, en)
-        if en.lower() == cur_en.lower() or sim >= 0.85:
-            # Repeated confirmation reinforces confidence; prefer edited version if upgrading from judge/translate
-            new_conf = 1.0 if new_locked else min(0.98, max(cur_conf, confidence) + 0.05)
-            if source_stage == "edit" and row["source_stage"] != "edit":
-                if cur_en != en and cur_en not in alts:
+        rank = {"candidate": 0, "approved": 1, "official": 2}
+        if locked and prefer_incoming_if_locked:
+            if cur_en != en and cur_en not in alts:
+                alts.append(cur_en)
+            new_en = en
+            new_status = "approved"
+            new_conf = 1.0
+            new_stage = source_stage
+            outcome = "refined"
+        elif rank.get(eff_status, 0) > rank.get(cur_status, 0):
+            if cur_en != en and cur_en not in alts:
+                alts.append(cur_en)
+            new_en = en
+            new_status = eff_status
+            new_conf = eff_conf
+            new_stage = source_stage
+            outcome = "refined"
+        elif cur_status == "candidate" and eff_status == "candidate":
+            # Candidate update: NEVER inflate confidence on repetition! Only upgrade draft from judge -> edit.
+            new_conf = min(0.60, max(cur_conf, eff_conf))
+            if source_stage == "edit" and row["source_stage"] != "edit" and en != cur_en:
+                if cur_en not in alts:
                     alts.append(cur_en)
                 new_en = en
                 new_stage = "edit"
-            elif locked and prefer_incoming_if_locked:
-                new_en = en
-            status = "refined"
-        elif locked or confidence > cur_conf + 0.04:
-            if cur_en not in alts:
-                alts.append(cur_en)
-            new_en = en
-            new_conf = 1.0 if new_locked else min(0.96, confidence)
-            new_stage = source_stage
-            status = "refined"
+                outcome = "refined"
+            elif en != cur_en and en not in alts:
+                alts.append(en)
         else:
-            if en not in alts:
+            if en != cur_en and en not in alts:
                 alts.append(en)
 
         self.conn.execute(
-            "UPDATE phrases SET en=?, category=?, confidence=?, confirmed_count=?, source_stage=?, judge_choice=?, notes=?, locked=?, books=?, alternates=?, updated_at=? WHERE jp=?",
+            "UPDATE phrases SET en=?, category=?, status=?, confidence=?, confirmed_count=?, source_stage=?, judge_choice=?, notes=?, locked=?, books=?, alternates=?, updated_at=? WHERE jp=?",
             (
                 new_en,
                 category or row["category"],
+                new_status,
                 new_conf,
                 cur_confirmed + 1,
                 new_stage,
@@ -529,7 +615,39 @@ class KnowledgeBase:
         )
         self.conn.commit()
         self._phrase_cache = None
-        return status
+        return outcome
+
+    def prune_and_sanitize(self, *, glossary_keys: set[str] | None = None) -> dict[str, int]:
+        """Clean noisy/trivial self-learned candidates and reset self-confirmation confidence inflation."""
+        rows = self.conn.execute("SELECT * FROM phrases").fetchall()
+        term_keys = {r["jp"] for r in self.conn.execute("SELECT jp FROM terms")}
+        all_gl_keys = term_keys | (glossary_keys or set())
+
+        removed = 0
+        cleaned = 0
+        with self.conn:
+            for r in rows:
+                locked = bool(r["locked"])
+                status = (r["status"] or ("approved" if locked else "candidate")).lower()
+                if locked or status in ("official", "approved"):
+                    continue
+                jp = r["jp"]
+                en = r["en"]
+                if not _is_learnable_phrase(jp, en, max_jp_chars=44, glossary_keys=all_gl_keys):
+                    self.conn.execute("DELETE FROM phrases WHERE jp=?", (jp,))
+                    removed += 1
+                    continue
+                new_note = _clean_phrase_note(r["notes"] or "")
+                new_conf = min(0.60, float(r["confidence"] or 0.60))
+                if new_note != (r["notes"] or "") or new_conf != float(r["confidence"] or 0.60) or status != "candidate":
+                    self.conn.execute(
+                        "UPDATE phrases SET status='candidate', confidence=?, notes=? WHERE jp=?",
+                        (new_conf, new_note, jp),
+                    )
+                    cleaned += 1
+        self._phrase_cache = None
+        self.export_yaml()
+        return {"removed": removed, "cleaned": cleaned}
 
     # ── Retrieval (for seeding new books & matching chunks) ───────────────────
     def matching_glossary_terms(self, full_jp_text: str, *, min_confidence: float = 0.65) -> list[GlossaryTerm]:
@@ -557,27 +675,36 @@ class KnowledgeBase:
                 )
         return matched
 
-    def _load_phrases(self, min_confidence: float) -> list[LearnedPhrase]:
+    def _load_phrases(self, min_confidence: float, *, include_candidates: bool = False) -> list[LearnedPhrase]:
         if self._phrase_cache is None:
             rows = self.conn.execute(
-                "SELECT * FROM phrases ORDER BY locked DESC, confidence DESC, confirmed_count DESC, length(jp) DESC"
+                "SELECT * FROM phrases ORDER BY locked DESC, "
+                "CASE status WHEN 'official' THEN 0 WHEN 'approved' THEN 1 ELSE 2 END ASC, "
+                "confidence DESC, confirmed_count DESC, length(jp) DESC"
             ).fetchall()
             self._phrase_cache = [
                 LearnedPhrase(
                     jp=r["jp"],
                     en=r["en"],
                     category=r["category"] or "expression",
-                    confidence=float(r["confidence"] or 0.70),
+                    status=(r["status"] or ("approved" if r["locked"] else "candidate")).lower(),
+                    confidence=float(r["confidence"] or 0.60),
                     confirmed_count=int(r["confirmed_count"] or 1),
                     source_stage=r["source_stage"] or "judge",
                     judge_choice=r["judge_choice"] or "",
-                    notes=r["notes"] or "",
+                    notes=_clean_phrase_note(r["notes"] or ""),
                     locked=bool(r["locked"]),
                     books=_json_list(r["books"]),
                 )
                 for r in rows
             ]
-        return [p for p in self._phrase_cache if p.locked or p.confidence >= min_confidence]
+        return [
+            p
+            for p in self._phrase_cache
+            if p.locked
+            or p.status in ("official", "approved")
+            or (include_candidates and p.confidence >= min_confidence)
+        ]
 
     def match_phrases(
         self,
@@ -696,18 +823,16 @@ class KnowledgeBase:
                     s_n, _, _ = _normalize_phrase_pair(x.jp, "x")
                     jp_freq[s_n] += 1
 
-        short_cap = min(28, max_phrase_jp_chars)
+        glossary_keys = {t.jp for t in terms} | {r["jp"] for r in self.conn.execute("SELECT jp FROM terms")}
+        max_p_chars = min(44, max_phrase_jp_chars)
+        short_cap = min(24, max_p_chars)
 
-        def _high_signal(jp_norm: str, kind: str, issue_note: str) -> bool:
-            if len(jp_norm) <= short_cap:
-                return True
+        def _high_signal(jp_norm: str, kind: str) -> bool:
             if kind == "heading":
                 return True
             if jp_freq.get(jp_norm, 0) >= 2:
                 return True
-            if issue_note and issue_note.lower() != "none":
-                return True
-            return False
+            return 8 <= len(jp_norm) <= short_cap
 
         for grp in para_groups:
             lead = grp[0]
@@ -719,21 +844,20 @@ class KnowledgeBase:
             lead_edit = (edit_texts.get(lead.id) or "").strip()
             para_judge = " ".join((judge_texts.get(bid) or "").strip() for bid in grp_ids).strip()
             choice = (judge_choices.get(lead.id) or "").strip().upper()
-            issue_note = (judge_issues.get(lead.id) or "").strip()
+            issue_note = _clean_phrase_note(judge_issues.get(lead.id) or "")
 
-            if lead_edit and "FALLBACK" not in choice and _is_learnable_phrase(para_jp, lead_edit, max_jp_chars=max_phrase_jp_chars):
+            if lead_edit and "FALLBACK" not in choice and _is_learnable_phrase(para_jp, lead_edit, max_jp_chars=max_p_chars, glossary_keys=glossary_keys):
                 jp_n, en_n, cat = _normalize_phrase_pair(para_jp, lead_edit)
-                if _is_learnable_phrase(jp_n, en_n, max_jp_chars=max_phrase_jp_chars) and _high_signal(jp_n, lead.kind, issue_note):
-                    conf = 0.84 if (para_judge and lead_edit != para_judge) else 0.78
-                    note = issue_note if (issue_note and issue_note.lower() != "none") else ""
+                if _is_learnable_phrase(jp_n, en_n, max_jp_chars=max_p_chars, glossary_keys=glossary_keys) and _high_signal(jp_n, lead.kind):
                     res = self.upsert_phrase(
                         jp=jp_n,
                         en=en_n,
                         category="heading" if lead.kind == "heading" else cat,
-                        confidence=conf,
+                        status="candidate",
+                        confidence=0.60,
                         source_stage="edit",
                         judge_choice=choice,
-                        notes=note,
+                        notes=issue_note,
                         book_name=title,
                     )
                     if res == "added":
@@ -747,24 +871,23 @@ class KnowledgeBase:
                     continue
                 j_en = (judge_texts.get(b.id) or "").strip()
                 j_choice = (judge_choices.get(b.id) or "").strip().upper()
-                j_issue = (judge_issues.get(b.id) or "").strip()
+                j_issue = _clean_phrase_note(judge_issues.get(b.id) or "")
                 if not j_en or "FALLBACK" in j_choice:
                     continue
                 jp_n, en_n, cat = _normalize_phrase_pair(b.jp, j_en)
-                if not _is_learnable_phrase(jp_n, en_n, max_jp_chars=max_phrase_jp_chars):
+                if not _is_learnable_phrase(jp_n, en_n, max_jp_chars=max_p_chars, glossary_keys=glossary_keys):
                     continue
-                if not _high_signal(jp_n, b.kind, j_issue):
+                if not _high_signal(jp_n, b.kind):
                     continue
-                conf = 0.78 if j_choice in ("MERGE", "A", "B") else 0.70
-                note = j_issue if (j_issue and j_issue.lower() != "none") else ""
                 res = self.upsert_phrase(
                     jp=jp_n,
                     en=en_n,
                     category="heading" if b.kind == "heading" else cat,
-                    confidence=conf,
+                    status="candidate",
+                    confidence=0.55,
                     source_stage="judge",
                     judge_choice=j_choice,
-                    notes=note,
+                    notes=j_issue,
                     book_name=title,
                 )
                 if res == "added":

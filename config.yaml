@@ -42,6 +42,9 @@ chunking:
   max_paragraphs: 14            # cap sentences/lines per chunk for clean alignment
   context_paragraphs: 8         # rolling context: previous translated lines shown to EVERY stage (T1, T2, Judge, Editor)
   context_max_chars: 900        # character cap on rolling context (~300 tokens) so num_ctx is never exceeded
+  lookahead_sentences: 3        # next 2-3 Japanese sentences shown (do-not-translate) for dropped-subject/pronoun clarity
+  lookahead_max_chars: 260      # character cap on JP lookahead
+  scene_card: true              # extract a 2-line POV / active-cast / tone card once per chapter (~10s total)
   editor_window_chars: 5000     # English chars per chapter editorial window
 
 schedule:
@@ -66,10 +69,19 @@ glossary:
 knowledge:
   enabled: true                 # Self-refining local glossary + phrase memory (data/knowledge/)
   dir: "data/knowledge"         # Stores knowledge.db + human-editable learned_glossary.yaml & phrase_memory.yaml
-  auto_learn: true              # Automatically harvest verified terms, phrases & Judge/Editor decisions after each run
-  min_confidence: 0.68          # Minimum confidence required before injecting learned phrases into future prompts
-  max_phrases_per_chunk: 8      # Max relevant learned phrases injected per chunk
-  max_phrase_jp_chars: 52       # Max JP length for learned expression/phrase entries
+  auto_learn: true              # Harvest candidate phrases & terms (candidates are NOT injected until approved/locked)
+  min_confidence: 0.68          # Minimum confidence for learned glossary terms
+  max_phrases_per_chunk: 6      # Max approved/official phrases injected per chunk
+  max_phrase_jp_chars: 44       # Max JP length for learned expression/phrase entries
+
+tm:
+  enabled: true                 # Official JP/EN retrieval translation memory (CPU char n-gram TF-IDF, zero VRAM)
+  db_path: "data/knowledge/official_tm.db"
+  series: "auto"                # auto (detected from glossary/title) | mushoku | rezero | all | none
+  max_examples_per_chunk: 3     # Closest official JP->EN examples injected per chunk into Translators & Judge
+  editor_exemplars: 2           # Official style exemplars matched by scene type for the Editor
+  min_sim: 0.11                 # Minimum TF-IDF cosine similarity threshold
+  fallback_general: false       # Keep false so unrelated series never pull Mushoku/Re:Zero names
 
 # Every model used anywhere is declared once here and referenced by alias.
 #   prompt_style: chat (system+user prompt, tagged paragraphs) | translategemma (fixed MT template)
@@ -115,7 +127,9 @@ translators:
     model: qwen35_9b
     profile: balanced
     temperature: 0.4
-    enabled: false              # enable for a 3-way ensemble (~+40% runtime)
+    enabled: true               # selective tiebreaker: runs ONLY on chunks where T1 & T2 disagree or QA flags fire
+    selective: true
+    disagree_similarity: 0.58   # trigger 3rd translator when mean T1<->T2 similarity drops below this
 
 judge:
   enabled: true
@@ -123,12 +137,16 @@ judge:
   fallback_model: qwen35_9b     # used if the judge is not installed or does not fit in VRAM
   temperature: 0.2
   min_similarity: 0.2           # reject a synthesis that resembles none of the candidates
+  randomize_order: true         # shuffle candidate A/B/C letters per chunk to remove first-position bias
+  fuzzy_agree_threshold: 0.92   # skip Judge LLM on clean sentences where all candidates already agree (>=92%)
+  post_repair: true             # deterministic honorific/glossary repair + surgical retry if locked term dropped
 
 editor:
   enabled: true
   model: gemma4_12b
   temperature: 0.4
   include_source: true          # show the Japanese to the editor for reference
+  diff_only: true               # return only paragraphs that genuinely improve (~40-50% faster & safer)
   max_length_drift: 0.35        # reject an edited paragraph whose length changes more than 35 %
   min_similarity: 0.45          # reject an edit that rewrites too much of the draft
 

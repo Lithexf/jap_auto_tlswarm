@@ -309,6 +309,18 @@ class FakeOllama:
         sys_msg = messages[0]["content"] if len(messages) > 1 else ""
         user_msg = messages[-1]["content"]
 
+        # Scene card extraction
+        if "2-line translator scene card" in sys_msg.lower():
+            return ChatResult(
+                text="POV: Emilia (3rd person, female) | Cast: Emilia (female, protagonist)\nSetting & Tone: Quiet dawn hall, calm reflective mood",
+                eval_tokens=20,
+                eval_seconds=0.1,
+            )
+
+        # Surgical post-judge repair
+        if "precision bilingual copyeditor" in sys_msg.lower():
+            return ChatResult(text="Repaired English sentence featuring Emilia cleanly.", eval_tokens=10, eval_seconds=0.1)
+
         # Book filename translation
         if "book filename" in user_msg.lower():
             return ChatResult(text="Mushoku Tensei: Redundancy Vol. 4 - Rifujin na Magonote", eval_tokens=10, eval_seconds=0.1)
@@ -465,6 +477,10 @@ class TestEndToEndMockedPipeline(unittest.TestCase):
 
     def test_adjacent_stage_model_reuse_and_bench(self):
         cfg = load_config("config.yaml")
+        # Disable selective 3rd translator here so Translator 2 (literary) is directly adjacent to Judge.
+        for t in cfg.all_translators:
+            if t.selective:
+                t.enabled = False
         # Configure Translator 2 and Judge to share the exact same model alias so VRAM is reused!
         cfg.translators[-1].model = cfg.model(cfg.section("judge")["model"])
         sample_jp = "第一章　朝\n\nエミリアは静かに窓の外を見つめていた。"
@@ -781,6 +797,91 @@ class TestEndToEndMockedPipeline(unittest.TestCase):
             # And Ch.1 wasn't redundantly re-translated (calls added roughly equal to 1 chapter, not 2!)
             calls_for_expansion = fake.chat_calls - calls_after_ch1
             self.assertLessEqual(calls_for_expansion, calls_after_ch1 + 2)
+
+    def test_v2_phrase_memory_tm_lookahead_repair_and_redo_flagged(self):
+        from jlt.knowledge import KnowledgeBase
+        from jlt.pipeline import redo_flagged_project
+        from jlt.stages.common import rolling_lookahead
+        from jlt.tm import OfficialExample, OfficialTM, detect_series
+
+        # 1. Phrase memory candidate gating & zero self-confirmation inflation
+        with tempfile.TemporaryDirectory() as td:
+            with KnowledgeBase(Path(td) / "kb") as kb:
+                kb.upsert_phrase(jp="なるほど、そういうことだったのか。", en="I see, so that's what happened.", source_stage="judge", book_name="Vol1")
+                # Repeating self-learned candidate must NOT inflate confidence or auto-inject!
+                kb.upsert_phrase(jp="なるほど、そういうことだったのか。", en="I see, so that's what happened.", source_stage="judge", book_name="Vol2")
+                self.assertEqual(kb.match_phrases("なるほど、そういうことだったのか。"), [])
+                # Official or locked entries ARE injected immediately
+                kb.upsert_phrase(jp="水聖級魔術を無詠唱で発動した。", en="Cast Water Saint-tier magic voicelessly.", source_stage="official", status="official")
+                hits = kb.match_phrases("彼は水聖級魔術を無詠唱で発動した。")
+                self.assertEqual(len(hits), 1)
+                self.assertEqual(hits[0].status, "official")
+
+        # 2. Official TM CPU retrieval + series scoping
+        self.assertEqual(detect_series(glossary_file="data/glossaries/mushoku_official.yaml"), "mushoku")
+        self.assertEqual(detect_series(title="Re:Zero Starting Life"), "rezero")
+        with tempfile.TemporaryDirectory() as td:
+            with OfficialTM(Path(td) / "tm.db") as tm:
+                tm.upsert_pairs(
+                    [
+                        OfficialExample("ロキシーは水聖級魔術を唱えた。", "Roxy chanted Water Saint-tier magic.", "mushoku", "action", 0.95),
+                        OfficialExample("スバルはエミリアに微笑んだ。", "Subaru smiled at Emilia.", "rezero", "narration", 0.95),
+                    ],
+                    source="unit_test",
+                )
+                m_hits = tm.retrieve("ロキシー師匠は水聖級魔術を使った。", series="mushoku", k=2)
+                self.assertEqual(len(m_hits), 1)
+                self.assertEqual(m_hits[0].series, "mushoku")
+                self.assertIn("Water Saint-tier", m_hits[0].en)
+
+        # 3. Japanese lookahead & deterministic honorific/alternate repair
+        blks = [SBlock(i, 0, i - 1, "para", 0, f"文{i}") for i in range(1, 7)]
+        self.assertEqual(rolling_lookahead(blks, [1, 2], window=3), ["文3", "文4", "文5"])
+        terms = [GlossaryTerm("グレイラット", "Greyrat", locked=True), GlossaryTerm("アイシャ", "Aisha", locked=True)]
+        repaired, notes = qa.repair_deterministic(
+            "アイシャ姉とグレイラット家",
+            "Aisha-nee and the Grayrat family met Roxy-san.",
+            terms=terms,
+            alternates={"グレイラット": ["Grayrat"]},
+            style={"honorifics": "drop"},
+        )
+        self.assertIn("Aisha", repaired)
+        self.assertNotIn("Aisha-nee", repaired)
+        self.assertNotIn("Roxy-san", repaired)
+        self.assertIn("Greyrat", repaired)
+        self.assertGreaterEqual(len(notes), 3)
+
+        # 4. Redo --flagged clears ONLY flagged chunks and re-runs them
+        cfg = load_config("config.yaml")
+        cfg.section("glossary")["enabled"] = False
+        cfg.section("tm")["enabled"] = False
+        sample_jp = (
+            "第一章　静かな広間\n\n"
+            "エミリアは静かに窓の外を見つめていた。夜明けが近かった。風がカーテンを揺らした。\n\n"
+            "第二章　出発\n\n"
+            "重い扉が開き、新しい朝が始まった。エミリアは深く息を吸い込み、石畳へと一歩踏み出した。"
+        )
+        book = load_text(sample_jp, title="夜明けの王国")
+        with tempfile.TemporaryDirectory() as td:
+            proj = Path(td) / "work" / "redo_book"
+            out_docx = Path(td) / "out" / "redo_book.docx"
+            cfg.section("knowledge")["dir"] = str(Path(td) / "kb")
+            fake = FakeOllama()
+            with patch("jlt.pipeline.OllamaClient.from_config", return_value=fake):
+                run_project(cfg=cfg, proj_dir=proj, book=book, out_path=out_docx)
+
+            # Inject a synthetic flag on chunk 0 only
+            st = Store(proj / "project.db")
+            c0_bid = st.chunks()[0].block_ids[0]
+            st.conn.execute("INSERT INTO flags(block_id, stage, variant, message) VALUES(?,?,?,?)", (c0_bid, "judge", "", "manual test flag"))
+            st.conn.commit()
+            st.close()
+
+            calls_before = fake.chat_calls
+            with patch("jlt.pipeline.OllamaClient.from_config", return_value=fake):
+                redo_flagged_project(cfg=cfg, proj_dir=proj, out_path=out_docx)
+            self.assertGreater(fake.chat_calls, calls_before)
+            self.assertTrue(out_docx.exists())
 
 
 if __name__ == "__main__":

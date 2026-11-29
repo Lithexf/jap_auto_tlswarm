@@ -10,7 +10,7 @@ from typing import Iterable
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS meta(key TEXT PRIMARY KEY, value TEXT);
-CREATE TABLE IF NOT EXISTS chapters(idx INTEGER PRIMARY KEY, title TEXT, title_en TEXT);
+CREATE TABLE IF NOT EXISTS chapters(idx INTEGER PRIMARY KEY, title TEXT, title_en TEXT, scene_card TEXT DEFAULT '');
 CREATE TABLE IF NOT EXISTS blocks(
     id INTEGER PRIMARY KEY, chapter INTEGER, seq INTEGER, kind TEXT, level INTEGER,
     jp TEXT, join_prev INTEGER DEFAULT 0, sent_id TEXT DEFAULT '');
@@ -66,6 +66,8 @@ class Store:
         ch_cols = {r["name"] for r in self.conn.execute("PRAGMA table_info(chapters)")}
         if "title_en" not in ch_cols:
             self.conn.execute("ALTER TABLE chapters ADD COLUMN title_en TEXT")
+        if "scene_card" not in ch_cols:
+            self.conn.execute("ALTER TABLE chapters ADD COLUMN scene_card TEXT DEFAULT ''")
         blk_cols = {r["name"] for r in self.conn.execute("PRAGMA table_info(blocks)")}
         if "sent_id" not in blk_cols:
             self.conn.execute("ALTER TABLE blocks ADD COLUMN sent_id TEXT DEFAULT ''")
@@ -90,7 +92,9 @@ class Store:
         with self.conn:
             for table in ("chapters", "blocks", "chunks", "translations", "progress", "flags", "glossary", "meta"):
                 self.conn.execute(f"DELETE FROM {table}")
-            self.conn.executemany("INSERT INTO chapters(idx, title, title_en) VALUES(?, ?, NULL)", list(enumerate(chapter_titles)))
+            self.conn.executemany(
+                "INSERT INTO chapters(idx, title, title_en, scene_card) VALUES(?, ?, NULL, '')", list(enumerate(chapter_titles))
+            )
             self.conn.executemany(
                 "INSERT INTO blocks(id, chapter, seq, kind, level, jp, join_prev, sent_id) VALUES(?,?,?,?,?,?,?,?)",
                 [(b.id, b.chapter, b.seq, b.kind, b.level, b.jp, int(b.join_prev), b.sent_id) for b in blocks],
@@ -239,10 +243,14 @@ class Store:
         return [(r["idx"], r["title"]) for r in self.conn.execute("SELECT idx, title FROM chapters ORDER BY idx")]
 
     def chapters_full(self) -> list[dict]:
-        return [dict(r) for r in self.conn.execute("SELECT idx, title, title_en FROM chapters ORDER BY idx")]
+        return [dict(r) for r in self.conn.execute("SELECT idx, title, title_en, scene_card FROM chapters ORDER BY idx")]
 
     def set_chapter_title_en(self, idx: int, title_en: str) -> None:
         self.conn.execute("UPDATE chapters SET title_en=? WHERE idx=?", (title_en, idx))
+        self.conn.commit()
+
+    def set_chapter_scene_card(self, idx: int, scene_card: str) -> None:
+        self.conn.execute("UPDATE chapters SET scene_card=? WHERE idx=?", (scene_card, idx))
         self.conn.commit()
 
     def blocks(self) -> list[SBlock]:

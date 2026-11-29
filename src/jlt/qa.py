@@ -8,8 +8,12 @@ from typing import Sequence
 
 from .textutil import count_japanese, has_japanese, similarity
 
-SEVERITY = {"empty": 100, "japanese": 50, "repetition": 40, "short": 15, "long": 10, "glossary": 4}
+SEVERITY = {"empty": 100, "japanese": 50, "repetition": 40, "short": 15, "long": 10, "honorific": 6, "glossary": 4}
 _CHAR_LOOP_RE = re.compile(r"(.{15,}?)\1{2,}", re.S)
+HONORIFIC_LEAK_RE = re.compile(
+    r"\b([A-Z][A-Za-z]+)-(san|kun|chan|sama|senpai|sensei|dono|nee-san|nii-san|nee-chan|nii-chan|neesan|niisan|oneesan|oniisan|nee|nii)\b"
+)
+_STRIPPABLE_HONORIFIC_RE = re.compile(r"\b([A-Z][A-Za-z]+)-(san|kun|chan|sama|senpai|dono|nee-san|nii-san|nee-chan|nii-chan|nee|nii)\b")
 
 
 @dataclass
@@ -32,7 +36,15 @@ def _has_repetition_loop(en: str) -> bool:
     return bool(sentences) and Counter(sentences).most_common(1)[0][1] >= 3
 
 
-def check(jp: str, en: str, *, kind: str = "para", terms: Sequence = (), cfg: dict | None = None) -> list[Flag]:
+def check(
+    jp: str,
+    en: str,
+    *,
+    kind: str = "para",
+    terms: Sequence = (),
+    cfg: dict | None = None,
+    style: dict | None = None,
+) -> list[Flag]:
     cfg = cfg or {}
     en = en or ""
     if not en.strip():
@@ -51,15 +63,68 @@ def check(jp: str, en: str, *, kind: str = "para", terms: Sequence = (), cfg: di
         ratio = len(en) / max(1, len(jp))
         flags.append(Flag("long", f"extreme bloat on short line (EN/JP ratio {ratio:.1f}), possible merged paragraphs"))
     low = en.lower()
+    allowed_hon = {t.en.lower() for t in terms if getattr(t, "en", "")}
     for t in terms:
         if not t.en or t.jp not in jp:
             continue
         words = [w for w in re.findall(r"[A-Za-z][A-Za-z'\-]+", t.en) if len(w) >= 3]
         if words and not any(w.lower() in low for w in words):
             flags.append(Flag("glossary", f"glossary: {t.jp} should be '{t.en}'"))
+    if style and style.get("honorifics") == "drop":
+        for m in HONORIFIC_LEAK_RE.finditer(en):
+            if m.group(0).lower() not in allowed_hon:
+                flags.append(Flag("honorific", f"leaked honorific '{m.group(0)}' (drop honorifics enabled)"))
     if _has_repetition_loop(en):
         flags.append(Flag("repetition", "repetition loop detected"))
     return flags
+
+
+def repair_deterministic(
+    jp: str,
+    en: str,
+    *,
+    terms: Sequence = (),
+    alternates: dict[str, list[str]] | None = None,
+    style: dict | None = None,
+) -> tuple[str, list[str]]:
+    """Apply safe, deterministic terminology & honorific fixes without calling an LLM."""
+    if not en:
+        return en, []
+    fixed = en
+    applied: list[str] = []
+    allowed_hon = {t.en.lower() for t in terms if getattr(t, "en", "")}
+
+    # 1. Strip leaked Japanese honorific suffixes when honorifics: drop
+    if style and style.get("honorifics") == "drop":
+        def _repl_hon(m: re.Match) -> str:
+            whole = m.group(0)
+            if whole.lower() in allowed_hon:
+                return whole
+            applied.append(f"honorific '{whole}' -> '{m.group(1)}'")
+            return m.group(1)
+
+        fixed = _STRIPPABLE_HONORIFIC_RE.sub(_repl_hon, fixed)
+
+    # 2. Replace known wrong alternate spellings for locked glossary terms present in jp
+    if alternates and terms:
+        for t in terms:
+            if not t.en or t.jp not in jp:
+                continue
+            if not getattr(t, "locked", False):
+                continue
+            if t.en.lower() in fixed.lower():
+                continue
+            for alt in alternates.get(t.jp, ()):
+                alt_s = (alt or "").strip()
+                if len(alt_s) < 3 or alt_s.lower() == t.en.lower():
+                    continue
+                rx = re.compile(rf"\b{re.escape(alt_s)}\b", re.I)
+                if rx.search(fixed):
+                    fixed = rx.sub(t.en, fixed)
+                    applied.append(f"alt '{alt_s}' -> '{t.en}'")
+                    break
+
+    return fixed, applied
 
 
 def check_numbered_chunk(
@@ -129,9 +194,9 @@ def check_edit_guardrail(
     if orig_nums != edit_nums:
         return f"numbers changed ({orig_nums} -> {edit_nums})"
 
-    # Glossary named-entity preservation
+    # Glossary named-entity preservation (never protect leaked honorifics like 'Aisha-nee')
     for t in terms:
-        if t.en and t.en in draft and t.en not in edited:
+        if t.en and not HONORIFIC_LEAK_RE.search(t.en) and t.en in draft and t.en not in edited:
             return f"glossary term dropped ('{t.en}')"
 
     # Character length drift & similarity leash

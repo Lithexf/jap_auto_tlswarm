@@ -22,6 +22,7 @@ from .stages.judge import run_judge
 from .stages.translate import run_ensemble
 from .store import Store
 from .textutil import clean_model_output, has_japanese
+from .tm import OfficialTM, detect_series
 
 log = logging.getLogger("jlt.pipeline")
 
@@ -144,6 +145,41 @@ def open_knowledge_base(cfg: Config) -> KnowledgeBase | None:
     return kb
 
 
+def open_official_tm(cfg: Config, *, title: str = "", project_name: str = "") -> tuple[OfficialTM | None, str]:
+    tcfg = cfg.section("tm")
+    if not tcfg.get("enabled", True):
+        return None, ""
+    db_path = cfg.resolve_path(tcfg.get("db_path", "data/knowledge/official_tm.db"))
+    if not db_path or not db_path.exists():
+        return None, ""
+    tm = OfficialTM(db_path)
+    counts = tm.series_counts()
+    if not counts:
+        tm.close()
+        return None, ""
+    user_gl = str(cfg.section("glossary").get("user_file") or "")
+    series = detect_series(
+        configured=str(tcfg.get("series", "auto")),
+        glossary_file=user_gl,
+        title=title,
+        project_name=project_name,
+    )
+    if series and series != "all" and counts.get(series, 0) == 0:
+        series = "all" if tcfg.get("fallback_general", False) else ""
+    elif not series and tcfg.get("fallback_general", False):
+        series = "all"
+    if series:
+        n_pairs = sum(counts.values()) if series == "all" else counts.get(series, 0)
+        events.log_ui(
+            log,
+            "KB",
+            "Official Translation Memory active: series='%s' (%d aligned official pairs, CPU TF-IDF retrieval).",
+            series,
+            n_pairs,
+        )
+    return tm, series
+
+
 def _ensure_glossary(
     *,
     cfg: Config,
@@ -233,6 +269,8 @@ def run_project(
     t_start = time.time()
     client: OllamaClient | None = None
     kb: KnowledgeBase | None = open_knowledge_base(cfg)
+    tm: OfficialTM | None = None
+    tm_series = ""
     glossary: Glossary | None = None
     try:
         if book is not None:
@@ -271,21 +309,21 @@ def run_project(
             stage_plan.append(("Glossary Mining", 0.06))
         if stop_after != "glossary":
             for t in cfg.translators:
-                stage_plan.append((f"Translate ({t.name})", 0.25))
+                stage_plan.append((f"Translate ({t.name})", 0.08 if t.selective else 0.25))
             if stop_after != "translate" and cfg.section("judge").get("enabled", True):
                 stage_plan.append(("Judge & Synthesize", 0.27))
             if stop_after not in ("translate", "judge") and cfg.section("editor").get("enabled", True):
-                stage_plan.append(("Editorial Pass", 0.17))
+                stage_plan.append(("Editorial Pass", 0.14))
 
         tps_prior = max(5.0, float(cfg.section("estimate").get("tokens_per_second", 42)))
         en_tokens_est = stats["chars"] * 0.65
         passes_est = 0.0
         if stop_after != "glossary":
-            passes_est += len(cfg.translators)
+            passes_est += sum(0.25 if t.selective else 1.0 for t in cfg.translators)
             if stop_after != "translate" and cfg.section("judge").get("enabled", True):
-                passes_est += 1.8
+                passes_est += 1.6
             if stop_after not in ("translate", "judge") and cfg.section("editor").get("enabled", True):
-                passes_est += 1.0
+                passes_est += 0.7
         est_total_s = (en_tokens_est * passes_est / tps_prior) if passes_est > 0 else 60.0
         events.configure_stages(stage_plan, est_total_s=est_total_s)
         if budget.active and budget.limit_s is not None:
@@ -360,6 +398,12 @@ def run_project(
             events.emit("done", ok=True, out_path=str(proj_dir / "glossary.yaml"), paused="glossary")
             return None
 
+        tm, tm_series = open_official_tm(
+            cfg,
+            title=store.get_meta("title") or "",
+            project_name=proj_dir.name,
+        )
+
         # Stage 2: Ensemble ("Translator Army")
         run_ensemble(
             cfg=cfg,
@@ -369,6 +413,8 @@ def run_project(
             force=force,
             next_stage_model=judge_key if judge_enabled else edit_key,
             kb=kb,
+            tm=tm,
+            tm_series=tm_series,
             budget=budget,
         )
         if stop_after == "translate":
@@ -383,13 +429,24 @@ def run_project(
             force=force,
             keep_loaded=bool(judge_key and judge_key == edit_key),
             kb=kb,
+            tm=tm,
+            tm_series=tm_series,
             budget=budget,
         )
         if stop_after == "judge":
             return None
 
         # Stage 4: Editorial & Localization Pass
-        run_editor(cfg=cfg, store=store, client=client, glossary=glossary, force=force, budget=budget)
+        run_editor(
+            cfg=cfg,
+            store=store,
+            client=client,
+            glossary=glossary,
+            force=force,
+            tm=tm,
+            tm_series=tm_series,
+            budget=budget,
+        )
         if stop_after == "edit":
             return None
 
@@ -444,12 +501,62 @@ def run_project(
     finally:
         if client is not None:
             unload_resident(client)
+        if tm is not None:
+            tm.close()
         if kb is not None:
             kb.close()
         elapsed_m = (time.time() - t_start) / 60
         log.info("Session ended after %.1f min", elapsed_m)
         store.close()
         close_logging()
+
+
+def redo_flagged_project(
+    *,
+    cfg: Config,
+    proj_dir: Path,
+    model_override: str | None = None,
+    out_path: Path | None = None,
+    bilingual: bool | None = None,
+    verbose: bool = False,
+) -> Path | None:
+    """Clear checkpoints ONLY for chunks with QA/Judge/Editor flags and re-run them cleanly."""
+    store = Store(proj_dir / "project.db")
+    try:
+        if not store.is_ingested():
+            raise RuntimeError(f"Project at {proj_dir} has no ingested document.")
+        flagged_bids = {fl["block_id"] for fl in store.flags()}
+        if not flagged_bids:
+            console.print(f"[green]✓[/green] No flagged blocks found in {proj_dir.name} — nothing to redo.")
+            return None
+        chunks = store.chunks()
+        flagged_cids = [c.id for c in chunks if any(bid in flagged_bids for bid in c.block_ids)]
+        if not flagged_cids:
+            console.print(f"[green]✓[/green] No flagged chunks found in {proj_dir.name}.")
+            return None
+        with store.conn:
+            store.conn.executemany("DELETE FROM progress WHERE chunk_id=?", [(cid,) for cid in flagged_cids])
+            store.conn.executemany("DELETE FROM flags WHERE block_id=?", [(bid,) for bid in flagged_bids])
+        console.print(
+            f"[cyan]Redo flagged:[/cyan] cleared {len(flagged_cids)}/{len(chunks)} flagged chunk(s) "
+            f"({len(flagged_bids)} flagged block(s)) in {proj_dir.name}."
+        )
+    finally:
+        store.close()
+
+    if model_override:
+        spec = cfg.model(model_override)
+        cfg.section("judge")["model"] = spec.alias
+        console.print(f"[dim]Using override model '{spec.alias}' ({spec.tag}) for Judge.[/dim]")
+
+    return run_project(
+        cfg=cfg,
+        proj_dir=proj_dir,
+        book=None,
+        out_path=out_path,
+        bilingual=bilingual,
+        verbose=verbose,
+    )
 
 
 def sanitize_filename(name: str, fallback: str = "translation", max_len: int = 100) -> str:

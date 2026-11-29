@@ -60,6 +60,9 @@ DEFAULTS: dict[str, Any] = {
         "hard_max_chars": 1000,
         "context_paragraphs": 8,
         "context_max_chars": 900,
+        "lookahead_sentences": 3,
+        "lookahead_max_chars": 260,
+        "scene_card": True,
         "editor_window_chars": 5000,
     },
     "schedule": {
@@ -81,15 +84,34 @@ DEFAULTS: dict[str, Any] = {
         "dir": "data/knowledge",
         "auto_learn": True,
         "min_confidence": 0.68,
-        "max_phrases_per_chunk": 8,
-        "max_phrase_jp_chars": 52,
+        "max_phrases_per_chunk": 6,
+        "max_phrase_jp_chars": 44,
     },
-    "judge": {"enabled": True, "model": None, "fallback_model": None, "temperature": 0.2, "min_similarity": 0.2},
+    "tm": {
+        "enabled": True,
+        "db_path": "data/knowledge/official_tm.db",
+        "series": "auto",
+        "max_examples_per_chunk": 3,
+        "editor_exemplars": 2,
+        "min_sim": 0.11,
+        "fallback_general": False,
+    },
+    "judge": {
+        "enabled": True,
+        "model": None,
+        "fallback_model": None,
+        "temperature": 0.2,
+        "min_similarity": 0.2,
+        "randomize_order": True,
+        "fuzzy_agree_threshold": 0.92,
+        "post_repair": True,
+    },
     "editor": {
         "enabled": True,
         "model": None,
         "temperature": 0.4,
         "include_source": True,
+        "diff_only": True,
         "max_length_drift": 0.35,
         "min_similarity": 0.45,
     },
@@ -138,9 +160,17 @@ class TranslatorSpec:
     profile: str
     temperature: float
     enabled: bool = True
+    selective: bool = False
+    disagree_similarity: float = 0.58
 
     def fingerprint(self) -> dict:
-        return {"name": self.name, "model": self.model.fingerprint(), "profile": self.profile, "t": self.temperature}
+        return {
+            "name": self.name,
+            "model": self.model.fingerprint(),
+            "profile": self.profile,
+            "t": self.temperature,
+            "selective": self.selective,
+        }
 
 
 def deep_merge(base: dict, override: dict) -> dict:
@@ -204,6 +234,8 @@ class Config:
                     profile=profile,
                     temperature=float(entry.get("temperature", 0.4)),
                     enabled=bool(entry.get("enabled", True)),
+                    selective=bool(entry.get("selective", False)),
+                    disagree_similarity=float(entry.get("disagree_similarity", 0.58)),
                 )
             )
         if not self.translators:

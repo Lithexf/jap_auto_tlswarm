@@ -91,7 +91,43 @@ def phrase_memory_block(phrases: Sequence) -> str:
         if getattr(p, "notes", ""):
             line += f" ({p.notes})"
         lines.append(line)
-    return "PHRASE MEMORY (established local translations from prior verified decisions — stay consistent where context fits):\n" + "\n".join(lines)
+    return "PHRASE MEMORY (verified local expressions — stay consistent where context fits):\n" + "\n".join(lines)
+
+
+def official_examples_block(examples: Sequence, *, for_editor: bool = False) -> str:
+    if not examples:
+        return ""
+    lines = []
+    for i, ex in enumerate(examples, 1):
+        jp_s = ex.jp.strip()
+        en_s = ex.en.strip()
+        if for_editor:
+            lines.append(f"Example {i} ({getattr(ex, 'scene_type', 'prose')}): {en_s}")
+        else:
+            lines.append(f"Example {i}:\n  JA: {jp_s}\n  EN: {en_s}")
+    if for_editor:
+        return (
+            "OFFICIAL STYLE EXEMPLARS (from the published English edition — match this voice, pacing, and phrasing; do NOT copy unrelated facts):\n"
+            + "\n".join(lines)
+        )
+    return (
+        "OFFICIAL TRANSLATION REFERENCE EXAMPLES (published English edition — match this house style, capitalization, and dialogue tone; do NOT translate or copy them):\n"
+        + "\n".join(lines)
+    )
+
+
+def scene_card_block(scene_card: str) -> str:
+    s = (scene_card or "").strip()
+    return f"CHAPTER SCENE CARD (POV, cast, tone — keep pronouns & voice consistent):\n{s}" if s else ""
+
+
+def lookahead_block(lookahead: Sequence[str]) -> str:
+    if not lookahead:
+        return ""
+    return (
+        "UPCOMING JAPANESE LOOKAHEAD (next lines in this scene — for dropped-subject/pronoun clarity ONLY; do NOT translate these lines):\n"
+        + "\n".join(f"- {ln}" for ln in lookahead)
+    )
 
 
 def context_block(context: Sequence[str], final: bool = False) -> str:
@@ -129,15 +165,31 @@ def translator_messages(
     context: Sequence[str],
     items: Sequence[Item],
     phrases: Sequence = (),
+    official_examples: Sequence = (),
+    scene_card: str = "",
+    lookahead: Sequence[str] = (),
     hint: str = "",
     no_system: bool = False,
 ) -> list[dict]:
     system = TRANSLATOR_SYSTEM.format(profile=PROFILES.get(profile, PROFILES["balanced"]), style_rules=_numbered(style_rules(style), 7))
-    parts = [p for p in (_notes(style), glossary_block(terms), phrase_memory_block(phrases), context_block(context)) if p]
+    parts = [
+        p
+        for p in (
+            _notes(style),
+            scene_card_block(scene_card),
+            glossary_block(terms),
+            official_examples_block(official_examples),
+            phrase_memory_block(phrases),
+            context_block(context),
+        )
+        if p
+    ]
     src = "\n".join(f"[{n}] {jp}" for n, _k, jp in items)
     parts.append(f"JAPANESE ({len(items)} line{'s' if len(items) != 1 else ''}):\n{src}")
+    if lookahead:
+        parts.append(lookahead_block(lookahead))
     nums = ", ".join(f"[{n}]" for n, _, _ in items)
-    parts.append(f"Translate every line. Output exactly these numbers in order, one per line: {nums}")
+    parts.append(f"Translate every numbered line ONLY (never translate the lookahead). Output exactly these numbers in order, one per line: {nums}")
     if hint:
         parts.append(f"NOTE: your previous attempt was rejected ({hint}). Return all {len(items)} numbered lines cleanly.")
     user_text = "\n\n".join(parts)
@@ -153,12 +205,20 @@ def translategemma_messages(
     items: Sequence[Item],
     context: Sequence[str] = (),
     phrases: Sequence = (),
+    official_examples: Sequence = (),
+    scene_card: str = "",
     hint: str = "",
 ) -> list[dict]:
     """TranslateGemma expects a fixed single-turn user prompt; includes compact rolling context & numbered lines."""
     extra = ""
+    if scene_card:
+        sc_one = " ".join(scene_card.split())[:180]
+        extra += f" Scene context: {sc_one}."
     if terms:
         extra += " Use these English renderings for names and terms: " + "; ".join(f"{t.jp} = {t.en}" for t in terms) + "."
+    if official_examples:
+        ex_snips = "; ".join(f"{ex.jp[:45]} => {ex.en[:70]}" for ex in official_examples[:2])
+        extra += f" Official style examples (for tone only, do NOT repeat): {ex_snips}."
     if phrases:
         extra += " Preferred established phrases: " + "; ".join(f"{p.jp} = {p.en}" for p in phrases[:4]) + "."
     if context:
@@ -211,25 +271,101 @@ def judge_messages(
     items: Sequence[dict],
     translators: Sequence[tuple[str, str]],
     phrases: Sequence = (),
+    official_examples: Sequence = (),
+    scene_card: str = "",
+    lookahead: Sequence[str] = (),
     hint: str = "",
 ) -> list[dict]:
-    """items: [{num, kind, jp, candidates: [(letter, text)], flags: [str]}]; translators: [(letter, profile)]."""
+    """items: [{num, kind, jp, candidates: [(letter, text)], flags: [str], consensus?: str}]; translators: [(letter, profile)]."""
     system = JUDGE_SYSTEM.format(style_rules="\n".join(f"- {r}" for r in style_rules(style)))
-    parts = [p for p in (_notes(style), glossary_block(terms), phrase_memory_block(phrases), context_block(context, final=True)) if p]
+    parts = [
+        p
+        for p in (
+            _notes(style),
+            scene_card_block(scene_card),
+            glossary_block(terms),
+            official_examples_block(official_examples),
+            phrase_memory_block(phrases),
+            context_block(context, final=True),
+        )
+        if p
+    ]
     parts.append("CANDIDATES: " + "; ".join(f"{L} = {PROFILE_LABELS.get(p, p)} translator" for L, p in translators))
     blocks = []
     for it in items:
         head = f"[{it['num']}]{' (heading)' if it['kind'] == 'heading' else ''}"
         lines = [head, f"JA: {it['jp']}"]
         lines += [f"{L}: {text}" for L, text in it["candidates"]]
+        if it.get("consensus"):
+            lines.append(f"CONSENSUS HINT: {it['consensus']}")
         if it.get("flags"):
             lines.append("QA FLAGS: " + "; ".join(it["flags"]))
         blocks.append("\n".join(lines))
     parts.append("SENTENCES:\n\n" + "\n\n".join(blocks))
+    if lookahead:
+        parts.append(lookahead_block(lookahead))
     parts.append(f"Return JSON with exactly {len(items)} entries in 'sentences', numbered n=1..{len(items)} in order.")
     if hint:
         parts.append(f"NOTE: your previous answer was rejected ({hint}). Return valid JSON for all {len(items)} sentences.")
     return [{"role": "system", "content": system}, {"role": "user", "content": "\n\n".join(parts)}]
+
+
+def repair_sentence_messages(
+    *,
+    jp: str,
+    draft: str,
+    issues: Sequence[str],
+    terms: Sequence,
+    style: dict,
+) -> list[dict]:
+    """Surgical single-sentence constrained repair when a locked glossary term or honorific rule was violated."""
+    gl = "; ".join(f"{t.jp} = {t.en}" for t in terms)
+    rules = "\n".join(f"- {r}" for r in style_rules(style))
+    iss = "\n".join(f"- {x}" for x in issues)
+    return [
+        {
+            "role": "system",
+            "content": (
+                "You are a precision bilingual copyeditor fixing specific terminology/style violations in ONE English sentence.\n"
+                "Keep the rest of the sentence's meaning, tone, quote marks, and facts intact.\n"
+                "Output ONLY the corrected pure English sentence — no quotes added/removed, no [n] tag, no commentary.\n"
+                f"STYLE RULES:\n{rules}"
+            ),
+        },
+        {
+            "role": "user",
+            "content": (
+                f"JAPANESE: {jp}\n"
+                f"CURRENT ENGLISH: {draft}\n"
+                + (f"REQUIRED GLOSSARY: {gl}\n" if gl else "")
+                + f"FIX THESE EXACT VIOLATIONS:\n{iss}\n\nOutput ONLY the fixed English sentence:"
+            ),
+        },
+    ]
+
+
+def scene_card_messages(chapter_title: str, excerpt: str, terms: Sequence = ()) -> list[dict]:
+    """Extract a concise 2-line POV/cast/tone card for a chapter (~1 call per chapter)."""
+    gl = "; ".join(f"{t.jp}={t.en}" + (f"({t.gender})" if t.gender in ("male", "female") else "") for t in terms[:30])
+    return [
+        {
+            "role": "system",
+            "content": (
+                "You summarize Japanese light-novel chapters into a 2-line translator scene card.\n"
+                "Output ONLY 2 short plain-English lines (max 220 characters total, no markdown, no bullets):\n"
+                "Line 1: POV: <narrator name & 1st/3rd person + gender> | Cast: <key characters present with gender/relation>\n"
+                "Line 2: Setting & Tone: <location + mood/voice notes>"
+            ),
+        },
+        {
+            "role": "user",
+            "content": (
+                f"CHAPTER TITLE: {chapter_title or '(untitled)'}\n"
+                + (f"KNOWN NAMES: {gl}\n" if gl else "")
+                + f"\nEXCERPTS:\n{excerpt}"
+            ),
+        },
+    ]
 
 
 def judge_schema(count: int) -> dict:
@@ -272,6 +408,20 @@ STRICT LIMITS
 6. {style_line}"""
 
 
+EDITOR_DIFF_SYSTEM = """You are a veteran fiction editor polishing a translated Japanese novel for publication.
+You receive numbered paragraphs of English that are already accurate.
+
+Goals: smooth narrative flow, natural paragraph-to-paragraph transitions, idiomatic phrasing, consistent tense, POV, and distinct character voice, and removal of any remaining translationese.
+
+STRICT LIMITS
+1. Edit with a light, precise touch. Skip paragraphs that already read well.
+2. Output ONLY the paragraphs you actually improved, using `[n] edited paragraph` with the original paragraph numbers in ascending order. If NO paragraphs need edits, output `UNCHANGED`.
+3. Do NOT change story facts, names, glossary spellings, numbers/digits, or who speaks/acts.
+4. Keep dialogue in straight double quotes ("...") with the exact same number of quotation marks, and keep *asterisk* emphasis for inner thoughts.
+5. Output ONLY `[n] edited paragraph` lines (or `UNCHANGED`). No commentary, no Japanese, no other text.
+6. {style_line}"""
+
+
 def editor_messages(
     *,
     style: dict,
@@ -279,24 +429,40 @@ def editor_messages(
     items: Sequence[tuple],
     include_source: bool,
     terms: Sequence = (),
+    official_examples: Sequence = (),
+    scene_card: str = "",
+    diff_only: bool = False,
     hint: str = "",
     no_system: bool = False,
 ) -> list[dict]:
     """items: [(num, kind, jp, draft)]"""
     rules = style_rules(style)
     style_line = f"{rules[0]} {rules[-1]}"
-    system = EDITOR_SYSTEM.format(style_line=style_line)
-    parts = [p for p in (_notes(style), glossary_block(terms), context_block(context, final=True)) if p]
+    system = (EDITOR_DIFF_SYSTEM if diff_only else EDITOR_SYSTEM).format(style_line=style_line)
+    parts = [
+        p
+        for p in (
+            _notes(style),
+            scene_card_block(scene_card),
+            glossary_block(terms),
+            official_examples_block(official_examples, for_editor=True),
+            context_block(context, final=True),
+        )
+        if p
+    ]
     if include_source:
         body = "\n\n".join(f"[{n}]\nJAPANESE (reference only): {jp}\nDRAFT: {draft}" for n, _k, jp, draft in items)
         parts.append("PARAGRAPHS TO EDIT (edit the DRAFT; the Japanese is for checking meaning only):\n\n" + body)
     else:
         body = "\n".join(f"[{n}] {draft}" for n, _k, _jp, draft in items)
         parts.append("PARAGRAPHS TO EDIT:\n" + body)
-    nums = ", ".join(f"[{n}]" for n, _, _, _ in items)
-    parts.append(f"Output the edited English for every paragraph with exactly these numbers in order: {nums}")
+    if diff_only:
+        parts.append("Output ONLY `[n] edited paragraph` lines for paragraphs that genuinely improve (skip unchanged paragraphs; output `UNCHANGED` if all are already strong).")
+    else:
+        nums = ", ".join(f"[{n}]" for n, _, _, _ in items)
+        parts.append(f"Output the edited English for every paragraph with exactly these numbers in order: {nums}")
     if hint:
-        parts.append(f"NOTE: your previous attempt was rejected ({hint}). Return all {len(items)} numbered paragraphs.")
+        parts.append(f"NOTE: your previous attempt was rejected ({hint}). Follow the `[n] edited paragraph` format cleanly.")
     user_text = "\n\n".join(parts)
     if no_system:
         return [{"role": "user", "content": f"{system}\n\n{user_text}"}]

@@ -159,3 +159,154 @@ def run_benchmark(
         console.print(f"[green]Side-by-side report saved to:[/green] {report_path}")
 
     return {"metrics": metrics, "outputs": outputs}
+
+
+def _eval_quality_metrics(
+    jps: list[str],
+    hyps: list[str],
+    refs: list[str],
+    *,
+    glossary=None,
+    qa_cfg: dict | None = None,
+    style: dict | None = None,
+) -> dict:
+    """Compute chrF + glossary hit rate + honorific leak rate + omission/ratio flag rate."""
+    chrf = chrf_score(hyps, refs)
+    gl_total = gl_hits = hon_leaks = ratio_flags = 0
+    for jp, en in zip(jps, hyps):
+        terms = glossary.match_text(jp) if glossary is not None else []
+        for t in terms:
+            if t.en and t.jp in jp:
+                gl_total += 1
+                if t.en.lower() in (en or "").lower():
+                    gl_hits += 1
+        fls = qa.check(jp, en, terms=terms, cfg=qa_cfg, style=style)
+        if any(f.code == "honorific" for f in fls):
+            hon_leaks += 1
+        if any(f.code in ("short", "long", "empty") for f in fls):
+            ratio_flags += 1
+    n = max(1, len(jps))
+    return {
+        "chrf": round(chrf, 2),
+        "glossary_hit_pct": round(100.0 * gl_hits / gl_total, 1) if gl_total else 100.0,
+        "glossary_checked": gl_total,
+        "honorific_leak_pct": round(100.0 * hon_leaks / n, 1),
+        "ratio_flag_pct": round(100.0 * ratio_flags / n, 1),
+    }
+
+
+def run_pipeline_benchmark(
+    *,
+    cfg: Config,
+    series: str = "mushoku",
+    limit: int = 16,
+    use_tm: bool = True,
+    report_path: Path | None = None,
+) -> dict:
+    """Evaluate T1, T2, Judge, and Final Editor end-to-end on held-out official JP/EN pairs."""
+    import copy
+    import tempfile
+
+    from .glossary import Glossary
+    from .ingest import Block, Book, Chapter
+    from .pipeline import run_project
+    from .store import Store
+    from .tm import OfficialTM
+
+    tcfg = cfg.section("tm")
+    db_path = cfg.resolve_path(tcfg.get("db_path", "data/knowledge/official_tm.db"))
+    if not db_path or not db_path.exists():
+        raise FileNotFoundError(f"Official TM database not found: {db_path}. Run `python translate.py tm build` first.")
+
+    with OfficialTM(db_path) as tm:
+        samples = tm.sample_pairs(series=series, limit=limit)
+    if not samples:
+        raise ValueError(f"No held-out pairs found for series '{series}' in {db_path}")
+
+    jps = [s.jp for s in samples]
+    refs = [s.en for s in samples]
+
+    bench_cfg = copy.deepcopy(cfg)
+    bench_cfg.section("chunking")["sentence_mode"] = False  # 1:1 paragraph scoring against held-out pairs
+    bench_cfg.section("chunking")["scene_card"] = False
+    bench_cfg.section("glossary")["enabled"] = False
+    bench_cfg.section("knowledge")["auto_learn"] = False
+    bench_cfg.section("tm")["enabled"] = use_tm
+    bench_cfg.section("tm")["series"] = series
+
+    gl_path = cfg.resolve_path(cfg.section("glossary").get("user_file"))
+    glossary = Glossary.load_yaml(gl_path, force_locked=True) if (gl_path and gl_path.exists()) else Glossary()
+
+    book = Book(
+        title=f"Benchmark ({series})",
+        author="Official",
+        source="tm_benchmark",
+        chapters=[Chapter("Held-Out Samples", [Block("para", jp) for jp in jps])],
+    )
+
+    with tempfile.TemporaryDirectory() as td:
+        proj = Path(td) / "bench_proj"
+        out_docx = Path(td) / "bench.docx"
+        if gl_path and gl_path.exists():
+            proj.mkdir(parents=True, exist_ok=True)
+            glossary.save_yaml(proj / "glossary.yaml")
+        run_project(cfg=bench_cfg, proj_dir=proj, book=book, out_path=out_docx, bilingual=False, no_pause=True)
+
+        st = Store(proj / "project.db")
+        try:
+            blocks = [b for b in st.blocks() if b.kind == "para"]
+            stage_hyps: dict[str, list[str]] = {}
+            for t in bench_cfg.translators:
+                tmap = st.translations("translate", t.name)
+                if tmap:
+                    stage_hyps[f"T:{t.name}"] = [tmap.get(b.id, "") for b in blocks]
+            jmap = st.translations("judge", "")
+            if jmap:
+                stage_hyps["Judge"] = [jmap.get(b.id, "") for b in blocks]
+            emap = st.translations("edit", "")
+            if emap:
+                stage_hyps["Final (Editor)"] = [emap.get(b.id, "") for b in blocks]
+        finally:
+            st.close()
+
+    results: dict[str, dict] = {}
+    table_rows = []
+    for name, hyps in stage_hyps.items():
+        m = _eval_quality_metrics(jps, hyps, refs, glossary=glossary, qa_cfg=cfg.section("qa"), style=cfg.style)
+        results[name] = m
+        table_rows.append([
+            name,
+            f"{m['chrf']:.2f}",
+            f"{m['glossary_hit_pct']:.1f}% ({m['glossary_checked']})",
+            f"{m['honorific_leak_pct']:.1f}%",
+            f"{m['ratio_flag_pct']:.1f}%",
+        ])
+
+    print_summary_table(
+        f"Full-Pipeline Benchmark ({series}, {len(jps)} pairs, TM={'ON' if use_tm else 'OFF'})",
+        ["Stage", "chrF ↑", "Glossary Hit ↑", "Honorific Leak ↓", "Ratio Flag ↓"],
+        table_rows,
+    )
+
+    if report_path:
+        lines = [
+            f"# Full-Pipeline Benchmark — {series} ({len(jps)} held-out official pairs, TM={'ON' if use_tm else 'OFF'})",
+            "",
+            "| Stage | chrF ↑ | Glossary Hit ↑ | Honorific Leak ↓ | Ratio Flag ↓ |",
+            "|---|---:|---:|---:|---:|",
+        ]
+        for row in table_rows:
+            lines.append("| " + " | ".join(row) + " |")
+        lines.append("")
+        for i, (jp, ref) in enumerate(zip(jps, refs), 1):
+            lines.append(f"## Sample {i}")
+            lines.append(f"- **JP:** {jp}")
+            lines.append(f"- **Official EN:** {ref}")
+            for name, hyps in stage_hyps.items():
+                lines.append(f"- **{name}:** {hyps[i - 1]}")
+            lines.append("")
+        report_path.parent.mkdir(parents=True, exist_ok=True)
+        report_path.write_text("\n".join(lines), encoding="utf-8")
+        console.print(f"[green]Full-pipeline benchmark report saved to:[/green] {report_path}")
+
+    return {"series": series, "use_tm": use_tm, "metrics": results}

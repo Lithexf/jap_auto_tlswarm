@@ -11,7 +11,7 @@ if _SRC_DIR not in sys.path:
     sys.path.insert(0, _SRC_DIR)
 
 from jlt import events
-from jlt.benchmark import run_benchmark
+from jlt.benchmark import run_benchmark, run_pipeline_benchmark
 from jlt.config import ConfigError, load_config
 from jlt.ollama_client import OllamaClient, OllamaError
 from jlt.parallel_glossary import mine_parallel_glossary
@@ -20,7 +20,9 @@ from jlt.pipeline import (
     inspect_document,
     learn_project_into_kb,
     load_book_from_args,
+    open_knowledge_base,
     project_dir,
+    redo_flagged_project,
     resolve_project_dir,
     run_bench,
     run_doctor,
@@ -30,6 +32,7 @@ from jlt.pipeline import (
 )
 from jlt.progress import console
 from jlt.store import Store
+from jlt.tm import OfficialTM, align_book_pair, build_default_official_tm, load_parallel_csv
 
 if hasattr(sys.stdout, "reconfigure"):
     sys.stdout.reconfigure(encoding="utf-8")
@@ -135,11 +138,35 @@ def build_parser() -> argparse.ArgumentParser:
     ex.add_argument("--stage", default=None, help="Force a specific stage (edit | judge | translate:<name>)")
 
     # knowledge (local self-refining phrase & glossary memory)
-    kb_p = sub.add_parser("knowledge", help="Inspect or extend the local self-refining phrase & glossary Knowledge Base.")
+    kb_p = sub.add_parser("knowledge", help="Inspect, clean, or extend the local phrase & glossary Knowledge Base.")
     kb_sub = kb_p.add_subparsers(dest="kb_cmd", required=True)
     kb_sub.add_parser("status", help="Show learned terms, phrases, and recent learning runs.")
-    kb_l = kb_sub.add_parser("learn", help="Harvest verified terms, phrases & decisions from an existing project.")
+    kb_sub.add_parser("clean", help="Prune trivial/single-token candidates and reset self-confirmation inflation.")
+    kb_l = kb_sub.add_parser("learn", help="Harvest verified terms & candidate phrases from an existing project.")
     kb_l.add_argument("project", help="Project name (under work/) or path to project folder")
+
+    # tm (Official JP/EN Retrieval Translation Memory)
+    tm_p = sub.add_parser("tm", help="Build, inspect, or search the Official JP/EN Retrieval Translation Memory (CPU TF-IDF).")
+    tm_sub = tm_p.add_subparsers(dest="tm_cmd", required=True)
+    tm_b = tm_sub.add_parser("build", help="Align & index official JP/EN book pairs (defaults to all pairs in data/).")
+    tm_b.add_argument("--jp", default=None, help="Optional single Japanese book path (.epub/.pdf/.txt)")
+    tm_b.add_argument("--en", default=None, help="Matching Official English book path")
+    tm_b.add_argument("--csv", default=None, help="Optional pre-aligned parallel CSV path")
+    tm_b.add_argument("--series", default="custom", help="Series tag for single pair/CSV (e.g. mushoku, rezero)")
+    tm_b.add_argument("--glossary", default=None, help="Optional official glossary YAML to boost alignment precision")
+    tm_sub.add_parser("status", help="Show indexed pair counts by series.")
+    tm_s = tm_sub.add_parser("search", help="Test CPU retrieval for a Japanese query sentence.")
+    tm_s.add_argument("query", help="Japanese text to retrieve closest official reference examples for")
+    tm_s.add_argument("--series", default="all", help="Series tag filter (default: all)")
+    tm_s.add_argument("-k", type=int, default=3, help="Number of examples to return")
+
+    # redo (re-run only flagged chunks)
+    rd = sub.add_parser("redo", help="Re-run ONLY chunks flagged by QA/Judge/Editor and re-export.")
+    rd.add_argument("project", help="Project name (under work/) or path to project folder")
+    rd.add_argument("--flagged", action="store_true", default=True, help="Re-run all flagged chunks (default)")
+    rd.add_argument("--model", default=None, help="Optional Judge model alias override (e.g. qwen35_9b, gemma4_12b)")
+    rd.add_argument("--out", "-o", default=None, help="Output .docx path")
+    rd.add_argument("--bilingual", action="store_true", default=None)
 
     # inspect
     ins = sub.add_parser("inspect", help="Inspect a document's chapters, chunks, and estimated runtime (no GPU needed).")
@@ -155,11 +182,14 @@ def build_parser() -> argparse.ArgumentParser:
     sub.add_parser("bench", help="Validate every configured model fits ~100% on GPU, measure tok/s, and inspect sample output.")
 
     # benchmark
-    bm = sub.add_parser("benchmark", help="Score local models (chrF + tok/s) against a parallel JP/EN CSV.")
+    bm = sub.add_parser("benchmark", help="Score local models OR full pipeline (chrF, glossary hit, honorifics) on official pairs.")
     bm.add_argument("--corpus", default="data/parallel_corpus/rezero_parallel_corpus_1.csv", help="Parallel CSV (Japanese,English,...)")
     bm.add_argument("--models", default=None, help="Comma-separated model aliases or Ollama tags (default: enabled translators)")
     bm.add_argument("--limit", type=int, default=20, help="Number of paragraphs to evaluate")
     bm.add_argument("--profile", default="balanced", choices=["fidelity", "literary", "balanced"])
+    bm.add_argument("--pipeline", action="store_true", help="Run full-pipeline benchmark (T1 vs T2 vs Judge vs Final) on held-out Official TM pairs")
+    bm.add_argument("--series", default="mushoku", help="Series tag for --pipeline benchmark (default: mushoku)")
+    bm.add_argument("--no-tm", action="store_true", help="Disable Official TM retrieval during --pipeline benchmark for A/B comparison")
     bm.add_argument("--out", default="output/benchmark_report.md", help="Markdown side-by-side report path")
 
     # doctor
@@ -208,8 +238,66 @@ def main(argv: list[str] | None = None) -> int:
         if args.cmd == "knowledge":
             if args.kb_cmd == "status":
                 show_knowledge_status(cfg)
+            elif args.kb_cmd == "clean":
+                kb = open_knowledge_base(cfg)
+                if kb is not None:
+                    try:
+                        res = kb.prune_and_sanitize()
+                        console.print(f"[green]✓ Cleaned Knowledge Base:[/green] removed {res['removed']} trivial/noisy entries, sanitized {res['cleaned']} candidate entries.")
+                    finally:
+                        kb.close()
             elif args.kb_cmd == "learn":
                 learn_project_into_kb(cfg, args.project)
+            return 0
+
+        if args.cmd == "tm":
+            db_path = cfg.resolve_path(cfg.section("tm").get("db_path", "data/knowledge/official_tm.db"))
+            if args.tm_cmd == "build":
+                if args.jp and args.en:
+                    with OfficialTM(db_path) as tm:
+                        pairs = align_book_pair(
+                            Path(args.jp),
+                            Path(args.en),
+                            series=args.series,
+                            glossary_path=Path(args.glossary) if args.glossary else None,
+                        )
+                        tm.upsert_pairs(pairs, source=f"{Path(args.jp).name}+{Path(args.en).name}")
+                        console.print(f"[green]✓ Aligned & indexed {len(pairs)} official pairs[/green] for series '{args.series}' -> {db_path}")
+                elif args.csv:
+                    with OfficialTM(db_path) as tm:
+                        pairs = load_parallel_csv(Path(args.csv), series=args.series)
+                        tm.upsert_pairs(pairs, source=Path(args.csv).name)
+                        console.print(f"[green]✓ Indexed {len(pairs)} CSV pairs[/green] for series '{args.series}' -> {db_path}")
+                else:
+                    res = build_default_official_tm(cfg.base_dir, db_path=db_path)
+                    console.print(f"[green]✓ Built Official TM:[/green] {res}")
+            elif args.tm_cmd == "status":
+                with OfficialTM(db_path) as tm:
+                    console.print(f"[bold]Official TM:[/bold] {db_path}")
+                    for ser, cnt in tm.series_counts().items():
+                        console.print(f"  - {ser}: {cnt:,} pairs")
+                    console.print(f"  Total: {tm.total_count():,} pairs")
+            elif args.tm_cmd == "search":
+                with OfficialTM(db_path) as tm:
+                    hits = tm.retrieve(args.query, series=args.series, k=args.k)
+                    if not hits:
+                        console.print("[yellow]No matching official examples found.[/yellow]")
+                    for i, h in enumerate(hits, 1):
+                        console.print(f"[cyan]{i}. [{h.series} | {h.scene_type} | sim={h.score:.3f}][/cyan]")
+                        console.print(f"   JA: {h.jp}")
+                        console.print(f"   EN: {h.en}")
+            return 0
+
+        if args.cmd == "redo":
+            pdir = resolve_project_dir(cfg, args.project)
+            redo_flagged_project(
+                cfg=cfg,
+                proj_dir=pdir,
+                model_override=args.model,
+                out_path=Path(args.out) if args.out else None,
+                bilingual=args.bilingual,
+                verbose=args.verbose,
+            )
             return 0
 
         if args.cmd == "export":
@@ -298,6 +386,15 @@ def main(argv: list[str] | None = None) -> int:
             return 0
 
         if args.cmd == "benchmark":
+            if args.pipeline:
+                run_pipeline_benchmark(
+                    cfg=cfg,
+                    series=args.series,
+                    limit=args.limit,
+                    use_tm=not args.no_tm,
+                    report_path=Path(args.out) if args.out else None,
+                )
+                return 0
             client = OllamaClient.from_config(cfg)
             aliases = (
                 [m.strip() for m in args.models.split(",") if m.strip()]

@@ -23,7 +23,7 @@ from ..textutil import (
     split_plain,
     strip_japanese,
 )
-from .common import model_session, rolling_context
+from .common import ensure_chapter_scene_cards, model_session, rolling_context, rolling_lookahead
 
 log = logging.getLogger("jlt.translate")
 MAX_ATTEMPTS = 3
@@ -38,13 +38,24 @@ def translator_config_hash(cfg: Config, t: TranslatorSpec) -> str:
     })
 
 
-def _chunk_prompt_hash(base_hash: str, chunk_jp: str, terms: list, phrases: list = ()) -> str:
-    """Per-chunk hash incorporating matched glossary + phrase memory so edits only invalidate affected chunks."""
+def _chunk_prompt_hash(
+    base_hash: str,
+    chunk_jp: str,
+    terms: list,
+    phrases: list = (),
+    official_examples: list = (),
+    scene_card: str = "",
+    lookahead: list[str] = (),
+) -> str:
+    """Per-chunk hash incorporating matched glossary + TM + scene card + lookahead so edits only invalidate affected chunks."""
     return stable_hash({
         "base": base_hash,
         "jp": chunk_jp,
         "gl": [(tm.jp, tm.en) for tm in terms],
         "ph": [(p.jp, p.en) for p in phrases],
+        "tm": [(ex.jp, ex.en) for ex in official_examples],
+        "sc": scene_card,
+        "la": list(lookahead),
     })
 
 
@@ -109,6 +120,9 @@ def _translate_chunk(
     context: list[str],
     *,
     phrases: list = (),
+    official_examples: list = (),
+    scene_card: str = "",
+    lookahead: list[str] = (),
     t_tag: str = "T1",
     chunk_num: int = 0,
 ) -> tuple[dict[int, str], list[tuple[int, str]], int, float]:
@@ -127,7 +141,16 @@ def _translate_chunk(
     for attempt in range(MAX_ATTEMPTS):
         temp = min(0.85, t.temperature + attempt * 0.08)
         if spec.prompt_style == "translategemma":
-            msgs = translategemma_messages(style=cfg.style, terms=terms, items=items, context=context, phrases=phrases, hint=hint)
+            msgs = translategemma_messages(
+                style=cfg.style,
+                terms=terms,
+                items=items,
+                context=context,
+                phrases=phrases,
+                official_examples=official_examples,
+                scene_card=scene_card,
+                hint=hint,
+            )
         else:
             msgs = translator_messages(
                 profile=t.profile,
@@ -136,6 +159,9 @@ def _translate_chunk(
                 context=context,
                 items=items,
                 phrases=phrases,
+                official_examples=official_examples,
+                scene_card=scene_card,
+                lookahead=lookahead,
                 hint=hint,
                 no_system=spec.no_system,
             )
@@ -243,6 +269,32 @@ def _translate_chunk(
     return texts, flags, total_tokens, total_eval_s
 
 
+def _chunk_needs_tiebreaker(
+    chunk_blocks: list[SBlock],
+    prior_maps: list[dict[int, str]],
+    terms: list,
+    qa_cfg: dict,
+    style: dict,
+    disagree_threshold: float,
+) -> tuple[bool, float, int]:
+    """Return (needs_t3, mean_similarity, qa_flag_count) for a selective 3rd translator."""
+    if len(prior_maps) < 2:
+        return True, 0.0, 0
+    sims: list[float] = []
+    flag_cnt = 0
+    for b in chunk_blocks:
+        p_terms = [tm for tm in terms if tm.jp in b.jp]
+        texts = [m.get(b.id, "") for m in prior_maps]
+        for txt in texts:
+            flag_cnt += len(qa.check(b.jp, txt, kind=b.kind, terms=p_terms, cfg=qa_cfg, style=style))
+        if texts[0] and texts[1]:
+            sims.append(similarity(texts[0], texts[1]))
+        else:
+            sims.append(0.0)
+    mean_sim = sum(sims) / max(1, len(sims))
+    return (mean_sim < disagree_threshold or flag_cnt > 0), mean_sim, flag_cnt
+
+
 def run_translator(
     *,
     cfg: Config,
@@ -254,27 +306,44 @@ def run_translator(
     translator_index: int = 1,
     keep_loaded: bool = False,
     kb=None,
+    tm=None,
+    tm_series: str = "",
     budget=None,
 ) -> None:
-    """Run one translator across every unfinished chunk in the book (single model load)."""
+    """Run one translator across every unfinished chunk in the book (supports selective tiebreaker mode)."""
     chunks = store.chunks()
     blocks = store.blocks()
     bmap = {b.id: b for b in blocks}
-    ch_titles = {c["idx"]: (c.get("title_en") or c.get("title") or "") for c in store.chapters_full()}
+    ch_full = store.chapters_full()
+    ch_titles = {c["idx"]: (c.get("title_en") or c.get("title") or "") for c in ch_full}
+    ch_cards = {c["idx"]: (c.get("scene_card") or "").strip() for c in ch_full}
     base_hash = translator_config_hash(cfg, translator)
     ccfg = cfg.section("chunking")
     ctx_window = int(ccfg.get("context_paragraphs", 8))
     ctx_max_chars = int(ccfg.get("context_max_chars", 900))
+    la_window = int(ccfg.get("lookahead_sentences", 3))
+    la_max_chars = int(ccfg.get("lookahead_max_chars", 260))
+    want_scene_card = bool(ccfg.get("scene_card", True))
     kb_cfg = cfg.section("knowledge")
     kb_min_conf = float(kb_cfg.get("min_confidence", 0.68))
-    kb_limit = int(kb_cfg.get("max_phrases_per_chunk", 8))
+    kb_limit = int(kb_cfg.get("max_phrases_per_chunk", 6))
+    tm_cfg = cfg.section("tm")
+    tm_k = int(tm_cfg.get("max_examples_per_chunk", 3)) if tm_cfg.get("enabled", True) else 0
+    tm_min_sim = float(tm_cfg.get("min_sim", 0.11))
+    qa_cfg = cfg.section("qa")
     t_tag = f"T{translator_index}"
     ui_lvl = t_tag if translator_index in (1, 2, 3) else "INFO"
 
+    # Selective 3rd translator: check T1 & T2 disagreement/QA flags before loading the model!
+    prior_maps: list[dict[int, str]] = []
+    if translator.selective and translator_index >= 3:
+        prior_maps = [store.translations("translate", p.name) for p in cfg.translators[: translator_index - 1]]
+
     book_title = store.get_meta("title") or ""
     done_map = store.done_hashes("translate", translator.name)
-    chunk_hashes: dict[int, tuple[str, list, list]] = {}
+    chunk_hashes: dict[int, tuple[str, list, list, list, list[str]]] = {}
     pending: list[Chunk] = []
+    selective_skipped = 0
     for c in chunks:
         c_blocks = [bmap[bid] for bid in c.block_ids]
         c_jp = "\n".join(b.jp for b in c_blocks)
@@ -282,13 +351,52 @@ def run_translator(
         c_phrases = kb.match_phrases(
             c_jp, jp_lines=[b.jp for b in c_blocks], min_confidence=kb_min_conf, limit=kb_limit, exclude_book=book_title
         ) if kb is not None else []
-        c_hash = _chunk_prompt_hash(base_hash, c_jp, c_terms, c_phrases)
-        chunk_hashes[c.id] = (c_hash, c_terms, c_phrases)
-        if force or done_map.get(c.id) != c_hash:
-            pending.append(c)
+        c_tm = tm.retrieve(c_jp, series=tm_series, k=tm_k, min_sim=tm_min_sim) if (tm is not None and tm_k > 0 and tm_series) else []
+        c_la = rolling_lookahead(blocks, c.block_ids, la_window, max_chars=la_max_chars)
+        c_sc = ch_cards.get(c.chapter, "")
+        c_hash = _chunk_prompt_hash(base_hash, c_jp, c_terms, c_phrases, c_tm, c_sc, c_la)
+        chunk_hashes[c.id] = (c_hash, c_terms, c_phrases, c_tm, c_la)
+        if not force and done_map.get(c.id) == c_hash:
+            continue
+        if translator.selective and len(prior_maps) >= 2:
+            needs, _msim, _fcnt = _chunk_needs_tiebreaker(
+                c_blocks, prior_maps, c_terms, qa_cfg, cfg.style, translator.disagree_similarity
+            )
+            if not needs:
+                selective_skipped += 1
+                store.save_chunk_result(
+                    chunk_id=c.id,
+                    stage="translate",
+                    variant=translator.name,
+                    config_hash=c_hash,
+                    texts={},
+                    model=translator.model.tag,
+                    seconds=0.0,
+                    eval_tokens=0,
+                    block_ids=(),
+                )
+                continue
+        pending.append(c)
+
+    if translator.selective and selective_skipped:
+        events.log_ui(
+            log,
+            ui_lvl,
+            "[%s %s] Selective tiebreaker: %d/%d chunk(s) need 3rd opinion (T1/T2 disagreed or flagged); skipped %d clean agreed chunk(s).",
+            t_tag,
+            translator.name,
+            len(pending),
+            len(chunks),
+            selective_skipped,
+        )
 
     if not pending:
-        console.print(f"[green]✓[/green] Translator [bold]{translator.name}[/bold] ({translator.model.tag}): already up to date ({len(chunks)} chunks).")
+        msg = (
+            f"all {len(chunks)} chunks clean/agreed (selective skip)"
+            if (translator.selective and selective_skipped)
+            else f"already up to date ({len(chunks)} chunks)"
+        )
+        console.print(f"[green]✓[/green] Translator [bold]{translator.name}[/bold] ({translator.model.tag}): {msg}.")
         events.skip_stage(f"Translate ({translator.name})")
         return
 
@@ -298,6 +406,10 @@ def run_translator(
         prev_t1 = store.translations("translate", cfg.translators[0].name)
 
     with model_session(client, translator.model, cfg, role=f"translator:{translator.name}", keep_loaded=keep_loaded) as active:
+        # Generate lightweight per-chapter Scene Cards once on the first chat-capable model.
+        if want_scene_card and active.prompt_style != "translategemma":
+            ch_cards = ensure_chapter_scene_cards(client, active, store, glossary, budget=budget)
+
         # Prefer a chat-capable model (not translategemma) for glossary-guided book title & filename translation.
         has_chat_translator = any(t.model.prompt_style != "translategemma" for t in cfg.translators)
         can_translate_meta = active.prompt_style != "translategemma" or not has_chat_translator
@@ -339,8 +451,9 @@ def run_translator(
                     pass
 
         label = f"Translate ({translator.name})"
-        with StageTracker(label, active.tag, len(chunks)) as bar:
-            already_done = len(chunks) - len(pending)
+        total_for_bar = len(pending) if translator.selective else len(chunks)
+        with StageTracker(label, active.tag, total_for_bar) as bar:
+            already_done = 0 if translator.selective else (len(chunks) - len(pending))
             if already_done:
                 bar.set_done(already_done)
                 events.log_ui(log, ui_lvl, "[%s %s] Resuming from checkpoint (%d/%d chunks done, %d remaining).", t_tag, translator.name, already_done, len(chunks), len(pending))
@@ -352,20 +465,27 @@ def run_translator(
                 c_idx = chunk_pos.get(chunk.id, chunk.id + 1)
                 t0 = time.time()
                 chunk_blocks = [bmap[bid] for bid in chunk.block_ids]
-                c_hash, terms, phrases = chunk_hashes[chunk.id]
+                c_hash, terms, phrases, tm_examples, lookahead = chunk_hashes[chunk.id]
+                scene_card = ch_cards.get(chunk.chapter, "")
+                # Re-hash with freshly extracted scene_card so future resumes stay exact
+                if scene_card:
+                    c_jp = "\n".join(b.jp for b in chunk_blocks)
+                    c_hash = _chunk_prompt_hash(base_hash, c_jp, terms, phrases, tm_examples, scene_card, lookahead)
                 context = rolling_context(
                     blocks,
                     chunk.block_ids,
-                    existing,
+                    existing if existing else prev_t1,
                     ctx_window,
                     max_chars=ctx_max_chars,
                     chapter_title=ch_titles.get(chunk.chapter),
                 )
                 term_hint = ""
                 if terms:
-                    top_t = ", ".join(f"{tm.jp}={tm.en}" for tm in terms[:4])
+                    top_t = ", ".join(f"{tm_it.jp}={tm_it.en}" for tm_it in terms[:4])
                     extra = f" +{len(terms) - 4}" if len(terms) > 4 else ""
                     term_hint = f" | glossary: {top_t}{extra}"
+                if tm_examples:
+                    term_hint += f" | TM refs: {len(tm_examples)}"
                 if phrases:
                     term_hint += f" | KB phrases: {len(phrases)}"
 
@@ -384,7 +504,19 @@ def run_translator(
                 )
 
                 texts, flags, eval_tokens, eval_s = _translate_chunk(
-                    client, active, translator, cfg, chunk_blocks, terms, context, phrases=phrases, t_tag=t_tag, chunk_num=c_idx
+                    client,
+                    active,
+                    translator,
+                    cfg,
+                    chunk_blocks,
+                    terms,
+                    context,
+                    phrases=phrases,
+                    official_examples=tm_examples,
+                    scene_card=scene_card,
+                    lookahead=lookahead,
+                    t_tag=t_tag,
+                    chunk_num=c_idx,
                 )
                 elapsed = time.time() - t0
                 store.save_chunk_result(
@@ -438,9 +570,11 @@ def run_ensemble(
     force: bool = False,
     next_stage_model: tuple[str, int] | None = None,
     kb=None,
+    tm=None,
+    tm_series: str = "",
     budget=None,
 ) -> None:
-    """Run all enabled translators sequentially (stage-major; reuses VRAM if adjacent stages share a model)."""
+    """Run all enabled translators sequentially (stage-major; supports selective tiebreaker & zero-reload VRAM reuse)."""
     translators = cfg.translators
     for idx, translator in enumerate(translators, 1):
         if idx < len(translators):
@@ -458,5 +592,7 @@ def run_ensemble(
             translator_index=idx,
             keep_loaded=keep,
             kb=kb,
+            tm=tm,
+            tm_series=tm_series,
             budget=budget,
         )

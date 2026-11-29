@@ -186,7 +186,7 @@ terms:
 - jp: アーラム
   en: Earlham
   kind: place
-  notes: village near Roswaal's mansion (Yen Press; anime/fan: Arlam)
+  notes: "village near Roswaal's mansion (Yen Press; anime/fan: Arlam)"
   locked: true
 - jp: リーファウス
   en: Lifaus
@@ -270,5 +270,5 @@ terms:
 - jp: リンガ
   en: appa
   kind: item
-  notes: apple-like fruit (Yen Press Vol. 1: abble)
+  notes: "apple-like fruit (Yen Press Vol. 1: abble)"
   locked: true

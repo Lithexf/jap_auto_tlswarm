@@ -158,6 +158,8 @@ def _edit_window(
     drafts: dict[int, str],
     terms: list,
     context: list[str],
+    official_examples: list = (),
+    scene_card: str = "",
     win_num: int = 0,
     total_wins: int = 0,
     chapter_num: int = 1,
@@ -165,6 +167,7 @@ def _edit_window(
     ecfg = cfg.section("editor")
     temp = float(ecfg.get("temperature", 0.4))
     include_source = bool(ecfg.get("include_source", True))
+    diff_only = bool(ecfg.get("diff_only", True))
     max_drift = float(ecfg.get("max_length_drift", 0.35))
     min_sim = float(ecfg.get("min_similarity", 0.45))
 
@@ -173,12 +176,13 @@ def _edit_window(
     events.log_ui(
         log,
         "EDIT",
-        "[Editor] Window %d/%d (Ch.%d, %d paragraphs / %d sentences): polishing prose, flow & dialogue...",
+        "[Editor] Window %d/%d (Ch.%d, %d paragraphs / %d sentences%s): polishing prose, flow & dialogue...",
         win_num,
         total_wins,
         chapter_num,
         len(para_units),
         len(win_blocks),
+        ", diff-only" if diff_only else "",
     )
 
     items = [(i + 1, u.kind, u.jp, u.draft) for i, u in enumerate(para_units)]
@@ -197,6 +201,9 @@ def _edit_window(
             items=items,
             include_source=include_source,
             terms=terms,
+            official_examples=official_examples,
+            scene_card=scene_card,
+            diff_only=diff_only,
             hint=hint,
             no_system=spec.no_system,
         )
@@ -219,10 +226,20 @@ def _edit_window(
             events.log_ui(log, "QA", "[Editor] Window %d attempt %d: output truncated (done_reason=length) — retrying.", win_num, attempt + 1)
             continue
         cleaned = clean_model_output(res.text)
+        if diff_only and cleaned.strip().upper() in ("UNCHANGED", "NONE", "NO CHANGES", "NO CHANGES NEEDED"):
+            break
         got = parse_numbered(cleaned) or parse_tagged(cleaned, expected)
         for k, v in got.items():
             if 1 <= k <= len(para_units):
                 parsed.setdefault(k, normalize_english(v))
+        if diff_only:
+            if parsed or not cleaned.strip():
+                break
+            if len(para_units) == 1 and cleaned:
+                parsed = {1: normalize_english(collapse_paragraph(cleaned))}
+                break
+            hint = "use `[n] edited paragraph` lines or `UNCHANGED`"
+            continue
         if len(parsed) == len(para_units):
             break
         if len(para_units) == 1 and cleaned and not got:
@@ -249,31 +266,36 @@ def _edit_window(
     for i, u in enumerate(para_units, 1):
         draft = u.draft
         cand = parsed.get(i, "")
-        para_terms = [tm for tm in terms if tm.jp in u.jp or (tm.en and tm.en in draft)]
-        reject_reason = qa.check_edit_guardrail(
-            draft,
-            cand,
-            terms=para_terms,
-            max_length_drift=max_drift,
-            min_similarity=min_sim,
-        )
-        if reject_reason:
+        if diff_only and not cand:
             final_para = draft
-            flags.append((u.lead_id, f"edit-rejected: {reject_reason} (kept draft)"))
-            n_rejected += 1
-            edit_logs.append(("QA", f"  [{u.label}] REJECTED ({reject_reason}) — kept draft: {events.snippet(draft, 150)}"))
+            n_unchanged += 1
+            edit_logs.append(("EDIT", f"  [{u.label}] KEPT unchanged (diff-skip): {events.snippet(draft, 150)}"))
         else:
-            final_para = cand
-            if cand != draft:
-                n_replaced += 1
-                sim_pct = similarity(draft, cand) * 100.0 if draft else 100.0
-                delta_pct = ((len(cand) - len(draft)) / max(1, len(draft))) * 100.0 if draft else 0.0
-                edit_logs.append(("EDIT", f"  [{u.label}] REPLACED (sim={sim_pct:.0f}%, len {delta_pct:+.0f}%):"))
-                edit_logs.append(("EDIT", f"       BEFORE: {events.snippet(draft, 150)}"))
-                edit_logs.append(("EDIT", f"       AFTER:  {events.snippet(cand, 150)}"))
+            para_terms = [tm for tm in terms if tm.jp in u.jp or (tm.en and tm.en in draft)]
+            reject_reason = qa.check_edit_guardrail(
+                draft,
+                cand,
+                terms=para_terms,
+                max_length_drift=max_drift,
+                min_similarity=min_sim,
+            )
+            if reject_reason:
+                final_para = draft
+                flags.append((u.lead_id, f"edit-rejected: {reject_reason} (kept draft)"))
+                n_rejected += 1
+                edit_logs.append(("QA", f"  [{u.label}] REJECTED ({reject_reason}) — kept draft: {events.snippet(draft, 150)}"))
             else:
-                n_unchanged += 1
-                edit_logs.append(("EDIT", f"  [{u.label}] KEPT unchanged: {events.snippet(draft, 150)}"))
+                final_para = cand
+                if cand != draft:
+                    n_replaced += 1
+                    sim_pct = similarity(draft, cand) * 100.0 if draft else 100.0
+                    delta_pct = ((len(cand) - len(draft)) / max(1, len(draft))) * 100.0 if draft else 0.0
+                    edit_logs.append(("EDIT", f"  [{u.label}] REPLACED (sim={sim_pct:.0f}%, len {delta_pct:+.0f}%):"))
+                    edit_logs.append(("EDIT", f"       BEFORE: {events.snippet(draft, 150)}"))
+                    edit_logs.append(("EDIT", f"       AFTER:  {events.snippet(cand, 150)}"))
+                else:
+                    n_unchanged += 1
+                    edit_logs.append(("EDIT", f"  [{u.label}] KEPT unchanged: {events.snippet(draft, 150)}"))
 
         # Store the full polished paragraph on the paragraph's lead block and "" on join_prev continuations.
         edited[u.lead_id] = final_para
@@ -299,6 +321,16 @@ def _edit_window(
     return edited, flags, total_tokens, total_eval_s
 
 
+def _dominant_scene(win_blocks: list[SBlock]) -> str:
+    dlg = sum(1 for b in win_blocks if "「" in b.jp)
+    if dlg >= len(win_blocks) * 0.45:
+        return "dialogue"
+    excl = sum(1 for b in win_blocks if "！" in b.jp or "!" in b.jp)
+    if excl >= max(2, len(win_blocks) * 0.25):
+        return "action"
+    return "narration"
+
+
 def run_editor(
     *,
     cfg: Config,
@@ -306,6 +338,8 @@ def run_editor(
     client: OllamaClient,
     glossary: Glossary | None = None,
     force: bool = False,
+    tm=None,
+    tm_series: str = "",
     budget=None,
 ) -> None:
     """Run Stage 4 over chapter-scoped paragraph windows with strict fidelity guardrails."""
@@ -317,12 +351,17 @@ def run_editor(
     chunks = store.chunks()
     blocks = store.blocks()
     bmap = {b.id: b for b in blocks}
-    ch_titles = {c["idx"]: (c.get("title_en") or c.get("title") or "") for c in store.chapters_full()}
+    ch_full = store.chapters_full()
+    ch_titles = {c["idx"]: (c.get("title_en") or c.get("title") or "") for c in ch_full}
+    ch_cards = {c["idx"]: (c.get("scene_card") or "").strip() for c in ch_full}
     base_hash = edit_config_hash(cfg)
     ccfg = cfg.section("chunking")
     ctx_window = int(ccfg.get("context_paragraphs", 8))
     ctx_max_chars = int(ccfg.get("context_max_chars", 900))
     max_en_chars = int(ccfg.get("editor_window_chars", 5000))
+    tm_cfg = cfg.section("tm")
+    tm_ed_k = int(tm_cfg.get("editor_exemplars", 2)) if tm_cfg.get("enabled", True) else 0
+    tm_min_sim = float(tm_cfg.get("min_sim", 0.11))
 
     drafts = store.translations("judge", "")
     if not drafts:
@@ -331,19 +370,29 @@ def run_editor(
 
     windows = _group_editorial_windows(chunks, blocks, bmap, drafts, max_en_chars=max_en_chars)
     done_map = store.done_hashes("edit", "")
-    win_hashes: dict[int, tuple[str, list]] = {}
+    win_hashes: dict[int, tuple[str, list, list]] = {}
     pending_windows: list[tuple[int, list[Chunk]]] = []
 
     for idx, w in enumerate(windows, 1):
         w_bids = [bid for c in w for bid in c.block_ids]
-        w_jp = "\n".join(bmap[bid].jp for bid in w_bids)
+        w_blocks = [bmap[bid] for bid in w_bids]
+        w_jp = "\n".join(b.jp for b in w_blocks)
         w_terms = glossary.match_text(w_jp, limit=40) if glossary else []
+        w_tm = (
+            tm.retrieve(w_jp[:900], series=tm_series, k=tm_ed_k, min_sim=tm_min_sim, preferred_scene=_dominant_scene(w_blocks))
+            if (tm is not None and tm_ed_k > 0 and tm_series)
+            else []
+        )
+        w_sc = ch_cards.get(w[0].chapter, "")
         w_hash = stable_hash({
             "base": base_hash,
             "drafts": [drafts.get(bid, "") for bid in w_bids],
-            "gl": [(tm.jp, tm.en) for tm in w_terms],
+            "gl": [(tm_i.jp, tm_i.en) for tm_i in w_terms],
+            "tm": [(ex.jp, ex.en) for ex in w_tm],
+            "sc": w_sc,
+            "diff_only": bool(ecfg.get("diff_only", True)),
         })
-        win_hashes[idx] = (w_hash, w_terms)
+        win_hashes[idx] = (w_hash, w_terms, w_tm)
         if any(force or done_map.get(c.id) != w_hash for c in w):
             pending_windows.append((idx, w))
 
@@ -367,7 +416,7 @@ def run_editor(
                 t0 = time.time()
                 win_block_ids = [bid for c in win for bid in c.block_ids]
                 win_blocks = [bmap[bid] for bid in win_block_ids]
-                w_hash, w_terms = win_hashes[win_idx]
+                w_hash, w_terms, w_tm = win_hashes[win_idx]
                 context = rolling_context(
                     blocks,
                     win_block_ids,
@@ -385,6 +434,8 @@ def run_editor(
                     drafts=drafts,
                     terms=w_terms,
                     context=context,
+                    official_examples=w_tm,
+                    scene_card=ch_cards.get(win[0].chapter, ""),
                     win_num=win_idx,
                     total_wins=len(windows),
                     chapter_num=win[0].chapter + 1,

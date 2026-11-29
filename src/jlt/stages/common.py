@@ -216,3 +216,100 @@ def rolling_context(
         if not kept or kept[0] != header:
             kept.insert(0, header)
     return kept
+
+
+def rolling_lookahead(
+    blocks: list[SBlock],
+    current_block_ids: list[int],
+    window: int = 3,
+    *,
+    max_chars: int = 260,
+) -> list[str]:
+    """Return the next 2-3 Japanese sentences in the same chapter & scene for dropped-subject clarity."""
+    if window <= 0 or not current_block_ids:
+        return []
+    last_id = max(current_block_ids)
+    cur_chapter = next((b.chapter for b in blocks if b.id == last_id), None)
+    if cur_chapter is None:
+        return []
+    out: list[str] = []
+    total = 0
+    for b in blocks:
+        if b.id <= last_id:
+            continue
+        if b.chapter != cur_chapter or b.kind == "scene_break":
+            break
+        txt = (b.jp or "").strip()
+        if not txt:
+            continue
+        if out and max_chars > 0 and total + len(txt) > max_chars:
+            break
+        out.append(txt)
+        total += len(txt)
+        if len(out) >= window:
+            break
+    return out
+
+
+def ensure_chapter_scene_cards(
+    client: OllamaClient,
+    spec: ModelSpec,
+    store,
+    glossary,
+    *,
+    budget=None,
+) -> dict[int, str]:
+    """Generate a compact 2-line POV/cast/tone scene card once per chapter (skipped if already saved)."""
+    from ..prompts import scene_card_messages
+    from ..textutil import clean_model_output, has_japanese
+
+    chapters = store.chapters_full()
+    cards = {c["idx"]: (c.get("scene_card") or "").strip() for c in chapters}
+    todo = [c for c in chapters if not cards.get(c["idx"])]
+    if not todo or spec.prompt_style == "translategemma":
+        return cards
+
+    blocks = store.blocks()
+    by_ch: dict[int, list[SBlock]] = {}
+    for b in blocks:
+        if b.kind != "scene_break" and b.jp.strip():
+            by_ch.setdefault(b.chapter, []).append(b)
+
+    for c in todo:
+        if budget is not None:
+            budget.check("Scene Card")
+        idx = c["idx"]
+        c_blks = by_ch.get(idx, [])
+        if sum(len(b.jp) for b in c_blks) < 120:
+            continue
+        # Sample opening + middle + closing excerpts (~1200 JP chars total)
+        parts: list[str] = []
+        acc = 0
+        for b in c_blks:
+            parts.append(b.jp)
+            acc += len(b.jp)
+            if acc >= 600:
+                break
+        mid_i = len(c_blks) // 2
+        if len(c_blks) > 12:
+            parts.append("...")
+            acc = 0
+            for b in c_blks[mid_i:]:
+                parts.append(b.jp)
+                acc += len(b.jp)
+                if acc >= 320:
+                    break
+        excerpt = "\n".join(parts)[:1300]
+        terms = glossary.match_text(excerpt) if glossary is not None else []
+        try:
+            res = client.chat(spec, scene_card_messages(c.get("title") or "", excerpt, terms), temperature=0.15, num_predict=140)
+            card = clean_model_output(res.text).strip()
+            lines = [ln.strip() for ln in card.splitlines() if ln.strip()][:2]
+            card = "\n".join(lines)[:260]
+            if card and not has_japanese(card):
+                store.set_chapter_scene_card(idx, card)
+                cards[idx] = card
+                events.log_ui(log, "STAGE", "[Scene Card] Ch.%d: %s", idx + 1, " | ".join(lines))
+        except Exception as exc:
+            log.warning("Scene card extraction failed for Ch.%d: %s", idx + 1, exc)
+    return cards
