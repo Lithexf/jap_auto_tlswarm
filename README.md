@@ -1,4 +1,5 @@
 # JP → EN Literary Translator
+<img width="800" height="800" alt="kép" src="https://github.com/user-attachments/assets/6e46af58-4b93-4ed9-8696-3813d84a2aba" />
 
 ![Python](https://img.shields.io/badge/Python-3.13-3776AB?logo=python&logoColor=white)
 ![.NET](https://img.shields.io/badge/.NET%2010-WinForms%20UI-512BD4?logo=dotnet&logoColor=white)
