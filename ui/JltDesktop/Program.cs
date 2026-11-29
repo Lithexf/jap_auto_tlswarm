@@ -17,7 +17,7 @@ internal static class Program
         {
             ApplicationConfiguration.Initialize();
             var root = LocateRepoRoot();
-            using var form = new MainForm(root);
+            using var form = new MainForm(root, enableFileLogging: false);
             form.ShowInTaskbar = false;
             form.Opacity = 0;
             form.Show();

@@ -1345,3 +1345,9 @@ terms:
   kind: organization
   notes: Japanese web novel publishing platform where Mushoku Tensei was originally serialized
   locked: true
+- jp: 理不尽な孫の手
+  reading: りふじんなまごのて
+  en: Rifujin na Magonote
+  kind: person
+  notes: author of Mushoku Tensei (never translate literally as Unreasonable Hand)
+  locked: true

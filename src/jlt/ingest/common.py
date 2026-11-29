@@ -96,7 +96,7 @@ def select_chapters(
     """Filter chapters by 1-based inclusion spec (e.g. '3-5,8'), skip list ('1,2'), title regex, and min chars."""
     wanted = _parse_chapter_set(spec)
     skipped = _parse_chapter_set(skip_spec)
-    rx = re.compile(skip_title_regex) if skip_title_regex else None
+    rx = re.compile(skip_title_regex, re.I) if skip_title_regex else None
 
     kept = []
     for idx, ch in enumerate(book.chapters, 1):
@@ -109,5 +109,4 @@ def select_chapters(
         if min_chapter_chars > 0 and ch.chars < min_chapter_chars:
             continue
         kept.append(ch)
-    book.chapters = kept
-    return book
+    return Book(title=book.title, author=book.author, source=book.source, chapters=kept)

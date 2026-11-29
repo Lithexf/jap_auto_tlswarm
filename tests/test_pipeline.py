@@ -738,6 +738,50 @@ class TestEndToEndMockedPipeline(unittest.TestCase):
             self.assertFalse(any(ord(c) > 127 for c in final_path.name))
             self.assertFalse(any(ord(c) > 127 for c in expected_dir.name))
 
+    def test_chapter_scope_expansion_preserves_existing_work(self):
+        cfg = load_config("config.yaml")
+        sample_jp = (
+            "第一章　静かな広間\n\n"
+            "エミリアは静かに窓の外を見つめていた。夜明けが近かった。風がカーテンを揺らし、銀髪が淡い光を受けた。\n\n"
+            "第二章　出発\n\n"
+            "重い扉が開き、新しい朝が始まった。エミリアは深く息を吸い込み、石畳の中庭へと一歩踏み出した。"
+        )
+        book = load_text(sample_jp, title="夜明けの王国")
+
+        with tempfile.TemporaryDirectory() as td:
+            proj = Path(td) / "work" / "expand_book"
+            out_docx = Path(td) / "out" / "expand_book.docx"
+            cfg.section("knowledge")["dir"] = str(Path(td) / "kb")
+            cfg.section("glossary")["enabled"] = False
+            fake = FakeOllama()
+
+            # Pass 1: translate ONLY chapter 1 (like user's earlier '1-3' test run)
+            with patch("jlt.pipeline.OllamaClient.from_config", return_value=fake):
+                run_project(cfg=cfg, proj_dir=proj, book=book, chapters_spec="1", out_path=out_docx)
+
+            st = Store(proj / "project.db")
+            self.assertEqual(len(st.chapters()), 1)
+            st.close()
+            calls_after_ch1 = fake.chat_calls
+
+            # Pass 2: now translate ALL chapters (chapters_spec=None, fresh=False)
+            # Must re-ingest BOTH chapters AND preserve Ch.1 chunks without redoing them!
+            with patch("jlt.pipeline.OllamaClient.from_config", return_value=fake):
+                run_project(cfg=cfg, proj_dir=proj, book=book, chapters_spec=None, out_path=out_docx)
+
+            st = Store(proj / "project.db")
+            self.assertEqual(len(st.chapters()), 2)
+            self.assertEqual(st.get_meta("chapters_spec"), "")
+            st.close()
+
+            # Verify DOCX now has BOTH Chapter 1 and Chapter 2
+            d = docx.Document(str(out_docx))
+            heads = [p.text for p in d.paragraphs if p.style.name == "Heading 1"]
+            self.assertGreaterEqual(len([h for h in heads if "Chapter" in h]), 2)
+            # And Ch.1 wasn't redundantly re-translated (calls added roughly equal to 1 chapter, not 2!)
+            calls_for_expansion = fake.chat_calls - calls_after_ch1
+            self.assertLessEqual(calls_for_expansion, calls_after_ch1 + 2)
+
 
 if __name__ == "__main__":
     unittest.main()

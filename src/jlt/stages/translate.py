@@ -298,8 +298,12 @@ def run_translator(
         prev_t1 = store.translations("translate", cfg.translators[0].name)
 
     with model_session(client, translator.model, cfg, role=f"translator:{translator.name}", keep_loaded=keep_loaded) as active:
+        # Prefer a chat-capable model (not translategemma) for glossary-guided book title & filename translation.
+        has_chat_translator = any(t.model.prompt_style != "translategemma" for t in cfg.translators)
+        can_translate_meta = active.prompt_style != "translategemma" or not has_chat_translator
+
         title_jp = store.get_meta("title") or ""
-        if title_jp and has_japanese(title_jp) and not store.get_meta("title_en"):
+        if can_translate_meta and title_jp and has_japanese(title_jp) and not store.get_meta("title_en"):
             try:
                 t_terms = glossary.match_text(title_jp)
                 tres = client.chat(active, title_messages(title_jp, terms=t_terms), temperature=0.2, num_predict=96)
@@ -311,7 +315,7 @@ def run_translator(
                 pass
 
         proj_name = store.get_meta("project_name") or ""
-        if proj_name and has_japanese(proj_name) and not store.get_meta("output_name_en"):
+        if can_translate_meta and proj_name and has_japanese(proj_name) and not store.get_meta("output_name_en"):
             norm_proj = "".join(ch for ch in proj_name if not ch.isspace() and ch != "_")
             norm_title = "".join(ch for ch in title_jp if not ch.isspace() and ch != "_")
             existing_title_en = (store.get_meta("title_en") or "").strip()

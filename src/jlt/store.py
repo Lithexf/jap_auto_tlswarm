@@ -103,6 +103,138 @@ class Store:
                 self.conn.execute("INSERT OR REPLACE INTO meta(key, value) VALUES(?, ?)", (k, None if v is None else str(v)))
         self._blocks = None
 
+    def save_document_preserving_progress(
+        self,
+        *,
+        meta: dict,
+        chapter_titles: list[str | None],
+        blocks: list[SBlock],
+        chunks: list[Chunk],
+    ) -> dict[str, int]:
+        """Re-save document (e.g. when expanding chapter selection) while preserving all matching translations & checkpoints."""
+        old_ch_titles = {r["idx"]: (r["title"] or "") for r in self.conn.execute("SELECT idx, title FROM chapters")}
+        old_ch_en = {
+            (r["title"] or ""): r["title_en"]
+            for r in self.conn.execute("SELECT title, title_en FROM chapters")
+            if r["title_en"]
+        }
+        old_blocks = self.blocks()
+        old_bmap = {b.id: b for b in old_blocks}
+
+        # Map each old block to a stable content key: (chapter_title, kind, jp, occurrence_in_chapter)
+        old_occ: dict[tuple[str, str, str], int] = {}
+        old_bid_to_key: dict[int, tuple[str, str, str, int]] = {}
+        for b in old_blocks:
+            base = (old_ch_titles.get(b.chapter, ""), b.kind, b.jp)
+            n = old_occ.get(base, 0)
+            old_occ[base] = n + 1
+            old_bid_to_key[b.id] = (*base, n)
+
+        saved_translations: dict[tuple[str, str, str, int], list[tuple[str, str, str]]] = {}
+        for r in self.conn.execute("SELECT block_id, stage, variant, text FROM translations"):
+            k = old_bid_to_key.get(r["block_id"])
+            if k is not None:
+                saved_translations.setdefault(k, []).append((r["stage"], r["variant"], r["text"]))
+
+        saved_flags: dict[tuple[str, str, str, int], list[tuple[str, str, str]]] = {}
+        for r in self.conn.execute("SELECT block_id, stage, variant, message FROM flags"):
+            k = old_bid_to_key.get(r["block_id"])
+            if k is not None:
+                saved_flags.setdefault(k, []).append((r["stage"], r["variant"], r["message"]))
+
+        # Map each old chunk by exact (chapter_title, tuple of JP texts) so completed chunk checkpoints survive intact
+        old_chunk_sig: dict[int, tuple[str, tuple[str, ...]]] = {}
+        for c in self.chunks():
+            ch_t = old_ch_titles.get(c.chapter, "")
+            sig = (ch_t, tuple(old_bmap[bid].jp for bid in c.block_ids if bid in old_bmap))
+            old_chunk_sig[c.id] = sig
+
+        saved_progress: dict[tuple[str, tuple[str, ...]], list[tuple[str, str, str, str, float, int, str]]] = {}
+        for r in self.conn.execute(
+            "SELECT chunk_id, stage, variant, config_hash, model, seconds, eval_tokens, updated FROM progress"
+        ):
+            sig = old_chunk_sig.get(r["chunk_id"])
+            if sig is not None:
+                saved_progress.setdefault(sig, []).append(
+                    (r["stage"], r["variant"], r["config_hash"], r["model"], r["seconds"], r["eval_tokens"], r["updated"])
+                )
+
+        saved_glossary = [dict(r) for r in self.conn.execute("SELECT * FROM glossary")]
+        keep_meta: dict[str, str] = {}
+        for mk in ("title_en", "output_name_en", "project_name"):
+            mv = self.get_meta(mk)
+            if mv:
+                keep_meta[mk] = mv
+
+        merged_meta = {**keep_meta, **meta}
+        self.save_document(meta=merged_meta, chapter_titles=chapter_titles, blocks=blocks, chunks=chunks)
+
+        # Re-attach preserved chapter titles, block translations, flags, chunk checkpoints, and glossary
+        new_ch_titles = {idx: (t or "") for idx, t in enumerate(chapter_titles)}
+        new_occ: dict[tuple[str, str, str], int] = {}
+        new_bmap = {b.id: b for b in blocks}
+        restored_blocks: set[int] = set()
+        trans_rows: list[tuple[int, str, str, str]] = []
+        flag_rows: list[tuple[int, str, str, str]] = []
+        for b in blocks:
+            base = (new_ch_titles.get(b.chapter, ""), b.kind, b.jp)
+            n = new_occ.get(base, 0)
+            new_occ[base] = n + 1
+            k = (*base, n)
+            t_list = saved_translations.get(k)
+            if t_list:
+                restored_blocks.add(b.id)
+                for stage, variant, txt in t_list:
+                    trans_rows.append((b.id, stage, variant, txt))
+            f_list = saved_flags.get(k)
+            if f_list:
+                for stage, variant, msg in f_list:
+                    flag_rows.append((b.id, stage, variant, msg))
+
+        prog_rows: list[tuple[int, str, str, str, str, float, int, str]] = []
+        restored_chunks: set[int] = set()
+        for c in chunks:
+            sig = (new_ch_titles.get(c.chapter, ""), tuple(new_bmap[bid].jp for bid in c.block_ids if bid in new_bmap))
+            p_list = saved_progress.get(sig)
+            if p_list and all(bid in restored_blocks for bid in c.block_ids):
+                restored_chunks.add(c.id)
+                for stage, variant, chash, model, secs, toks, upd in p_list:
+                    prog_rows.append((c.id, stage, variant, chash, model, secs, toks, upd))
+
+        with self.conn:
+            for idx, title in enumerate(chapter_titles):
+                en_t = old_ch_en.get(title or "")
+                if en_t:
+                    self.conn.execute("UPDATE chapters SET title_en=? WHERE idx=?", (en_t, idx))
+            if trans_rows:
+                self.conn.executemany(
+                    "INSERT OR REPLACE INTO translations(block_id, stage, variant, text) VALUES(?,?,?,?)",
+                    trans_rows,
+                )
+            if flag_rows:
+                self.conn.executemany(
+                    "INSERT INTO flags(block_id, stage, variant, message) VALUES(?,?,?,?)",
+                    flag_rows,
+                )
+            if prog_rows:
+                self.conn.executemany(
+                    "INSERT OR REPLACE INTO progress(chunk_id, stage, variant, config_hash, model, seconds, eval_tokens, updated) "
+                    "VALUES(?,?,?,?,?,?,?,?)",
+                    prog_rows,
+                )
+            if saved_glossary:
+                self.conn.executemany(
+                    "INSERT OR REPLACE INTO glossary(jp, en, kind, gender, notes, source, locked, count) VALUES(?,?,?,?,?,?,?,?)",
+                    [
+                        (
+                            r["jp"], r["en"], r["kind"], r["gender"], r["notes"],
+                            r["source"], r["locked"], r["count"],
+                        )
+                        for r in saved_glossary
+                    ],
+                )
+        return {"restored_blocks": len(restored_blocks), "restored_chunks": len(restored_chunks)}
+
     def chapters(self) -> list[tuple[int, str | None]]:
         return [(r["idx"], r["title"]) for r in self.conn.execute("SELECT idx, title FROM chapters ORDER BY idx")]
 

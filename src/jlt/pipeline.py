@@ -57,18 +57,36 @@ def ingest_into_store(
     skip_spec: str | None = None,
     fresh: bool = False,
 ) -> dict:
-    if store.is_ingested() and not fresh:
-        return {
-            "chapters": len(store.chapters()),
-            "blocks": len(store.blocks()),
-            "chunks": len(store.chunks()),
-            "chars": sum(len(b.jp) for b in store.blocks() if b.kind != "scene_break"),
-        }
     icfg = cfg.section("ingest")
+    eff_chapters = (chapters_spec or icfg.get("chapters") or "").strip()
+    eff_skip = (skip_spec or icfg.get("skip") or "").strip()
+
+    migrating = False
+    if store.is_ingested() and not fresh:
+        prev_chapters = (store.get_meta("chapters_spec") or "").strip()
+        prev_skip = (store.get_meta("skip_spec") or "").strip()
+        if prev_chapters == eff_chapters and prev_skip == eff_skip:
+            return {
+                "chapters": len(store.chapters()),
+                "blocks": len(store.blocks()),
+                "chunks": len(store.chunks()),
+                "chars": sum(len(b.jp) for b in store.blocks() if b.kind != "scene_break"),
+            }
+        migrating = True
+        events.log_ui(
+            log,
+            "STAGE",
+            "Chapter selection changed (chapters: '%s' -> '%s', skip: '%s' -> '%s') — re-ingesting full selection while preserving completed work...",
+            prev_chapters or "all",
+            eff_chapters or "all",
+            prev_skip or "none",
+            eff_skip or "none",
+        )
+
     book = select_chapters(
         book,
-        chapters_spec or icfg.get("chapters"),
-        skip_spec=skip_spec or icfg.get("skip"),
+        eff_chapters or None,
+        skip_spec=eff_skip or None,
         skip_title_regex=icfg.get("skip_title_regex"),
         min_chapter_chars=int(icfg.get("min_chapter_chars", 0) or 0) if len(book.chapters) > 1 else 0,
     )
@@ -89,10 +107,25 @@ def ingest_into_store(
         "title": book.title,
         "author": book.author or "",
         "source": book.source,
-        "chapters_spec": chapters_spec or "",
-        "skip_spec": skip_spec or "",
+        "chapters_spec": eff_chapters,
+        "skip_spec": eff_skip,
     }
-    store.save_document(meta=meta, chapter_titles=titles, blocks=blocks, chunks=chunks)
+    if migrating:
+        res = store.save_document_preserving_progress(meta=meta, chapter_titles=titles, blocks=blocks, chunks=chunks)
+        # Re-scan newly added chapters for glossary terms (existing locked & mined terms are kept!)
+        store.set_meta("glossary_built", "0")
+        events.log_ui(
+            log,
+            "STAGE",
+            "Re-ingested %d chapter(s) (%d blocks, %d chunks): preserved %d already-translated block(s) & %d completed chunk(s) from previous pass.",
+            len(titles),
+            len(blocks),
+            len(chunks),
+            res["restored_blocks"],
+            res["restored_chunks"],
+        )
+    else:
+        store.save_document(meta=meta, chapter_titles=titles, blocks=blocks, chunks=chunks)
     return {
         "chapters": len(titles),
         "blocks": len(blocks),
@@ -130,6 +163,16 @@ def _ensure_glossary(
 
     if glossary_path.exists() and not rebuild and store.get_meta("glossary_built") == "1":
         gl = Glossary.load_yaml(glossary_path)
+        user_file = cfg.resolve_path(gcfg.get("user_file"))
+        if user_file and user_file.exists():
+            added_u = 0
+            for t in Glossary.load_yaml(user_file, force_locked=True).all():
+                if t.jp not in gl.terms or gl.terms[t.jp].en != t.en or not gl.terms[t.jp].locked:
+                    gl.upsert(t, prefer_existing_locked=False)
+                    added_u += 1
+            if added_u:
+                gl.save_yaml(glossary_path)
+                events.log_ui(log, "GLOSSARY", "Merged %d locked term(s) from %s into project glossary.", added_u, user_file.name)
         gl.save_store(store)
         console.print(f"[green]✓[/green] Glossary loaded from [bold]{glossary_path.name}[/bold] ({len(gl)} terms).")
         events.skip_stage("Glossary Mining")

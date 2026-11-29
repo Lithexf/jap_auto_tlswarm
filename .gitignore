@@ -5,6 +5,7 @@ __pycache__/
 packages/wheels/
 work/
 output/
+logs/
 ui/*/bin/
 ui/*/obj/
 ui/dist/

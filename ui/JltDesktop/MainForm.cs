@@ -73,6 +73,11 @@ public sealed class MainForm : Form
     private readonly System.Windows.Forms.Timer _clockTimer = new();
     private bool _telemetryBusy;
     private readonly List<(string Time, string Level, string Msg)> _logHistory = new();
+    private readonly string _logsDir;
+    private string? _sessionLogPath;
+    private StreamWriter? _sessionLogWriter;
+    private StreamWriter? _latestLogWriter;
+    private readonly object _logFileLock = new();
     private string? _selectedFile;
     private bool _isDraggingOver;
 
@@ -166,9 +171,12 @@ public sealed class MainForm : Form
     private readonly Button _btnOpenFile = new();
     private readonly Button _btnOpenFolder = new();
 
-    public MainForm(string repoRoot)
+    public MainForm(string repoRoot, bool enableFileLogging = true)
     {
         _bridge = new PythonBridge(repoRoot);
+        _logsDir = Path.Combine(repoRoot, "logs");
+        if (enableFileLogging)
+            InitSessionLogFiles();
         _bridge.OnEvent += evt => BeginInvoke(() => HandleEvent(evt));
         _bridge.OnLog += (lvl, msg) => BeginInvoke(() => AppendLog(lvl, msg));
         _bridge.OnExited += code => BeginInvoke(() => HandleProcessExited(code));
@@ -226,6 +234,7 @@ public sealed class MainForm : Form
         };
         FormClosed += (_, _) =>
         {
+            CloseSessionLogFiles();
             _fontNormal.Dispose();
             _fontBold.Dispose();
             _fontSmall.Dispose();
@@ -234,6 +243,58 @@ public sealed class MainForm : Form
             _fontMonoBold.Dispose();
             _fontMono.Dispose();
         };
+    }
+
+    private void InitSessionLogFiles()
+    {
+        try
+        {
+            Directory.CreateDirectory(_logsDir);
+            var stamp = DateTime.Now.ToString("yyyyMMdd_HHmmss");
+            _sessionLogPath = Path.Combine(_logsDir, $"gui_{stamp}.log");
+            var latestPath = Path.Combine(_logsDir, "latest_gui.log");
+
+            var utf8 = new System.Text.UTF8Encoding(encoderShouldEmitUTF8Identifier: false);
+            _sessionLogWriter = new StreamWriter(
+                new FileStream(_sessionLogPath, FileMode.Create, FileAccess.Write, FileShare.ReadWrite), utf8)
+            { AutoFlush = true };
+            _latestLogWriter = new StreamWriter(
+                new FileStream(latestPath, FileMode.Create, FileAccess.Write, FileShare.ReadWrite), utf8)
+            { AutoFlush = true };
+
+            var header = $"=== JP-EN Book Translator GUI Session started {DateTime.Now:yyyy-MM-dd HH:mm:ss} ===";
+            _sessionLogWriter.WriteLine(header);
+            _latestLogWriter.WriteLine(header);
+
+            // Keep the 30 most recent GUI session logs so logs/ stays tidy.
+            foreach (var old in Directory.GetFiles(_logsDir, "gui_*.log").OrderByDescending(f => f).Skip(30))
+            {
+                try { File.Delete(old); } catch { }
+            }
+        }
+        catch { }
+    }
+
+    private void CloseSessionLogFiles()
+    {
+        lock (_logFileLock)
+        {
+            try { _sessionLogWriter?.Dispose(); } catch { }
+            try { _latestLogWriter?.Dispose(); } catch { }
+            _sessionLogWriter = null;
+            _latestLogWriter = null;
+        }
+    }
+
+    private void WriteLogToFiles(string fullTimestamp, string normLevel, string message)
+    {
+        if (_sessionLogWriter == null && _latestLogWriter == null) return;
+        var line = $"[{fullTimestamp}] [{normLevel}] {message}";
+        lock (_logFileLock)
+        {
+            try { _sessionLogWriter?.WriteLine(line); } catch { }
+            try { _latestLogWriter?.WriteLine(line); } catch { }
+        }
     }
 
     private int S(int px96) => (int)Math.Round(px96 * (DeviceDpi / 96.0));
@@ -866,6 +927,13 @@ public sealed class MainForm : Form
             Padding = new Padding(0)
         };
 
+        var btnOpenLogs = new Button { Text = "Open Logs", AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink, Padding = new Padding(6, 0, 6, 0), Margin = new Padding(3, 1, 3, 1) };
+        btnOpenLogs.Click += (_, _) =>
+        {
+            Directory.CreateDirectory(_logsDir);
+            OpenPath(_logsDir);
+        };
+
         var btnClear = new Button { Text = "Clear", AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink, Padding = new Padding(6, 0, 6, 0), Margin = new Padding(3, 1, 0, 1) };
         btnClear.Click += (_, _) => { _logHistory.Clear(); _rtbLogs.Clear(); };
 
@@ -894,7 +962,7 @@ public sealed class MainForm : Form
 
         var lblFilter = new Label { Text = "Filter:", AutoSize = true, Margin = new Padding(6, 5, 2, 1) };
 
-        bar.Controls.AddRange(new Control[] { btnClear, btnCopy, _chkAutoScroll, _cmbLogFilter, lblFilter });
+        bar.Controls.AddRange(new Control[] { btnClear, btnCopy, btnOpenLogs, _chkAutoScroll, _cmbLogFilter, lblFilter });
 
         _rtbLogs.Dock = DockStyle.Fill;
         _rtbLogs.ReadOnly = true;
@@ -1680,8 +1748,10 @@ public sealed class MainForm : Form
 
     private void AppendLog(string level, string message)
     {
-        var ts = DateTime.Now.ToString("HH:mm:ss");
+        var now = DateTime.Now;
+        var ts = now.ToString("HH:mm:ss");
         var norm = level.ToUpperInvariant();
+        WriteLogToFiles(now.ToString("yyyy-MM-dd HH:mm:ss"), norm, message);
         _logHistory.Add((ts, norm, message));
         if (_logHistory.Count > 15000) _logHistory.RemoveRange(0, 1000);
         if (!MatchesLogFilter(norm))
