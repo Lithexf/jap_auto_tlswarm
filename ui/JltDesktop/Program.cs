@@ -10,7 +10,7 @@ internal static class Program
             using var mon = new SystemMonitor();
             Thread.Sleep(600);
             var s = mon.Sample();
-            Console.WriteLine($"GPU={s.GpuName} | RAM={s.RamUsedGb:F1}/{s.RamTotalGb:F1} GB ({s.RamPct:F0}%) | GPU={s.GpuPct:F0}% | VRAM={s.VramUsedGb:F1}/{s.VramTotalGb:F1} GB ({s.VramPct:F0}%)");
+            Console.WriteLine($"GPU={s.GpuName} | CPU={s.CpuPct:F0}% | RAM={s.RamUsedGb:F1}/{s.RamTotalGb:F1} GB ({s.RamPct:F0}%) | GPU={s.GpuPct:F0}% | VRAM={s.VramUsedGb:F1}/{s.VramTotalGb:F1} GB ({s.VramPct:F0}%)");
             return;
         }
         if (args.Contains("--test-layout"))

@@ -470,6 +470,15 @@ def build_glossary(
                 len(added),
                 f" — {preview}" if preview else "",
             )
+            if added:
+                cur_locked = sum(1 for t in glossary.terms.values() if t.locked)
+                events.emit(
+                    "learning",
+                    stage="glossary",
+                    book_terms=len(glossary),
+                    mined_terms=len(glossary) - cur_locked,
+                    locked_terms=cur_locked,
+                )
         except (OllamaError, ValueError) as exc:
             log.warning("Glossary classify batch %d/%d failed: %s", b_idx, len(batches), exc)
         done += 1
@@ -506,6 +515,15 @@ def build_glossary(
                 len(added),
                 f" — {preview}" if preview else "",
             )
+            if added:
+                cur_locked = sum(1 for t in glossary.terms.values() if t.locked)
+                events.emit(
+                    "learning",
+                    stage="glossary",
+                    book_terms=len(glossary),
+                    mined_terms=len(glossary) - cur_locked,
+                    locked_terms=cur_locked,
+                )
         except (OllamaError, ValueError) as exc:
             log.warning("Glossary extract passage %d/%d failed: %s", p_idx, len(passages), exc)
         done += 1
@@ -535,5 +553,12 @@ def build_glossary(
         locked_n,
         len(kept) - locked_n,
         glossary_path.name,
+    )
+    events.emit(
+        "learning",
+        stage="glossary",
+        book_terms=len(kept),
+        mined_terms=len(kept) - locked_n,
+        locked_terms=locked_n,
     )
     return glossary

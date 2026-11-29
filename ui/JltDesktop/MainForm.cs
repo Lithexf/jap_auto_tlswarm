@@ -104,6 +104,7 @@ public sealed class MainForm : Form
     private readonly Font _fontSmall = new("Segoe UI", 8.5f);
     private readonly Font _fontSmallBold = new("Segoe UI", 8.5f, FontStyle.Bold);
     private readonly Font _fontDropTitle = new("Segoe UI", 9.5f, FontStyle.Bold);
+    private readonly Font _fontStartBtn = new("Segoe UI", 9.5f, FontStyle.Bold);
     private readonly Font _fontMonoBold = new("Consolas", 8.75f, FontStyle.Bold);
     private readonly Font _fontMono = new("Consolas", 8.5f);
 
@@ -124,8 +125,23 @@ public sealed class MainForm : Form
     private bool _jobPausedByBudget;
     private double? _sessionBudgetSec;
 
+    // Live learning state (this pass + local KB totals)
+    private int _passBookTerms;
+    private int _passMinedTerms;
+    private int _passKbTermsAdded;
+    private int _passKbTermsRefined;
+    private int _passKbTermsVerified;
+    private int _passKbPhrasesAdded;
+    private int _passKbPhrasesRefined;
+    private int _passKbPhrasesVerified;
+    private bool _passKbCommitted;
+    private int _kbTotalTerms;
+    private int _kbTotalPhrases;
+
     // Header & Telemetry
     private readonly Label _lblOllamaStatus = new();
+    private readonly Label _lblCpuText = new();
+    private readonly SimpleBar _barCpu = new();
     private readonly Label _lblRamText = new();
     private readonly SimpleBar _barRam = new();
     private readonly Label _lblGpuText = new();
@@ -159,6 +175,7 @@ public sealed class MainForm : Form
     private readonly SimpleBar _barStage = new();
     private readonly Label _lblTotalTime = new();
     private readonly Label _lblMetrics = new();
+    private readonly Label _lblLearned = new();
 
     // Logs
     private readonly RichTextBox _rtbLogs = new();
@@ -206,6 +223,9 @@ public sealed class MainForm : Form
         ResumeLayout(true);
 
         LoadGlossaries();
+        LoadInitialKnowledgeCounts();
+        UpdateLearnedLabel();
+        UpdateRunButtons();
         UpdateOutputButtons();
 
         SizeChanged += (_, _) => OnFormResized();
@@ -240,6 +260,7 @@ public sealed class MainForm : Form
             _fontSmall.Dispose();
             _fontSmallBold.Dispose();
             _fontDropTitle.Dispose();
+            _fontStartBtn.Dispose();
             _fontMonoBold.Dispose();
             _fontMono.Dispose();
         };
@@ -361,6 +382,7 @@ public sealed class MainForm : Form
         _pnlTopBar.Height = Math.Max(S(28), topFlowH + S(2));
 
         // 2. System Usage
+        _barCpu.Height = barH;
         _barRam.Height = barH;
         _barGpu.Height = barH;
         _barVram.Height = barH;
@@ -378,7 +400,7 @@ public sealed class MainForm : Form
         _stepStrip.Height = stepH;
         _barOverall.Height = barH;
         _barStage.Height = barH;
-        _grpProgress.Height = gbHeader + stepH + (lineH + S(2)) + (barH + S(4)) * 2 + (monoH + S(2)) * 2 + S(8);
+        _grpProgress.Height = gbHeader + stepH + (lineH + S(2)) + (barH + S(4)) * 2 + (monoH + S(2)) * 3 + S(8);
 
         // Always reserve generous space for Live Logs + Output Files so Outputs is NEVER cut off.
         int naturalTopH = _pnlTopBar.Height + _grpTelemetry.Height + _grpInput.Height + _grpProgress.Height;
@@ -479,8 +501,14 @@ public sealed class MainForm : Form
 
         CheckControlInside("TopBar/TimeLimit", _cmbTimeLimit, 50, 18);
         CheckControlInside("TopBar/GpuCap", _cmbGpuCap, 80, 18);
-        CheckControlInside("Input/StartBtn", _btnStart, 70, 20);
+        CheckControlInside("Telemetry/CpuBar", _barCpu, 40, 14);
+        CheckControlInside("Telemetry/RamBar", _barRam, 40, 14);
+        CheckControlInside("Telemetry/GpuBar", _barGpu, 40, 14);
+        CheckControlInside("Telemetry/VramBar", _barVram, 40, 14);
+        CheckControlInside("Input/StartBtn", _btnStart, 110, 24);
         CheckControlInside("Input/StopBtn", _btnStop, 40, 20);
+        if (_lblLearned.Width < 150 || _lblLearned.Height < 12)
+            issues.Add($"Progress/LearnedLabel too small: {_lblLearned.Width}x{_lblLearned.Height}");
         CheckControlInside("LogsGroup", _grpLogs, 200, 75);
         CheckControlInside("LogsBox", _rtbLogs, 200, 36);
         CheckControlInside("OutputsGroup", _grpOutputs, 200, 90);
@@ -666,14 +694,18 @@ public sealed class MainForm : Form
     private Control BuildTelemetryGroup()
     {
         var box = new GroupBox { Text = "System Usage", Height = 64, Padding = new Padding(8, 2, 8, 5) };
-        var grid = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 4, RowCount = 2 };
-        grid.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 27));
-        grid.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 21));
-        grid.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 29));
-        grid.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 23));
+        var grid = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 5, RowCount = 2 };
+        grid.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 16)); // CPU
+        grid.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 23)); // RAM
+        grid.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 16)); // GPU
+        grid.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 26)); // VRAM
+        grid.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 19)); // GPU Name
         grid.RowStyles.Add(new RowStyle(SizeType.Percent, 48));
         grid.RowStyles.Add(new RowStyle(SizeType.Percent, 52));
 
+        _lblCpuText.Text = "CPU: -";
+        _lblCpuText.Dock = DockStyle.Fill;
+        _lblCpuText.AutoEllipsis = true;
         _lblRamText.Text = "RAM: -";
         _lblRamText.Dock = DockStyle.Fill;
         _lblRamText.AutoEllipsis = true;
@@ -690,25 +722,30 @@ public sealed class MainForm : Form
         _lblGpuName.TextAlign = ContentAlignment.MiddleRight;
         _lblGpuName.AutoEllipsis = true;
 
+        _barCpu.Dock = DockStyle.Fill;
+        _barCpu.Font = _fontSmall;
+        _barCpu.Margin = new Padding(0, 1, 8, 1);
         _barRam.Dock = DockStyle.Fill;
         _barRam.Font = _fontSmall;
-        _barRam.Margin = new Padding(0, 1, 10, 1);
+        _barRam.Margin = new Padding(0, 1, 8, 1);
         _barGpu.Dock = DockStyle.Fill;
         _barGpu.Font = _fontSmall;
-        _barGpu.Margin = new Padding(0, 1, 10, 1);
+        _barGpu.Margin = new Padding(0, 1, 8, 1);
         _barVram.Dock = DockStyle.Fill;
         _barVram.Font = _fontSmall;
-        _barVram.Margin = new Padding(0, 1, 10, 1);
+        _barVram.Margin = new Padding(0, 1, 8, 1);
 
-        grid.Controls.Add(_lblRamText, 0, 0);
-        grid.Controls.Add(_lblGpuText, 1, 0);
-        grid.Controls.Add(_lblVramText, 2, 0);
-        grid.Controls.Add(_lblGpuName, 3, 0);
+        grid.Controls.Add(_lblCpuText, 0, 0);
+        grid.Controls.Add(_lblRamText, 1, 0);
+        grid.Controls.Add(_lblGpuText, 2, 0);
+        grid.Controls.Add(_lblVramText, 3, 0);
+        grid.Controls.Add(_lblGpuName, 4, 0);
         grid.SetRowSpan(_lblGpuName, 2);
 
-        grid.Controls.Add(_barRam, 0, 1);
-        grid.Controls.Add(_barGpu, 1, 1);
-        grid.Controls.Add(_barVram, 2, 1);
+        grid.Controls.Add(_barCpu, 0, 1);
+        grid.Controls.Add(_barRam, 1, 1);
+        grid.Controls.Add(_barGpu, 2, 1);
+        grid.Controls.Add(_barVram, 3, 1);
 
         box.Controls.Add(grid);
         return box;
@@ -792,27 +829,34 @@ public sealed class MainForm : Form
         _chkFresh.AutoSize = true;
         _chkFresh.Margin = new Padding(0, 5, 8, 2);
 
-        _btnStart.Text = "Start Translation";
+        _btnStart.Text = "▶  Start Translation";
+        _btnStart.Font = _fontStartBtn;
         _btnStart.AutoSize = true;
         _btnStart.AutoSizeMode = AutoSizeMode.GrowAndShrink;
-        _btnStart.Padding = new Padding(7, 1, 7, 1);
-        _btnStart.Margin = new Padding(0, 1, 4, 2);
+        _btnStart.MinimumSize = new Size(146, 28);
+        _btnStart.FlatStyle = FlatStyle.Flat;
+        _btnStart.FlatAppearance.BorderSize = 1;
+        _btnStart.FlatAppearance.MouseOverBackColor = Color.FromArgb(30, 152, 78);
+        _btnStart.FlatAppearance.MouseDownBackColor = Color.FromArgb(19, 108, 55);
+        _btnStart.Padding = new Padding(11, 2, 11, 2);
+        _btnStart.Margin = new Padding(4, 0, 6, 2);
+        _btnStart.Cursor = Cursors.Hand;
         _btnStart.Enabled = false;
         _btnStart.Click += (_, _) => LaunchJob(glossaryOnly: false);
 
         _btnGlossaryOnly.Text = "Mine Glossary";
         _btnGlossaryOnly.AutoSize = true;
         _btnGlossaryOnly.AutoSizeMode = AutoSizeMode.GrowAndShrink;
-        _btnGlossaryOnly.Padding = new Padding(5, 1, 5, 1);
-        _btnGlossaryOnly.Margin = new Padding(0, 1, 4, 2);
+        _btnGlossaryOnly.Padding = new Padding(6, 2, 6, 2);
+        _btnGlossaryOnly.Margin = new Padding(0, 2, 4, 2);
         _btnGlossaryOnly.Enabled = false;
         _btnGlossaryOnly.Click += (_, _) => LaunchJob(glossaryOnly: true);
 
         _btnStop.Text = "Stop";
         _btnStop.AutoSize = true;
         _btnStop.AutoSizeMode = AutoSizeMode.GrowAndShrink;
-        _btnStop.Padding = new Padding(7, 1, 7, 1);
-        _btnStop.Margin = new Padding(0, 1, 0, 2);
+        _btnStop.Padding = new Padding(7, 2, 7, 2);
+        _btnStop.Margin = new Padding(0, 2, 0, 2);
         _btnStop.Enabled = false;
         _btnStop.Click += async (_, _) => await _bridge.StopAsync();
 
@@ -846,14 +890,15 @@ public sealed class MainForm : Form
             "Editorial Pass"
         });
 
-        var grid = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 2, RowCount = 5 };
+        var grid = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 2, RowCount = 6 };
         grid.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
         grid.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
-        grid.RowStyles.Add(new RowStyle(SizeType.Percent, 19)); // Status + Model
-        grid.RowStyles.Add(new RowStyle(SizeType.Percent, 22)); // Overall bar
-        grid.RowStyles.Add(new RowStyle(SizeType.Percent, 22)); // Stage bar
-        grid.RowStyles.Add(new RowStyle(SizeType.Percent, 19)); // Total Elapsed & ETA / Budget
-        grid.RowStyles.Add(new RowStyle(SizeType.Percent, 18)); // Stage metrics
+        grid.RowStyles.Add(new RowStyle(SizeType.Percent, 16)); // Status + Model
+        grid.RowStyles.Add(new RowStyle(SizeType.Percent, 19)); // Overall bar
+        grid.RowStyles.Add(new RowStyle(SizeType.Percent, 19)); // Stage bar
+        grid.RowStyles.Add(new RowStyle(SizeType.Percent, 16)); // Total Elapsed & ETA / Budget
+        grid.RowStyles.Add(new RowStyle(SizeType.Percent, 15)); // Stage metrics
+        grid.RowStyles.Add(new RowStyle(SizeType.Percent, 15)); // Learned this pass + KB total
 
         var infoRow = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 2, RowCount = 1, Margin = new Padding(0) };
         infoRow.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 58));
@@ -907,6 +952,15 @@ public sealed class MainForm : Form
         _lblMetrics.AutoEllipsis = true;
         grid.Controls.Add(_lblMetrics, 0, 4);
         grid.SetColumnSpan(_lblMetrics, 2);
+
+        _lblLearned.Text = "Learned This Pass: 0 terms, 0 phrases  |  KB Total: 0 terms, 0 phrases";
+        _lblLearned.Font = _fontMono;
+        _lblLearned.ForeColor = Color.FromArgb(30, 95, 60);
+        _lblLearned.Dock = DockStyle.Fill;
+        _lblLearned.TextAlign = ContentAlignment.MiddleLeft;
+        _lblLearned.AutoEllipsis = true;
+        grid.Controls.Add(_lblLearned, 0, 5);
+        grid.SetColumnSpan(_lblLearned, 2);
 
         // Fill first, then Top so stepStrip stays cleanly at top.
         box.Controls.Add(grid);
@@ -1143,6 +1197,10 @@ public sealed class MainForm : Form
             var s = await Task.Run(() => _sysMon.Sample());
             if (IsDisposed) return;
 
+            _lblCpuText.Text = $"CPU: {s.CpuPct:F0}%";
+            _barCpu.Value = s.CpuPct;
+            _barCpu.FillColor = s.CpuPct >= 90 ? Color.FromArgb(200, 50, 50) : (s.CpuPct >= 75 ? Color.FromArgb(205, 140, 20) : Color.FromArgb(0, 132, 142));
+
             _lblRamText.Text = $"RAM: {s.RamUsedGb:F1} / {s.RamTotalGb:F1} GB ({s.RamPct:F0}%)";
             _barRam.Value = s.RamPct;
             _barRam.FillColor = s.RamPct >= 90 ? Color.FromArgb(200, 50, 50) : (s.RamPct >= 75 ? Color.FromArgb(205, 140, 20) : Color.FromArgb(40, 120, 210));
@@ -1313,6 +1371,17 @@ public sealed class MainForm : Form
         _lastStageEtaSec = null;
         _lastTotalEtaSec = glossaryOnly ? null : _lastInspectEstSec;
         _lastTotalEtaAtUtc = now;
+        _passBookTerms = 0;
+        _passMinedTerms = 0;
+        _passKbTermsAdded = 0;
+        _passKbTermsRefined = 0;
+        _passKbTermsVerified = 0;
+        _passKbPhrasesAdded = 0;
+        _passKbPhrasesRefined = 0;
+        _passKbPhrasesVerified = 0;
+        _passKbCommitted = false;
+        LoadInitialKnowledgeCounts();
+        UpdateLearnedLabel();
         _clockTimer.Start();
         UpdateTimingLabels();
 
@@ -1551,6 +1620,29 @@ public sealed class MainForm : Form
                 }
                 UpdateTimingLabels();
                 AppendLog("STAGE", $"Finished stage: {StageDisplayName(label)}");
+                break;
+            }
+            case "learning":
+            {
+                var stage = GetStr(d, "stage");
+                if (stage == "glossary")
+                {
+                    _passBookTerms = GetInt(d, "book_terms");
+                    _passMinedTerms = GetInt(d, "mined_terms");
+                }
+                else if (stage == "kb")
+                {
+                    _passKbTermsAdded = GetInt(d, "terms_added");
+                    _passKbTermsRefined = GetInt(d, "terms_refined");
+                    _passKbTermsVerified = GetInt(d, "terms_verified");
+                    _passKbPhrasesAdded = GetInt(d, "phrases_added");
+                    _passKbPhrasesRefined = GetInt(d, "phrases_refined");
+                    _passKbPhrasesVerified = GetInt(d, "phrases_verified");
+                    _kbTotalTerms = GetInt(d, "kb_terms_total");
+                    _kbTotalPhrases = GetInt(d, "kb_phrases_total");
+                    _passKbCommitted = true;
+                }
+                UpdateLearnedLabel();
                 break;
             }
             case "output":
@@ -1816,13 +1908,92 @@ public sealed class MainForm : Form
         }
     }
 
+    private void LoadInitialKnowledgeCounts()
+    {
+        var kbDir = Path.Combine(_bridge.RepoRoot, "data", "knowledge");
+        _kbTotalTerms = CountYamlJpEntries(Path.Combine(kbDir, "learned_glossary.yaml"));
+        _kbTotalPhrases = CountYamlJpEntries(Path.Combine(kbDir, "phrase_memory.yaml"));
+    }
+
+    private static int CountYamlJpEntries(string yamlPath)
+    {
+        try
+        {
+            if (!File.Exists(yamlPath)) return 0;
+            int count = 0;
+            foreach (var line in File.ReadLines(yamlPath))
+            {
+                if (line.StartsWith("- jp:", StringComparison.Ordinal))
+                    count++;
+            }
+            return count;
+        }
+        catch
+        {
+            return 0;
+        }
+    }
+
+    private void UpdateLearnedLabel()
+    {
+        if (IsDisposed) return;
+
+        string kbSuffix = $"KB Total: {_kbTotalTerms:N0} terms, {_kbTotalPhrases:N0} phrases";
+        if (_passKbCommitted)
+        {
+            int totalRefined = _passKbTermsRefined + _passKbPhrasesRefined;
+            int totalAdded = _passKbTermsAdded + _passKbPhrasesAdded;
+            if (totalAdded > 0 || totalRefined > 0)
+            {
+                string refNote = totalRefined > 0 ? $" ({totalRefined:N0} refined, 3-AI verified)" : " (3-AI verified)";
+                _lblLearned.Text = $"Learned This Pass: +{_passKbTermsAdded:N0} terms, +{_passKbPhrasesAdded:N0} phrases{refNote}  |  {kbSuffix}";
+                _lblLearned.Font = _fontMonoBold;
+                _lblLearned.ForeColor = Color.FromArgb(20, 110, 52);
+            }
+            else
+            {
+                _lblLearned.Text = $"Learned This Pass: +0 new terms, +0 new phrases (verified in KB)  |  {kbSuffix}";
+                _lblLearned.Font = _fontMono;
+                _lblLearned.ForeColor = Color.FromArgb(55, 95, 65);
+            }
+        }
+        else if (_passBookTerms > 0)
+        {
+            string minedPart = _passMinedTerms > 0
+                ? $"{_passMinedTerms:N0} new book terms mined ({_passBookTerms:N0} active)"
+                : $"{_passBookTerms:N0} book terms loaded";
+            _lblLearned.Text = $"Learned This Pass: {minedPart} — KB sync at pass end  |  {kbSuffix}";
+            _lblLearned.Font = _fontMono;
+            _lblLearned.ForeColor = Color.FromArgb(20, 100, 95);
+        }
+        else
+        {
+            _lblLearned.Text = $"Learned This Pass: 0 terms, 0 phrases  |  {kbSuffix}";
+            _lblLearned.Font = _fontMono;
+            _lblLearned.ForeColor = Color.FromArgb(65, 85, 70);
+        }
+    }
+
     // Helpers
     private void UpdateRunButtons()
     {
         bool busy = _bridge.IsRunning;
         bool hasFile = !string.IsNullOrEmpty(_selectedFile);
-        _btnStart.Enabled = hasFile && !busy;
-        _btnGlossaryOnly.Enabled = hasFile && !busy;
+        bool canStart = hasFile && !busy;
+        _btnStart.Enabled = canStart;
+        if (canStart)
+        {
+            _btnStart.BackColor = Color.FromArgb(24, 132, 68);
+            _btnStart.ForeColor = Color.White;
+            _btnStart.FlatAppearance.BorderColor = Color.FromArgb(17, 94, 48);
+        }
+        else
+        {
+            _btnStart.BackColor = Color.FromArgb(214, 222, 217);
+            _btnStart.ForeColor = Color.FromArgb(100, 110, 104);
+            _btnStart.FlatAppearance.BorderColor = Color.FromArgb(170, 182, 174);
+        }
+        _btnGlossaryOnly.Enabled = canStart;
         _btnBench.Enabled = !busy;
         _btnStop.Enabled = busy;
         _cmbTimeLimit.Enabled = !busy;

@@ -285,6 +285,14 @@ def _ensure_glossary(
         console.print(f"[green]✓[/green] Glossary loaded from [bold]{glossary_path.name}[/bold] ({len(gl)} terms).")
         events.skip_stage("Glossary Mining")
         events.emit("output", kind="glossary", path=str(glossary_path), label=f"Glossary ({len(gl)} terms)")
+        cached_locked = sum(1 for t in gl.all() if t.locked)
+        events.emit(
+            "learning",
+            stage="glossary",
+            book_terms=len(gl),
+            mined_terms=len(gl) - cached_locked,
+            locked_terms=cached_locked,
+        )
         return gl, False
 
     spec = cfg.model(gcfg["model"])
@@ -633,6 +641,18 @@ def run_project(
                         lstats.total_terms,
                         lstats.total_phrases,
                     )
+                events.emit(
+                    "learning",
+                    stage="kb",
+                    terms_added=lstats.terms_added,
+                    terms_refined=lstats.terms_refined,
+                    terms_verified=lstats.terms_verified,
+                    phrases_added=lstats.phrases_added,
+                    phrases_refined=lstats.phrases_refined,
+                    phrases_verified=lstats.phrases_verified,
+                    kb_terms_total=lstats.total_terms,
+                    kb_phrases_total=lstats.total_phrases,
+                )
             except Exception as exc:
                 log.warning("Partial KB harvest skipped: %s", exc)
         msg = (
@@ -837,6 +857,18 @@ def export_project(
                     console.print(f"[cyan]✓ {msg}[/cyan]")
                 events.emit("output", kind="kb_phrases", path=str(active_kb.phrases_yaml_path), label=f"Phrase Memory ({lstats.total_phrases} phrases)")
                 events.emit("output", kind="kb_glossary", path=str(active_kb.glossary_yaml_path), label=f"Learned Glossary ({lstats.total_terms} terms)")
+                events.emit(
+                    "learning",
+                    stage="kb",
+                    terms_added=lstats.terms_added,
+                    terms_refined=lstats.terms_refined,
+                    terms_verified=lstats.terms_verified,
+                    phrases_added=lstats.phrases_added,
+                    phrases_refined=lstats.phrases_refined,
+                    phrases_verified=lstats.phrases_verified,
+                    kb_terms_total=lstats.total_terms,
+                    kb_phrases_total=lstats.total_phrases,
+                )
         finally:
             if owns_kb and active_kb is not None:
                 active_kb.close()

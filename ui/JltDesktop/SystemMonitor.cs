@@ -3,6 +3,7 @@ using System.Runtime.InteropServices;
 namespace JltDesktop;
 
 public sealed record SystemStats(
+    double CpuPct,
     double RamUsedGb,
     double RamTotalGb,
     double RamPct,
@@ -15,6 +16,7 @@ public sealed record SystemStats(
 
 /// <summary>
 /// Live, zero-dependency Windows hardware monitor:
+/// - Total CPU utilization % via Win32 GetSystemTimes delta
 /// - System RAM via Win32 GlobalMemoryStatusEx
 /// - GPU name & 64-bit dedicated VRAM capacity via DXGI (works on Intel Arc B580, NVIDIA, AMD)
 /// - Live GPU engine utilization % & dedicated VRAM usage via Windows PDH counters (Task Manager formula)
@@ -27,6 +29,11 @@ public sealed class SystemMonitor : IDisposable
     private readonly string? _luidToken;
     private readonly double _vramTotalGb;
 
+    private ulong _prevIdleTicks;
+    private ulong _prevKernelTicks;
+    private ulong _prevUserTicks;
+    private bool _hasPrevCpu;
+
     private IntPtr _pdhQuery;
     private IntPtr _gpuEngineCounter;
     private IntPtr _gpuMemCounter;
@@ -36,11 +43,13 @@ public sealed class SystemMonitor : IDisposable
     public SystemMonitor()
     {
         (_gpuName, _luidToken, _vramTotalGb) = DetectPrimaryGpu();
+        InitCpuBaseline();
         InitPdh();
     }
 
     public SystemStats Sample()
     {
+        var cpuPct = ReadCpu();
         var (ramUsed, ramTotal, ramPct) = ReadRam();
         var (gpuPct, vramUsed) = ReadGpuPdh();
 
@@ -48,6 +57,7 @@ public sealed class SystemMonitor : IDisposable
         double vramPct = vramTotal > 0 ? Math.Clamp(vramUsed / vramTotal * 100.0, 0.0, 100.0) : 0.0;
 
         return new SystemStats(
+            Math.Round(Math.Clamp(cpuPct, 0.0, 100.0), 0),
             Math.Round(ramUsed, 1),
             Math.Round(ramTotal, 1),
             Math.Round(ramPct, 0),
@@ -58,6 +68,55 @@ public sealed class SystemMonitor : IDisposable
             _gpuName
         );
     }
+
+    // ── CPU (GetSystemTimes) ───────────────────────────────────────────────────
+    private void InitCpuBaseline()
+    {
+        if (GetSystemTimes(out var idle, out var kernel, out var user))
+        {
+            _prevIdleTicks = ToUInt64(idle);
+            _prevKernelTicks = ToUInt64(kernel);
+            _prevUserTicks = ToUInt64(user);
+            _hasPrevCpu = true;
+        }
+    }
+
+    private double ReadCpu()
+    {
+        if (!GetSystemTimes(out var idle, out var kernel, out var user))
+            return 0.0;
+
+        ulong curIdle = ToUInt64(idle);
+        ulong curKernel = ToUInt64(kernel);
+        ulong curUser = ToUInt64(user);
+
+        if (!_hasPrevCpu)
+        {
+            _prevIdleTicks = curIdle;
+            _prevKernelTicks = curKernel;
+            _prevUserTicks = curUser;
+            _hasPrevCpu = true;
+            return 0.0;
+        }
+
+        ulong idleDiff = curIdle >= _prevIdleTicks ? curIdle - _prevIdleTicks : 0;
+        ulong kernelDiff = curKernel >= _prevKernelTicks ? curKernel - _prevKernelTicks : 0;
+        ulong userDiff = curUser >= _prevUserTicks ? curUser - _prevUserTicks : 0;
+
+        _prevIdleTicks = curIdle;
+        _prevKernelTicks = curKernel;
+        _prevUserTicks = curUser;
+
+        // In Win32 GetSystemTimes, kernel time includes idle time.
+        ulong total = kernelDiff + userDiff;
+        if (total == 0)
+            return 0.0;
+        ulong busy = total > idleDiff ? total - idleDiff : 0;
+        return Math.Clamp(busy * 100.0 / total, 0.0, 100.0);
+    }
+
+    private static ulong ToUInt64(FILETIME ft)
+        => ((ulong)ft.dwHighDateTime << 32) | ft.dwLowDateTime;
 
     // ── RAM (GlobalMemoryStatusEx) ─────────────────────────────────────────────
     private static (double UsedGb, double TotalGb, double Pct) ReadRam()
@@ -249,6 +308,17 @@ public sealed class SystemMonitor : IDisposable
         public ulong ullAvailVirtual;
         public ulong ullAvailExtendedVirtual;
     }
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct FILETIME
+    {
+        public uint dwLowDateTime;
+        public uint dwHighDateTime;
+    }
+
+    [DllImport("kernel32.dll", SetLastError = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool GetSystemTimes(out FILETIME lpIdleTime, out FILETIME lpKernelTime, out FILETIME lpUserTime);
 
     [DllImport("kernel32.dll", SetLastError = true)]
     [return: MarshalAs(UnmanagedType.Bool)]

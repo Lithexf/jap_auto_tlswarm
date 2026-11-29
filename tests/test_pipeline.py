@@ -567,6 +567,15 @@ class TestEndToEndMockedPipeline(unittest.TestCase):
         self.assertTrue(progress_evts)
         self.assertTrue(all("total_elapsed_s" in e and e["total_eta_s"] is not None for e in progress_evts))
 
+        learning_evts = [e for e in evts if e["type"] == "learning"]
+        self.assertTrue(any(e.get("stage") == "glossary" and e.get("book_terms", 0) >= 1 for e in learning_evts))
+        kb_evts = [e for e in learning_evts if e.get("stage") == "kb"]
+        self.assertEqual(len(kb_evts), 1)
+        self.assertIn("terms_added", kb_evts[0])
+        self.assertIn("phrases_added", kb_evts[0])
+        self.assertIn("kb_terms_total", kb_evts[0])
+        self.assertIn("kb_phrases_total", kb_evts[0])
+
     def test_knowledge_base_refinement_and_cross_book_memory(self):
         from jlt.knowledge import KnowledgeBase
 
