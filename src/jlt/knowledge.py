@@ -24,6 +24,7 @@ from typing import Sequence
 
 import yaml
 
+from . import jp_dict
 from .glossary import Glossary, GlossaryTerm, strip_honorific
 from .store import SBlock, Store
 from .textutil import count_japanese, has_japanese, similarity
@@ -37,6 +38,8 @@ CREATE TABLE IF NOT EXISTS terms(
     kind TEXT DEFAULT 'term',
     gender TEXT DEFAULT 'unknown',
     notes TEXT DEFAULT '',
+    status TEXT DEFAULT 'candidate',
+    verified_passes INTEGER DEFAULT 0,
     confidence REAL DEFAULT 0.65,
     seen_count INTEGER DEFAULT 1,
     locked INTEGER DEFAULT 0,
@@ -49,6 +52,7 @@ CREATE TABLE IF NOT EXISTS phrases(
     en TEXT NOT NULL,
     category TEXT DEFAULT 'expression',
     status TEXT DEFAULT 'candidate',
+    verified_passes INTEGER DEFAULT 0,
     confidence REAL DEFAULT 0.60,
     confirmed_count INTEGER DEFAULT 1,
     source_stage TEXT DEFAULT 'judge',
@@ -68,6 +72,13 @@ CREATE TABLE IF NOT EXISTS runs(
     phrases_added INTEGER DEFAULT 0,
     phrases_refined INTEGER DEFAULT 0,
     created_at TEXT
+);
+CREATE TABLE IF NOT EXISTS ingested_outputs(
+    path TEXT PRIMARY KEY,
+    mtime REAL DEFAULT 0,
+    size INTEGER DEFAULT 0,
+    book_title TEXT DEFAULT '',
+    ingested_at TEXT DEFAULT ''
 );
 """
 
@@ -137,10 +148,106 @@ class LearnedPhrase:
 class LearnStats:
     terms_added: int = 0
     terms_refined: int = 0
+    terms_verified: int = 0
     phrases_added: int = 0
     phrases_refined: int = 0
+    phrases_verified: int = 0
     total_terms: int = 0
     total_phrases: int = 0
+
+
+def _en_term_present(en: str, text: str) -> bool:
+    """True when `en` (or a distinctive 4+ letter name word from `en`) appears cleanly in `text`."""
+    if not en or not text:
+        return False
+    low_t = text.lower()
+    low_e = en.strip().lower()
+    if re.search(rf"\b{re.escape(low_e)}\b", low_t):
+        return True
+    words = [w for w in re.findall(r"[a-z]{4,}", low_e) if w not in ("the", "high", "school", "public", "private", "shrine", "park", "club")]
+    return any(re.search(rf"\b{re.escape(w)}\b", low_t) for w in words)
+
+
+def verify_term_across_3_passes(term: GlossaryTerm, decisions: Sequence[dict]) -> tuple[int, str]:
+    """Verify a glossary term across all 3 AI passes (Translators, Judge, Editor) in a review trace.
+
+    Returns `(verified_passes, status)` where status is 'approved' | 'verified' | 'candidate' | 'unused'.
+    """
+    matching = [d for d in decisions if term.jp in (d.get("jp") or "")]
+    if not matching:
+        return 0, "unused"
+
+    p1_ok = False
+    p2_ok = False
+    p3_ok = False
+    for d in matching:
+        cands = d.get("candidates") or {}
+        if isinstance(cands, dict) and any(_en_term_present(term.en, str(v)) for v in cands.values() if v):
+            p1_ok = True
+        j_obj = d.get("judge") or {}
+        j_txt = str(j_obj.get("text") or "")
+        j_choice = str(j_obj.get("choice") or "").upper()
+        if j_txt and "FALLBACK" not in j_choice and _en_term_present(term.en, j_txt):
+            p2_ok = True
+        e_obj = d.get("editor") or {}
+        e_txt = str(e_obj.get("text") or d.get("final") or "")
+        flags = [str(f).lower() for f in (d.get("flags") or [])]
+        if e_txt and not any("glossary" in fl for fl in flags) and _en_term_present(term.en, e_txt):
+            p3_ok = True
+
+    passes = int(p1_ok) + int(p2_ok) + int(p3_ok)
+    if term.locked and passes >= 2:
+        return 3, "approved"
+    if passes == 3:
+        return 3, "verified"
+    return passes, "candidate"
+
+
+def verify_decision_across_3_passes(dec: dict) -> tuple[int, str, str]:
+    """Verify a translated paragraph/phrase across all 3 independent AI passes (Translators, Judge, Editor).
+
+    Requires zero flags, clean non-Japanese English, >=2 agreeing translators, non-fallback Judge
+    agreement, and clean Editor confirmation to earn `status='verified'` (`verified_passes=3`).
+    """
+    final_en = str(dec.get("final") or "").strip()
+    if not final_en or has_japanese(final_en):
+        return 0, "candidate", final_en
+    if dec.get("flags"):
+        return 0, "candidate", final_en
+
+    # Pass 1: Ensemble Translators (>=2 independent translators agree closely OR Judge marked AGREED)
+    cands = dec.get("candidates") or {}
+    cand_texts = [str(v).strip() for v in cands.values() if isinstance(v, str) and v.strip() and not has_japanese(v)]
+    j_obj = dec.get("judge") or {}
+    j_txt = str(j_obj.get("text") or "").strip()
+    j_choice = str(j_obj.get("choice") or "").strip().upper()
+    p1_ok = False
+    if len(cand_texts) >= 2:
+        best_pair = max(
+            similarity(cand_texts[i], cand_texts[j])
+            for i in range(len(cand_texts))
+            for j in range(i + 1, len(cand_texts))
+        )
+        p1_ok = best_pair >= 0.72 or "AGREED" in j_choice
+
+    # Pass 2: Judge 14B (clean, non-FALLBACK, non-REWRITE, agrees closely with ensemble)
+    p2_ok = False
+    if j_txt and not has_japanese(j_txt) and "FALLBACK" not in j_choice and "REWRITE" not in j_choice:
+        if not cand_texts or max(similarity(j_txt, c) for c in cand_texts) >= 0.75:
+            p2_ok = True
+
+    # Pass 3: Editor 12B (clean, kept unchanged OR light polish with high fidelity)
+    e_obj = dec.get("editor") or {}
+    e_txt = str(e_obj.get("text") or "").strip()
+    p3_ok = False
+    if e_txt and not has_japanese(e_txt) and j_txt:
+        if (not e_obj.get("changed")) or similarity(j_txt, e_txt) >= 0.75:
+            p3_ok = True
+
+    passes = int(p1_ok) + int(p2_ok) + int(p3_ok)
+    if passes == 3:
+        return 3, "verified", (e_txt or final_en)
+    return passes, "candidate", (e_txt or j_txt or final_en)
 
 
 def _now() -> str:
@@ -230,13 +337,24 @@ class KnowledgeBase:
         self._phrase_cache: list[LearnedPhrase] | None = None
 
     def _migrate(self) -> None:
-        cols = {r["name"] for r in self.conn.execute("PRAGMA table_info(phrases)")}
-        if "status" not in cols:
+        t_cols = {r["name"] for r in self.conn.execute("PRAGMA table_info(terms)")}
+        if "status" not in t_cols:
+            self.conn.execute("ALTER TABLE terms ADD COLUMN status TEXT DEFAULT 'candidate'")
+            self.conn.execute("UPDATE terms SET status='approved' WHERE locked=1")
+            self.conn.execute("UPDATE terms SET status='verified' WHERE locked=0 AND confidence>=0.85")
+        if "verified_passes" not in t_cols:
+            self.conn.execute("ALTER TABLE terms ADD COLUMN verified_passes INTEGER DEFAULT 0")
+            self.conn.execute("UPDATE terms SET verified_passes=3 WHERE locked=1 OR status IN ('approved', 'verified')")
+
+        p_cols = {r["name"] for r in self.conn.execute("PRAGMA table_info(phrases)")}
+        if "status" not in p_cols:
             self.conn.execute("ALTER TABLE phrases ADD COLUMN status TEXT DEFAULT 'candidate'")
-            # Locked rows become approved; official-source rows become official; all self-learned rows stay candidate.
             self.conn.execute("UPDATE phrases SET status='approved' WHERE locked=1")
             self.conn.execute("UPDATE phrases SET status='official' WHERE locked=0 AND source_stage='official'")
             self.conn.execute("UPDATE phrases SET status='candidate', confidence=MIN(confidence, 0.60) WHERE locked=0 AND source_stage!='official'")
+        if "verified_passes" not in p_cols:
+            self.conn.execute("ALTER TABLE phrases ADD COLUMN verified_passes INTEGER DEFAULT 0")
+            self.conn.execute("UPDATE phrases SET verified_passes=3 WHERE locked=1 OR status IN ('official', 'approved', 'verified')")
 
     def close(self) -> None:
         self.conn.close()
@@ -262,14 +380,20 @@ class KnowledgeBase:
                         en = str(it.get("en") or "").strip()
                         if not jp or not en or has_japanese(en):
                             continue
+                        is_locked = bool(it.get("locked", False))
+                        raw_t_status = str(it.get("status") or ("approved" if is_locked else "candidate")).strip().lower()
+                        if raw_t_status not in ("approved", "verified", "candidate"):
+                            raw_t_status = "approved" if is_locked else "candidate"
                         self.upsert_term(
                             jp=jp,
                             en=en,
                             kind=str(it.get("kind") or "term"),
                             gender=str(it.get("gender") or "unknown"),
                             notes=str(it.get("notes") or ""),
-                            locked=bool(it.get("locked", False)),
-                            confidence=float(it.get("confidence") or (1.0 if it.get("locked") else 0.7)),
+                            status=raw_t_status,
+                            verified_passes=int(it.get("verified_passes") or (3 if is_locked or raw_t_status in ("approved", "verified") else 0)),
+                            locked=is_locked,
+                            confidence=float(it.get("confidence") or (1.0 if is_locked else 0.7)),
                             prefer_incoming_if_locked=True,
                         )
             except Exception as exc:
@@ -289,14 +413,15 @@ class KnowledgeBase:
                             continue
                         is_locked = bool(it.get("locked", False))
                         raw_status = str(it.get("status") or ("approved" if is_locked else "candidate")).strip().lower()
-                        if raw_status not in ("official", "approved", "candidate"):
+                        if raw_status not in ("official", "approved", "verified", "candidate"):
                             raw_status = "approved" if is_locked else "candidate"
                         self.upsert_phrase(
                             jp=jp,
                             en=en,
                             category=str(it.get("category") or "expression"),
                             status=raw_status,
-                            confidence=float(it.get("confidence") or (1.0 if is_locked else (0.92 if raw_status == "official" else 0.60))),
+                            verified_passes=int(it.get("verified_passes") or (3 if is_locked or raw_status in ("official", "approved", "verified") else 0)),
+                            confidence=float(it.get("confidence") or (1.0 if is_locked else (0.92 if raw_status == "official" else (0.85 if raw_status == "verified" else 0.60)))),
                             source_stage=str(it.get("source") or "yaml"),
                             notes=_clean_phrase_note(str(it.get("notes") or "")),
                             locked=is_locked,
@@ -309,17 +434,24 @@ class KnowledgeBase:
     def export_yaml(self) -> tuple[Path, Path]:
         """Write clean, human-readable YAML mirrors of learned glossary terms and phrase memory."""
         term_rows = self.conn.execute(
-            "SELECT * FROM terms ORDER BY locked DESC, confidence DESC, seen_count DESC, jp ASC"
+            "SELECT * FROM terms ORDER BY locked DESC, "
+            "CASE status WHEN 'approved' THEN 0 WHEN 'verified' THEN 1 ELSE 2 END ASC, "
+            "confidence DESC, seen_count DESC, jp ASC"
         ).fetchall()
         terms_out = []
         for r in term_rows:
+            st = (r["status"] or ("approved" if r["locked"] else "candidate")).lower()
+            vp = int(r["verified_passes"] or 0)
             d: dict = {
                 "jp": r["jp"],
                 "en": r["en"],
                 "kind": r["kind"] or "term",
+                "status": st,
                 "confidence": round(float(r["confidence"] or 0.65), 2),
                 "seen": int(r["seen_count"] or 1),
             }
+            if vp > 0:
+                d["verified_passes"] = vp
             if r["gender"] and r["gender"] not in ("unknown", "n/a"):
                 d["gender"] = r["gender"]
             if r["notes"]:
@@ -332,8 +464,10 @@ class KnowledgeBase:
             terms_out.append(d)
 
         gl_header = (
-            "# Local Knowledge Base — Learned & Refined Glossary Terms\n"
-            "# Automatically extended after every translation run.\n"
+            "# Local Knowledge Base — Learned & 3-Pass Verified Glossary Terms\n"
+            "# Automatically extended from every output/*_review.yaml + *_glossary.yaml.\n"
+            "# Terms verified across all 3 AI passes (Translators, Judge, Editor) earn `status: verified` and are\n"
+            "# reused offline on future books so you don't need to ping the internet repeatedly.\n"
             "# Edit any `en` value and add `locked: true` to pin your preferred rendering permanently.\n\n"
         )
         self.glossary_yaml_path.write_text(
@@ -343,12 +477,13 @@ class KnowledgeBase:
 
         phrase_rows = self.conn.execute(
             "SELECT * FROM phrases ORDER BY locked DESC, "
-            "CASE status WHEN 'official' THEN 0 WHEN 'approved' THEN 1 ELSE 2 END ASC, "
+            "CASE status WHEN 'official' THEN 0 WHEN 'approved' THEN 1 WHEN 'verified' THEN 2 ELSE 3 END ASC, "
             "confidence DESC, confirmed_count DESC, length(jp) DESC"
         ).fetchall()
         phrases_out = []
         for r in phrase_rows:
             st = (r["status"] or ("approved" if r["locked"] else "candidate")).lower()
+            vp = int(r["verified_passes"] or 0)
             d = {
                 "jp": r["jp"],
                 "en": r["en"],
@@ -358,6 +493,8 @@ class KnowledgeBase:
                 "seen": int(r["confirmed_count"] or 1),
                 "source": r["source_stage"] or "judge",
             }
+            if vp > 0:
+                d["verified_passes"] = vp
             clean_note = _clean_phrase_note(r["notes"] or "")
             if clean_note:
                 d["notes"] = clean_note
@@ -370,8 +507,8 @@ class KnowledgeBase:
 
         ph_header = (
             "# Local Knowledge Base — Phrase & Expression Memory\n"
-            "# Self-learned entries start as `status: candidate` and are NOT injected into prompts until you\n"
-            "# review them and set `status: approved` or `locked: true` (prevents self-confirmation loops).\n"
+            "# Entries with `status: verified` passed all 3 independent AI stages (Translators, Judge, Editor) with zero flags.\n"
+            "# Unverified entries stay `status: candidate` and are NOT injected into prompts until promoted or `locked: true`.\n"
             "# Entries with `status: official` come from aligned official JP/EN books and are trusted automatically.\n\n"
         )
         self.phrases_yaml_path.write_text(
@@ -389,6 +526,8 @@ class KnowledgeBase:
         kind: str = "term",
         gender: str = "unknown",
         notes: str = "",
+        status: str = "candidate",
+        verified_passes: int = 0,
         locked: bool = False,
         confidence: float = 0.65,
         count: int = 1,
@@ -401,19 +540,26 @@ class KnowledgeBase:
         if not jp or not en or has_japanese(en):
             return "unchanged"
 
+        eff_status = "approved" if locked else (status or "candidate").lower()
+        if eff_status not in ("approved", "verified", "candidate"):
+            eff_status = "candidate"
+        eff_vp = 3 if (locked or eff_status in ("approved", "verified")) else max(0, min(3, int(verified_passes)))
+        eff_conf = 1.0 if locked else (min(0.92, max(0.85, confidence)) if eff_status == "verified" else min(0.75, max(0.50, confidence)))
+
         row = self.conn.execute("SELECT * FROM terms WHERE jp=?", (jp,)).fetchone()
         if row is None:
             books = [book_name] if book_name else []
-            eff_conf = 1.0 if locked else min(0.95, max(0.5, confidence))
             self.conn.execute(
-                "INSERT INTO terms(jp, en, kind, gender, notes, confidence, seen_count, locked, books, alternates, updated_at) "
-                "VALUES(?,?,?,?,?,?,?,?,?,?,?)",
-                (jp, en, kind, gender, notes, eff_conf, max(1, count), int(locked), json.dumps(books, ensure_ascii=False), "[]", _now()),
+                "INSERT INTO terms(jp, en, kind, gender, notes, status, verified_passes, confidence, seen_count, locked, books, alternates, updated_at) "
+                "VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)",
+                (jp, en, kind, gender, notes, eff_status, eff_vp, eff_conf, max(1, count), int(locked), json.dumps(books, ensure_ascii=False), "[]", _now()),
             )
             self.conn.commit()
             return "added"
 
         cur_locked = bool(row["locked"])
+        cur_status = (row["status"] or ("approved" if cur_locked else "candidate")).lower()
+        cur_vp = int(row["verified_passes"] or 0)
         cur_en = row["en"]
         cur_conf = float(row["confidence"] or 0.65)
         cur_seen = int(row["seen_count"] or 1)
@@ -435,35 +581,41 @@ class KnowledgeBase:
 
         new_en = cur_en
         new_conf = cur_conf
+        new_status = cur_status
+        new_vp = max(cur_vp, eff_vp)
         new_locked = cur_locked or locked
         new_notes = notes if (notes and not row["notes"]) else (row["notes"] or notes)
         new_gender = gender if (gender not in ("", "unknown", "n/a") and row["gender"] in ("", "unknown", "n/a")) else (row["gender"] or gender)
-        status = "unchanged"
+        outcome = "unchanged"
+        t_rank = {"candidate": 0, "verified": 1, "approved": 2}
 
         if en.lower() == cur_en.lower():
-            # Same rendering confirmed again -> boost confidence!
-            new_conf = 1.0 if new_locked else min(0.98, max(cur_conf, confidence) + 0.06)
+            if t_rank.get(eff_status, 0) > t_rank.get(cur_status, 0):
+                new_status = eff_status
+            new_conf = 1.0 if new_locked else min(0.95, max(cur_conf, eff_conf) + (0.04 if eff_status == "verified" else 0.0))
             if locked and prefer_incoming_if_locked:
                 new_en = en
-            status = "refined"
-        elif locked or confidence > cur_conf + 0.05:
-            # Stronger / locked rendering refines the old one; keep old as alternate.
+            outcome = "refined"
+        elif locked or t_rank.get(eff_status, 0) > t_rank.get(cur_status, 0) or eff_conf > cur_conf + 0.05:
             if cur_en not in alts:
                 alts.append(cur_en)
             new_en = en
-            new_conf = 1.0 if new_locked else min(0.96, confidence)
-            status = "refined"
+            new_status = eff_status if t_rank.get(eff_status, 0) >= t_rank.get(cur_status, 0) else cur_status
+            new_conf = 1.0 if new_locked else min(0.95, eff_conf)
+            outcome = "refined"
         else:
             if en not in alts:
                 alts.append(en)
 
         self.conn.execute(
-            "UPDATE terms SET en=?, kind=?, gender=?, notes=?, confidence=?, seen_count=?, locked=?, books=?, alternates=?, updated_at=? WHERE jp=?",
+            "UPDATE terms SET en=?, kind=?, gender=?, notes=?, status=?, verified_passes=?, confidence=?, seen_count=?, locked=?, books=?, alternates=?, updated_at=? WHERE jp=?",
             (
                 new_en,
                 kind if row["kind"] in ("", "term") else row["kind"],
                 new_gender,
                 new_notes,
+                new_status,
+                new_vp,
                 new_conf,
                 cur_seen + max(1, count),
                 int(new_locked),
@@ -474,7 +626,7 @@ class KnowledgeBase:
             ),
         )
         self.conn.commit()
-        return status
+        return outcome
 
     def upsert_phrase(
         self,
@@ -483,6 +635,7 @@ class KnowledgeBase:
         en: str,
         category: str = "expression",
         status: str = "candidate",
+        verified_passes: int = 0,
         confidence: float = 0.60,
         source_stage: str = "judge",
         judge_choice: str = "",
@@ -491,11 +644,12 @@ class KnowledgeBase:
         book_name: str = "",
         prefer_incoming_if_locked: bool = False,
     ) -> str:
-        """Insert or refine a phrase entry without self-confirmation inflation.
+        """Insert or refine a phrase entry with strict 3-AI verification and zero self-confirmation inflation.
 
-        - Self-learned phrases (judge/edit) ALWAYS remain `status='candidate'` with capped confidence (<=0.60)
-          and repetition NEVER raises their confidence.
-        - Only `locked=True`, `status='approved'`, or `status='official'` phrases are injected into prompts.
+        - Single-pass / unverified entries remain `status='candidate'` (<=0.60) and are NOT injected.
+        - Entries verified across all 3 independent AI passes (Translators, Judge, Editor) with zero flags
+          earn `status='verified'` (`verified_passes=3`, capped at 0.85).
+        - Only `locked=True`, `official`, `approved`, or 3-pass `verified` phrases are injected into prompts.
         """
         jp = (jp or "").strip()
         en = " ".join((en or "").split()).strip()
@@ -504,21 +658,31 @@ class KnowledgeBase:
             return "unchanged"
 
         eff_status = "approved" if locked else ("official" if source_stage == "official" else (status or "candidate").lower())
-        if eff_status not in ("official", "approved", "candidate"):
+        if eff_status not in ("official", "approved", "verified", "candidate"):
             eff_status = "candidate"
-        eff_conf = 1.0 if locked else (0.95 if eff_status == "official" else (0.90 if eff_status == "approved" else min(0.60, max(0.45, confidence))))
+        eff_vp = 3 if (locked or eff_status in ("official", "approved", "verified")) else max(0, min(3, int(verified_passes)))
+        eff_conf = (
+            1.0
+            if locked
+            else (
+                0.95
+                if eff_status == "official"
+                else (0.90 if eff_status == "approved" else (0.85 if eff_status == "verified" else min(0.60, max(0.45, confidence))))
+            )
+        )
 
         row = self.conn.execute("SELECT * FROM phrases WHERE jp=?", (jp,)).fetchone()
         if row is None:
             books = [book_name] if book_name else []
             self.conn.execute(
-                "INSERT INTO phrases(jp, en, category, status, confidence, confirmed_count, source_stage, judge_choice, notes, locked, books, alternates, updated_at) "
-                "VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)",
+                "INSERT INTO phrases(jp, en, category, status, verified_passes, confidence, confirmed_count, source_stage, judge_choice, notes, locked, books, alternates, updated_at) "
+                "VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
                 (
                     jp,
                     en,
                     category,
                     eff_status,
+                    eff_vp,
                     eff_conf,
                     1,
                     source_stage,
@@ -536,6 +700,7 @@ class KnowledgeBase:
 
         cur_locked = bool(row["locked"])
         cur_status = (row["status"] or ("approved" if cur_locked else "candidate")).lower()
+        cur_vp = int(row["verified_passes"] or 0)
         cur_en = row["en"]
         cur_conf = float(row["confidence"] or 0.60)
         cur_confirmed = int(row["confirmed_count"] or 1)
@@ -544,8 +709,8 @@ class KnowledgeBase:
             books.append(book_name)
         alts = _json_list(row["alternates"])
 
-        # Locked / official entries are never downgraded by self-learned candidates.
-        if (cur_locked or cur_status == "official") and not (locked and prefer_incoming_if_locked) and eff_status == "candidate":
+        # Locked / official entries are never downgraded by candidates or auto-verified phrases.
+        if (cur_locked or cur_status == "official") and not (locked and prefer_incoming_if_locked) and eff_status in ("candidate", "verified"):
             if en != cur_en and en not in alts:
                 alts.append(en)
             self.conn.execute(
@@ -559,18 +724,20 @@ class KnowledgeBase:
         new_en = cur_en
         new_conf = cur_conf
         new_status = cur_status
+        new_vp = max(cur_vp, eff_vp)
         new_stage = row["source_stage"] or source_stage
         new_choice = judge_choice or row["judge_choice"] or ""
         new_notes = notes or _clean_phrase_note(row["notes"] or "")
         new_locked = cur_locked or locked
         outcome = "unchanged"
 
-        rank = {"candidate": 0, "approved": 1, "official": 2}
+        rank = {"candidate": 0, "verified": 1, "approved": 2, "official": 3}
         if locked and prefer_incoming_if_locked:
             if cur_en != en and cur_en not in alts:
                 alts.append(cur_en)
             new_en = en
             new_status = "approved"
+            new_vp = 3
             new_conf = 1.0
             new_stage = source_stage
             outcome = "refined"
@@ -598,11 +765,12 @@ class KnowledgeBase:
                 alts.append(en)
 
         self.conn.execute(
-            "UPDATE phrases SET en=?, category=?, status=?, confidence=?, confirmed_count=?, source_stage=?, judge_choice=?, notes=?, locked=?, books=?, alternates=?, updated_at=? WHERE jp=?",
+            "UPDATE phrases SET en=?, category=?, status=?, verified_passes=?, confidence=?, confirmed_count=?, source_stage=?, judge_choice=?, notes=?, locked=?, books=?, alternates=?, updated_at=? WHERE jp=?",
             (
                 new_en,
                 category or row["category"],
                 new_status,
+                new_vp,
                 new_conf,
                 cur_confirmed + 1,
                 new_stage,
@@ -631,7 +799,7 @@ class KnowledgeBase:
             for r in rows:
                 locked = bool(r["locked"])
                 status = (r["status"] or ("approved" if locked else "candidate")).lower()
-                if locked or status in ("official", "approved"):
+                if locked or status in ("official", "approved", "verified"):
                     continue
                 jp = r["jp"]
                 en = r["en"]
@@ -652,14 +820,27 @@ class KnowledgeBase:
         return {"removed": removed, "cleaned": cleaned}
 
     # ── Retrieval (for seeding new books & matching chunks) ───────────────────
-    def matching_glossary_terms(self, full_jp_text: str, *, min_confidence: float = 0.65) -> list[GlossaryTerm]:
+    def matching_glossary_terms(
+        self,
+        full_jp_text: str,
+        *,
+        min_confidence: float = 0.65,
+        verified_only: bool = False,
+    ) -> list[GlossaryTerm]:
         """Return learned glossary terms that actually occur in `full_jp_text` (no cross-series pollution)."""
         if not full_jp_text:
             return []
-        rows = self.conn.execute(
-            "SELECT * FROM terms WHERE locked=1 OR confidence>=? ORDER BY locked DESC, confidence DESC, seen_count DESC",
-            (min_confidence,),
-        ).fetchall()
+        if verified_only:
+            rows = self.conn.execute(
+                "SELECT * FROM terms WHERE locked=1 OR status IN ('approved', 'verified') "
+                "ORDER BY locked DESC, confidence DESC, seen_count DESC"
+            ).fetchall()
+        else:
+            rows = self.conn.execute(
+                "SELECT * FROM terms WHERE locked=1 OR status IN ('approved', 'verified') OR confidence>=? "
+                "ORDER BY locked DESC, confidence DESC, seen_count DESC",
+                (min_confidence,),
+            ).fetchall()
         matched: list[GlossaryTerm] = []
         for r in rows:
             if r["jp"] in full_jp_text:
@@ -671,17 +852,28 @@ class KnowledgeBase:
                         gender=r["gender"] or "unknown",
                         notes=r["notes"] or "",
                         source="knowledge_base",
-                        locked=bool(r["locked"]),
+                        locked=bool(r["locked"] or (r["status"] in ("approved", "verified"))),
                         count=int(r["seen_count"] or 1),
                     )
                 )
         return matched
 
+    def lookup_known_title(self, title_jp: str) -> str | None:
+        """Return a previously verified English book/series title from local KB (zero internet/LLM call)."""
+        s = (title_jp or "").strip()
+        if not s:
+            return None
+        row = self.conn.execute(
+            "SELECT en FROM terms WHERE jp=? AND kind='title' AND (locked=1 OR status IN ('approved', 'verified'))",
+            (s,),
+        ).fetchone()
+        return str(row["en"]).strip() if row and row["en"] else None
+
     def _load_phrases(self, min_confidence: float, *, include_candidates: bool = False) -> list[LearnedPhrase]:
         if self._phrase_cache is None:
             rows = self.conn.execute(
                 "SELECT * FROM phrases ORDER BY locked DESC, "
-                "CASE status WHEN 'official' THEN 0 WHEN 'approved' THEN 1 ELSE 2 END ASC, "
+                "CASE status WHEN 'official' THEN 0 WHEN 'approved' THEN 1 WHEN 'verified' THEN 2 ELSE 3 END ASC, "
                 "confidence DESC, confirmed_count DESC, length(jp) DESC"
             ).fetchall()
             self._phrase_cache = [
@@ -704,7 +896,7 @@ class KnowledgeBase:
             p
             for p in self._phrase_cache
             if p.locked
-            or p.status in ("official", "approved")
+            or p.status in ("official", "approved", "verified")
             or (include_candidates and p.confidence >= min_confidence)
         ]
 
@@ -912,17 +1104,298 @@ class KnowledgeBase:
         self.export_yaml()
         return stats
 
+    # ── Learning directly from output/*_review.yaml + *_glossary.yaml (3-AI verified!) ──
+    def _is_output_ingested(self, path: Path) -> bool:
+        try:
+            st = path.stat()
+        except OSError:
+            return False
+        row = self.conn.execute("SELECT mtime, size FROM ingested_outputs WHERE path=?", (str(path.resolve()),)).fetchone()
+        return bool(row and abs(float(row["mtime"]) - st.st_mtime) < 1e-3 and int(row["size"]) == st.st_size)
+
+    def _mark_output_ingested(self, path: Path, book_title: str) -> None:
+        try:
+            st = path.stat()
+        except OSError:
+            return
+        self.conn.execute(
+            "INSERT INTO ingested_outputs(path, mtime, size, book_title, ingested_at) VALUES(?,?,?,?,?) "
+            "ON CONFLICT(path) DO UPDATE SET mtime=excluded.mtime, size=excluded.size, "
+            "book_title=excluded.book_title, ingested_at=excluded.ingested_at",
+            (str(path.resolve()), st.st_mtime, st.st_size, book_title, _now()),
+        )
+        self.conn.commit()
+
+    def learn_from_review_files(
+        self,
+        review_path: Path | None,
+        glossary_path: Path | None = None,
+        *,
+        book_name: str = "",
+        max_phrase_jp_chars: int = 44,
+        force: bool = False,
+    ) -> LearnStats:
+        """Pipe `output/<Book>/*_review.yaml` and `*_glossary.yaml` into knowledge.db with 3-AI pass verification.
+
+        Every glossary term and phrase is cross-checked across all 3 AI passes (Translators, Judge, Editor)
+        recorded in the review trace so only clean, verified knowledge earns `status='verified'` / `'approved'`
+        and is reused offline on future books without needing repeated web lookups.
+        """
+        stats = LearnStats()
+        anchor = review_path if (review_path and review_path.exists()) else glossary_path
+        if anchor is None or not anchor.exists():
+            return stats
+        if not force and self._is_output_ingested(anchor):
+            stats.total_terms = int(self.conn.execute("SELECT COUNT(*) FROM terms").fetchone()[0])
+            stats.total_phrases = int(self.conn.execute("SELECT COUNT(*) FROM phrases").fetchone()[0])
+            return stats
+
+        trace: dict = {}
+        if review_path and review_path.exists():
+            raw_text = review_path.read_text(encoding="utf-8")
+            trace = json.loads(raw_text) if review_path.suffix.lower() == ".json" else (yaml.safe_load(raw_text) or {})
+            if not isinstance(trace, dict):
+                trace = {}
+
+        meta = trace.get("metadata") or {}
+        decisions: list[dict] = trace.get("decisions") or []
+        title_jp = str(meta.get("title_jp") or "").strip()
+        title_en = str(meta.get("title_en") or "").strip()
+        eff_book = title_jp or book_name or anchor.parent.name
+
+        # 1. Harvest verified book title mapping (title_jp -> title_en)
+        if title_jp and title_en and has_japanese(title_jp) and not has_japanese(title_en):
+            res = self.upsert_term(
+                jp=title_jp,
+                en=title_en,
+                kind="title",
+                notes="verified book title from translated output",
+                status="verified",
+                verified_passes=3,
+                locked=False,
+                confidence=0.90,
+                count=1,
+                book_name=eff_book,
+            )
+            if res == "added":
+                stats.terms_added += 1
+            elif res == "refined":
+                stats.terms_refined += 1
+            stats.terms_verified += 1
+
+        # 2. Collect glossary terms from BOTH review trace `glossary_discoveries` and sibling `*_glossary.yaml`
+        merged_terms: dict[str, GlossaryTerm] = {}
+        if glossary_path and glossary_path.exists():
+            for t in Glossary.load_yaml(glossary_path).all():
+                merged_terms[t.jp] = t
+        for item in (trace.get("glossary_discoveries") or []):
+            if not isinstance(item, dict):
+                continue
+            jp = strip_honorific(str(item.get("jp") or "").strip())
+            en = str(item.get("en") or "").strip()
+            if not jp or not en or has_japanese(en):
+                continue
+            t = GlossaryTerm(
+                jp=jp,
+                en=en,
+                kind=str(item.get("kind") or "term"),
+                gender=str(item.get("gender") or "unknown"),
+                notes=str(item.get("notes") or ""),
+                locked=bool(item.get("locked", False)),
+                count=int(item.get("count") or 0),
+            )
+            if jp not in merged_terms or (t.locked and not merged_terms[jp].locked):
+                merged_terms[jp] = t
+
+        # 3. Verify every term against all 3 AI passes in `decisions` (reject common words & unused 0-hit terms!)
+        for t in merged_terms.values():
+            if not t.jp or not t.en or has_japanese(t.en):
+                continue
+            if not t.locked and jp_dict.is_common_word(t.jp):
+                continue
+
+            if decisions:
+                passes, t_status = verify_term_across_3_passes(t, decisions)
+                if t_status == "unused":
+                    continue
+            else:
+                # Standalone *_glossary.yaml without review trace: only trust locked entries; others stay candidate
+                if t.count <= 0 and not t.locked:
+                    continue
+                passes = 3 if t.locked else 1
+                t_status = "approved" if t.locked else "candidate"
+
+            conf = 1.0 if t.locked else (0.88 if t_status == "verified" else 0.62)
+            res = self.upsert_term(
+                jp=t.jp,
+                en=t.en,
+                kind=t.kind,
+                gender=t.gender,
+                notes=t.notes,
+                status=t_status,
+                verified_passes=passes,
+                locked=t.locked,
+                confidence=conf,
+                count=max(1, t.count),
+                book_name=eff_book,
+            )
+            if res == "added":
+                stats.terms_added += 1
+            elif res == "refined":
+                stats.terms_refined += 1
+            if t_status in ("approved", "verified"):
+                stats.terms_verified += 1
+
+        # 4. Harvest & 3-pass verify phrases from `decisions`
+        if decisions:
+            from collections import Counter
+
+            jp_freq: Counter = Counter()
+            for d in decisions:
+                jp_n, _, _ = _normalize_phrase_pair(str(d.get("jp") or ""), "x")
+                if jp_n:
+                    jp_freq[jp_n] += 1
+
+            glossary_keys = set(merged_terms) | {r["jp"] for r in self.conn.execute("SELECT jp FROM terms")}
+            max_p = min(44, max_phrase_jp_chars)
+            short_cap = min(24, max_p)
+
+            for d in decisions:
+                raw_jp = str(d.get("jp") or "").strip()
+                kind = str(d.get("kind") or "para")
+                passes, p_status, best_en = verify_decision_across_3_passes(d)
+                if not raw_jp or not best_en:
+                    continue
+                jp_n, en_n, cat = _normalize_phrase_pair(raw_jp, best_en)
+                if not _is_learnable_phrase(jp_n, en_n, max_jp_chars=max_p, glossary_keys=glossary_keys):
+                    continue
+                high_sig = kind == "heading" or jp_freq.get(jp_n, 0) >= 2 or (8 <= len(jp_n) <= short_cap) or p_status == "verified"
+                if not high_sig:
+                    continue
+                j_obj = d.get("judge") or {}
+                j_choice = str(j_obj.get("choice") or "").strip().upper()
+                j_note = _clean_phrase_note(str(j_obj.get("issues") or ""))
+                src_stage = "edit" if (d.get("editor") or {}).get("text") else "judge"
+                res = self.upsert_phrase(
+                    jp=jp_n,
+                    en=en_n,
+                    category="heading" if kind == "heading" else cat,
+                    status=p_status,
+                    verified_passes=passes,
+                    confidence=0.85 if p_status == "verified" else 0.58,
+                    source_stage=src_stage,
+                    judge_choice=j_choice,
+                    notes=j_note,
+                    book_name=eff_book,
+                )
+                if res == "added":
+                    stats.phrases_added += 1
+                elif res == "refined":
+                    stats.phrases_refined += 1
+                if p_status == "verified":
+                    stats.phrases_verified += 1
+
+        self._mark_output_ingested(anchor, eff_book)
+        if glossary_path and glossary_path.exists() and glossary_path != anchor:
+            self._mark_output_ingested(glossary_path, eff_book)
+        self.conn.execute(
+            "INSERT INTO runs(project, book_title, terms_added, terms_refined, phrases_added, phrases_refined, created_at) "
+            "VALUES(?,?,?,?,?,?,?)",
+            (book_name or anchor.parent.name, eff_book, stats.terms_added, stats.terms_refined, stats.phrases_added, stats.phrases_refined, _now()),
+        )
+        self.conn.commit()
+        stats.total_terms = int(self.conn.execute("SELECT COUNT(*) FROM terms").fetchone()[0])
+        stats.total_phrases = int(self.conn.execute("SELECT COUNT(*) FROM phrases").fetchone()[0])
+        self.export_yaml()
+        return stats
+
+    def sync_output_dir(
+        self,
+        output_dir: str | Path,
+        *,
+        max_phrase_jp_chars: int = 44,
+        force: bool = False,
+    ) -> dict[str, int]:
+        """Scan an output/ root for all `*_review.yaml` / `*_review.json` + `*_glossary.yaml` and pipe into KB."""
+        root = Path(output_dir)
+        summary = {
+            "files_synced": 0,
+            "files_skipped": 0,
+            "terms_added": 0,
+            "terms_refined": 0,
+            "terms_verified": 0,
+            "phrases_added": 0,
+            "phrases_refined": 0,
+            "phrases_verified": 0,
+            "total_terms": int(self.conn.execute("SELECT COUNT(*) FROM terms").fetchone()[0]),
+            "total_phrases": int(self.conn.execute("SELECT COUNT(*) FROM phrases").fetchone()[0]),
+        }
+        if not root.exists():
+            return summary
+
+        seen_gl: set[Path] = set()
+        review_files = sorted(list(root.rglob("*_review.yaml")) + list(root.rglob("*_review.json")))
+        for rf in review_files:
+            stem = rf.stem[: -len("_review")] if rf.stem.endswith("_review") else rf.stem
+            gl_cand = rf.parent / f"{stem}_glossary.yaml"
+            gl_path = gl_cand if gl_cand.exists() else None
+            if gl_path:
+                seen_gl.add(gl_path.resolve())
+            if not force and self._is_output_ingested(rf):
+                summary["files_skipped"] += 1
+                continue
+            st = self.learn_from_review_files(
+                rf,
+                gl_path,
+                book_name=rf.parent.name,
+                max_phrase_jp_chars=max_phrase_jp_chars,
+                force=force,
+            )
+            summary["files_synced"] += 1
+            summary["terms_added"] += st.terms_added
+            summary["terms_refined"] += st.terms_refined
+            summary["terms_verified"] += st.terms_verified
+            summary["phrases_added"] += st.phrases_added
+            summary["phrases_refined"] += st.phrases_refined
+            summary["phrases_verified"] += st.phrases_verified
+
+        # Also handle any standalone *_glossary.yaml that had no sibling review file
+        for gf in sorted(root.rglob("*_glossary.yaml")):
+            if gf.resolve() in seen_gl:
+                continue
+            if not force and self._is_output_ingested(gf):
+                summary["files_skipped"] += 1
+                continue
+            st = self.learn_from_review_files(
+                None,
+                gf,
+                book_name=gf.parent.name,
+                max_phrase_jp_chars=max_phrase_jp_chars,
+                force=force,
+            )
+            summary["files_synced"] += 1
+            summary["terms_added"] += st.terms_added
+            summary["terms_refined"] += st.terms_refined
+            summary["terms_verified"] += st.terms_verified
+
+        summary["total_terms"] = int(self.conn.execute("SELECT COUNT(*) FROM terms").fetchone()[0])
+        summary["total_phrases"] = int(self.conn.execute("SELECT COUNT(*) FROM phrases").fetchone()[0])
+        return summary
+
     def summary(self) -> dict:
         t_tot = int(self.conn.execute("SELECT COUNT(*) FROM terms").fetchone()[0])
         t_lock = int(self.conn.execute("SELECT COUNT(*) FROM terms WHERE locked=1").fetchone()[0])
+        t_ver = int(self.conn.execute("SELECT COUNT(*) FROM terms WHERE locked=1 OR status IN ('approved', 'verified')").fetchone()[0])
         p_tot = int(self.conn.execute("SELECT COUNT(*) FROM phrases").fetchone()[0])
         p_lock = int(self.conn.execute("SELECT COUNT(*) FROM phrases WHERE locked=1").fetchone()[0])
+        p_ver = int(self.conn.execute("SELECT COUNT(*) FROM phrases WHERE locked=1 OR status IN ('official', 'approved', 'verified')").fetchone()[0])
         runs = [dict(r) for r in self.conn.execute("SELECT * FROM runs ORDER BY id DESC LIMIT 10").fetchall()]
         top_phrases = [
             dict(r)
             for r in self.conn.execute(
-                "SELECT jp, en, category, confidence, confirmed_count, source_stage, locked FROM phrases "
-                "ORDER BY locked DESC, confidence DESC, confirmed_count DESC LIMIT 15"
+                "SELECT jp, en, category, status, verified_passes, confidence, confirmed_count, source_stage, locked FROM phrases "
+                "ORDER BY locked DESC, CASE status WHEN 'official' THEN 0 WHEN 'approved' THEN 1 WHEN 'verified' THEN 2 ELSE 3 END ASC, "
+                "confidence DESC, confirmed_count DESC LIMIT 15"
             ).fetchall()
         ]
         return {
@@ -931,8 +1404,10 @@ class KnowledgeBase:
             "phrases_yaml": str(self.phrases_yaml_path),
             "terms_total": t_tot,
             "terms_locked": t_lock,
+            "terms_verified": t_ver,
             "phrases_total": p_tot,
             "phrases_locked": p_lock,
+            "phrases_verified": p_ver,
             "recent_runs": runs,
             "top_phrases": top_phrases,
         }

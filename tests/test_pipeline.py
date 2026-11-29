@@ -1025,6 +1025,133 @@ class TestEndToEndMockedPipeline(unittest.TestCase):
                 self.assertEqual(n2, 2)
                 self.assertEqual(m_ani.call_count, 1)
 
+    def test_output_review_glossary_piping_3pass_verification_and_offline_skip(self):
+        import yaml as _yaml
+        from jlt.knowledge import KnowledgeBase
+
+        with tempfile.TemporaryDirectory() as td:
+            out_root = Path(td) / "output"
+            book_dir = out_root / "Otherworld Cafe Vol. 1"
+            book_dir.mkdir(parents=True)
+
+            gl_data = {
+                "terms": [
+                    {"jp": "黒崎蓮", "en": "Ren Kurosaki", "kind": "person", "gender": "male", "count": 5},
+                    {"jp": "白瀬葵", "en": "Aoi Shirase", "kind": "person", "gender": "female", "count": 4},
+                    {"jp": "星見亭", "en": "Hoshimi Cafe", "kind": "place", "count": 3},
+                    {"jp": "未使用キャラ", "en": "Unused Hero", "kind": "person", "count": 0},
+                    {"jp": "教室", "en": "Classroom", "kind": "place", "count": 2},
+                ]
+            }
+            (book_dir / "Otherworld Cafe Vol. 1_glossary.yaml").write_text(
+                _yaml.safe_dump(gl_data, allow_unicode=True, sort_keys=False), encoding="utf-8"
+            )
+
+            rev_data = {
+                "metadata": {
+                    "title_jp": "異世界喫茶店 1",
+                    "title_en": "Otherworld Cafe Vol. 1",
+                },
+                "glossary_discoveries": gl_data["terms"],
+                "decisions": [
+                    {
+                        "id": "c001.p0001",
+                        "chapter": 1,
+                        "kind": "para",
+                        "jp": "黒崎蓮と白瀬葵は星見亭で静かに珈琲を飲んだ。",
+                        "final": "Ren Kurosaki and Aoi Shirase quietly drank coffee at Hoshimi Cafe.",
+                        "candidates": {
+                            "fidelity": "Ren Kurosaki and Aoi Shirase quietly drank coffee at Hoshimi Cafe.",
+                            "literary": "Ren Kurosaki and Aoi Shirase drank coffee quietly at Hoshimi Cafe.",
+                        },
+                        "judge": {
+                            "choice": "T1",
+                            "text": "Ren Kurosaki and Aoi Shirase quietly drank coffee at Hoshimi Cafe.",
+                        },
+                        "editor": {
+                            "text": "Ren Kurosaki and Aoi Shirase quietly drank coffee at Hoshimi Cafe.",
+                            "changed": False,
+                        },
+                    },
+                    {
+                        "id": "c001.p0002",
+                        "chapter": 1,
+                        "kind": "para",
+                        "jp": "「お任せください、店長！」",
+                        "final": '"Leave it to me, Boss!"',
+                        "candidates": {
+                            "fidelity": '"Leave it to me, Boss!"',
+                            "literary": '"Leave it to me, Boss!"',
+                        },
+                        "judge": {"choice": "AGREED", "text": '"Leave it to me, Boss!"'},
+                        "editor": {"text": '"Leave it to me, Boss!"', "changed": False},
+                    },
+                    {
+                        "id": "c001.p0003",
+                        "chapter": 1,
+                        "kind": "para",
+                        "jp": "「それはさすがに無理だよ……」",
+                        "final": '"That is really impossible..."',
+                        "candidates": {
+                            "fidelity": '"That is really impossible..."',
+                            "literary": '"No way we can pull that off..."',
+                        },
+                        "judge": {"choice": "FALLBACK", "text": '"That is really impossible..."'},
+                        "editor": {"text": '"That is really impossible..."', "changed": False},
+                        "flags": ["[judge] fallback used"],
+                    },
+                ],
+            }
+            (book_dir / "Otherworld Cafe Vol. 1_review.yaml").write_text(
+                _yaml.safe_dump(rev_data, allow_unicode=True, sort_keys=False), encoding="utf-8"
+            )
+
+            kb_dir = Path(td) / "kb"
+            with KnowledgeBase(kb_dir) as kb:
+                s1 = kb.sync_output_dir(out_root)
+                self.assertEqual(s1["files_synced"], 1)
+                self.assertEqual(s1["files_skipped"], 0)
+                # 3-pass verified: title + 黒崎蓮 + 白瀬葵 + 星見亭 = 4 verified terms!
+                self.assertEqual(s1["terms_verified"], 4)
+                self.assertEqual(kb.lookup_known_title("異世界喫茶店 1"), "Otherworld Cafe Vol. 1")
+
+                # Unused & common terms must NOT be ingested
+                ver_map = {t.jp: t.en for t in kb.matching_glossary_terms("黒崎蓮 白瀬葵 星見亭 未使用キャラ 教室", verified_only=True)}
+                self.assertEqual(ver_map.get("黒崎蓮"), "Ren Kurosaki")
+                self.assertEqual(ver_map.get("白瀬葵"), "Aoi Shirase")
+                self.assertEqual(ver_map.get("星見亭"), "Hoshimi Cafe")
+                self.assertNotIn("未使用キャラ", ver_map)
+                self.assertNotIn("教室", ver_map)
+
+                # 3-pass clean phrase IS promoted to verified & returned for Vol. 2; flagged phrase stays candidate (NOT returned)!
+                ph_hits = kb.match_phrases("「お任せください、店長！」と笑った。", exclude_book="異世界喫茶店 2")
+                self.assertEqual(len(ph_hits), 1)
+                self.assertEqual(ph_hits[0].status, "verified")
+                self.assertEqual(kb.match_phrases("「それはさすがに無理だよ……」", exclude_book="異世界喫茶店 2"), [])
+
+                # Running sync_output_dir again on unchanged files skips them (100% idempotent)
+                s2 = kb.sync_output_dir(out_root)
+                self.assertEqual(s2["files_synced"], 0)
+                self.assertEqual(s2["files_skipped"], 1)
+
+            # Offline-first check: translating Vol. 2 with >=3 verified terms in KB must NOT call fetch_web_glossary!
+            cfg = load_config("config.yaml")
+            cfg.section("knowledge")["dir"] = str(kb_dir)
+            cfg.section("glossary")["web_lookup"] = True
+            vol2 = load_text("第一章\n\n黒崎蓮と白瀬葵は星見亭のカウンターで話していた。", title="異世界喫茶店 2")
+            fake = FakeOllama()
+            with patch("jlt.pipeline.OllamaClient.from_config", return_value=fake), \
+                 patch("jlt.pipeline.fetch_web_glossary") as mock_web:
+                run_project(
+                    cfg=cfg,
+                    proj_dir=Path(td) / "work" / "vol2",
+                    book=vol2,
+                    out_path=Path(td) / "out2" / "vol2.docx",
+                    stop_after="glossary",
+                    no_pause=True,
+                )
+                self.assertEqual(mock_web.call_count, 0)
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -29,6 +29,7 @@ from jlt.pipeline import (
     run_project,
     show_knowledge_status,
     show_status,
+    sync_outputs_into_kb,
 )
 from jlt.progress import console
 from jlt.store import Store
@@ -144,6 +145,9 @@ def build_parser() -> argparse.ArgumentParser:
     kb_sub.add_parser("clean", help="Prune trivial/single-token candidates and reset self-confirmation inflation.")
     kb_l = kb_sub.add_parser("learn", help="Harvest verified terms & candidate phrases from an existing project.")
     kb_l.add_argument("project", help="Project name (under work/) or path to project folder")
+    kb_s = kb_sub.add_parser("sync-outputs", help="Pipe all output/*/*_review.yaml + *_glossary.yaml into knowledge.db with 3-AI verification.")
+    kb_s.add_argument("--dir", dest="output_dir", default=None, help="Output folder to scan (default: config paths.output_dir)")
+    kb_s.add_argument("--force", action="store_true", help="Re-ingest even unchanged output YAML files")
 
     # tm (Official JP/EN Retrieval Translation Memory)
     tm_p = sub.add_parser("tm", help="Build, inspect, or search the Official JP/EN Retrieval Translation Memory (CPU TF-IDF).")
@@ -248,6 +252,8 @@ def main(argv: list[str] | None = None) -> int:
                         kb.close()
             elif args.kb_cmd == "learn":
                 learn_project_into_kb(cfg, args.project)
+            elif args.kb_cmd == "sync-outputs":
+                sync_outputs_into_kb(cfg, output_dir=args.output_dir, force=args.force)
             return 0
 
         if args.cmd == "tm":

@@ -449,7 +449,23 @@ def run_project(
         )
         gcfg = cfg.section("glossary")
         raw_uf = str(gcfg.get("user_file") or "").strip().lower()
-        if user_gl_path is None and gcfg.get("enabled", True) and gcfg.get("web_lookup", True) and raw_uf not in ("none", "null", "off"):
+
+        # Offline-first KB check: reuse verified local title & skip web lookup if KB already knows this series!
+        kb_verified_terms = kb.matching_glossary_terms(sample_text, verified_only=True) if kb is not None else []
+        if kb is not None and book_title and not store.get_meta("title_en"):
+            known_title_en = kb.lookup_known_title(book_title)
+            if known_title_en:
+                store.set_meta("title_en", known_title_en)
+                events.log_ui(log, "KB", "Local Knowledge Base already knows title: %s -> %s", book_title, known_title_en)
+
+        if user_gl_path is None and len(kb_verified_terms) >= 3:
+            events.log_ui(
+                log,
+                "KB",
+                "Local Knowledge Base already has %d 3-pass verified term(s) matching this book — skipping web lookup (100%% offline).",
+                len(kb_verified_terms),
+            )
+        elif user_gl_path is None and gcfg.get("enabled", True) and gcfg.get("web_lookup", True) and raw_uf not in ("none", "null", "off"):
             import json as _json
 
             rr_dict: dict[str, str] = {}
@@ -752,21 +768,26 @@ def export_project(
 
     want_review = ecfg.get("bilingual_review", True) if bilingual is None else bilingual
     rev_fmt = str(ecfg.get("review_format", "yaml")).lower()
+    review_trace_path: Path | None = None
     if want_review:
         # Never export a review/decision table as .docx — always structured YAML (or JSON).
         if rev_fmt in ("yaml", "yml", "both") or rev_fmt not in ("json",):
             y_path = book_out_dir / f"{final_path.stem}_review.yaml"
             export_review_trace(store=store, cfg=cfg, out_path=y_path, fmt="yaml", preferred_stage=preferred_stage)
+            review_trace_path = y_path
             console.print(f"[green]✓ Review trace (YAML):[/green] {y_path}")
             events.emit("output", kind="review_yaml", path=str(y_path), label=f"Review Trace YAML ({y_path.name})")
         if rev_fmt in ("json", "both"):
             j_path = book_out_dir / f"{final_path.stem}_review.json"
             export_review_trace(store=store, cfg=cfg, out_path=j_path, fmt="json", preferred_stage=preferred_stage)
+            if review_trace_path is None:
+                review_trace_path = j_path
             console.print(f"[green]✓ Review trace (JSON):[/green] {j_path}")
             events.emit("output", kind="review_json", path=str(j_path), label=f"Review Trace JSON ({j_path.name})")
 
     # Copy project glossary YAML alongside the book outputs so all YAMLs + DOCX live together in one folder.
     proj_glossary = proj_dir / "glossary.yaml"
+    gl_out: Path | None = None
     if proj_glossary.exists():
         import shutil
 
@@ -775,22 +796,33 @@ def export_project(
             shutil.copy2(proj_glossary, gl_out)
         events.emit("output", kind="glossary", path=str(gl_out), label=f"Book Glossary YAML ({gl_out.name})")
 
-    # Extend & refine local Knowledge Base with verified terms, phrases, and Judge/Editor decisions!
+    # Pipe exported *_review.yaml + *_glossary.yaml directly into Knowledge Base with 3-AI pass verification!
     kcfg = cfg.section("knowledge")
     if kcfg.get("enabled", True) and kcfg.get("auto_learn", True):
         owns_kb = kb is None
         active_kb = kb if kb is not None else open_knowledge_base(cfg)
         try:
             if active_kb is not None:
-                lstats = active_kb.learn_from_store(
-                    store,
-                    book_name=proj_dir.name,
-                    glossary=glossary,
-                    max_phrase_jp_chars=int(kcfg.get("max_phrase_jp_chars", 52)),
-                )
+                max_p_chars = int(kcfg.get("max_phrase_jp_chars", 44))
+                if review_trace_path and review_trace_path.exists():
+                    lstats = active_kb.learn_from_review_files(
+                        review_trace_path,
+                        gl_out,
+                        book_name=proj_dir.name,
+                        max_phrase_jp_chars=max_p_chars,
+                        force=True,
+                    )
+                else:
+                    lstats = active_kb.learn_from_store(
+                        store,
+                        book_name=proj_dir.name,
+                        glossary=glossary,
+                        max_phrase_jp_chars=max_p_chars,
+                    )
                 msg = (
-                    f"Knowledge Base updated: +{lstats.terms_added} term(s) ({lstats.terms_refined} refined), "
-                    f"+{lstats.phrases_added} phrase(s) ({lstats.phrases_refined} refined) -> "
+                    f"Knowledge Base updated (3-AI verified): "
+                    f"+{lstats.terms_added} term(s) ({lstats.terms_refined} refined, {lstats.terms_verified} 3-pass verified), "
+                    f"+{lstats.phrases_added} phrase(s) ({lstats.phrases_refined} refined, {lstats.phrases_verified} 3-pass verified) -> "
                     f"total {lstats.total_terms} terms, {lstats.total_phrases} phrases"
                 )
                 events.log_ui(log, "KB", "%s", msg)
@@ -821,21 +853,52 @@ def show_knowledge_status(cfg: Config) -> None:
         info = kb.summary()
         console.print(
             f"[bold]Local Knowledge Base:[/bold] {info['db_path']}\n"
-            f"  Terms:   [bold]{info['terms_total']}[/bold] ({info['terms_locked']} locked) -> {info['glossary_yaml']}\n"
-            f"  Phrases: [bold]{info['phrases_total']}[/bold] ({info['phrases_locked']} locked) -> {info['phrases_yaml']}"
+            f"  Terms:   [bold]{info['terms_total']}[/bold] ({info['terms_verified']} 3-pass verified/approved, {info['terms_locked']} locked) -> {info['glossary_yaml']}\n"
+            f"  Phrases: [bold]{info['phrases_total']}[/bold] ({info['phrases_verified']} 3-pass verified/approved, {info['phrases_locked']} locked) -> {info['phrases_yaml']}"
         )
         if info["top_phrases"]:
             rows = [
-                [p["jp"][:36], p["en"][:48], p["category"], f"{p['confidence']:.2f}", str(p["confirmed_count"]), p["source_stage"]]
+                [
+                    p["jp"][:36],
+                    p["en"][:44],
+                    p.get("status", "candidate"),
+                    f"{p['confidence']:.2f}",
+                    str(p["confirmed_count"]),
+                    p["source_stage"],
+                ]
                 for p in info["top_phrases"]
             ]
-            print_summary_table("Top Learned Phrases", ["Japanese", "English", "Category", "Conf", "Seen", "Source"], rows)
+            print_summary_table("Top Learned Phrases", ["Japanese", "English", "Status", "Conf", "Seen", "Source"], rows)
         if info["recent_runs"]:
             rrows = [
                 [r["created_at"], r["project"], f"+{r['terms_added']}/{r['terms_refined']}", f"+{r['phrases_added']}/{r['phrases_refined']}"]
                 for r in info["recent_runs"]
             ]
             print_summary_table("Recent Learning Runs", ["Date", "Project", "Terms (+/ref)", "Phrases (+/ref)"], rrows)
+    finally:
+        kb.close()
+
+
+def sync_outputs_into_kb(cfg: Config, output_dir: str | Path | None = None, *, force: bool = False) -> dict[str, int]:
+    """Scan output/*/*_review.yaml + *_glossary.yaml and pipe all 3-pass verified knowledge into knowledge.db."""
+    kb = open_knowledge_base(cfg)
+    if kb is None:
+        console.print("Knowledge base is disabled in config.yaml.")
+        return {}
+    try:
+        target = Path(output_dir) if output_dir else cfg.resolve_path(cfg.section("paths").get("output_dir", "output"))
+        res = kb.sync_output_dir(
+            target,
+            max_phrase_jp_chars=int(cfg.section("knowledge").get("max_phrase_jp_chars", 44)),
+            force=force,
+        )
+        console.print(
+            f"[green]✓ Synced output folder ({target}):[/green] {res['files_synced']} file(s) piped, {res['files_skipped']} unchanged skipped\n"
+            f"  Terms:   +{res['terms_added']} added, {res['terms_refined']} refined ({res['terms_verified']} passed 3-AI review) -> total [bold]{res['total_terms']}[/bold]\n"
+            f"  Phrases: +{res['phrases_added']} added, {res['phrases_refined']} refined ({res['phrases_verified']} passed 3-AI review) -> total [bold]{res['total_phrases']}[/bold]\n"
+            f"  YAML mirrors updated:\n    {kb.glossary_yaml_path}\n    {kb.phrases_yaml_path}"
+        )
+        return res
     finally:
         kb.close()
 
