@@ -1,4 +1,5 @@
 # JP → EN Literary Translator
+<img width="800" height="800" alt="kép" src="https://github.com/user-attachments/assets/6e46af58-4b93-4ed9-8696-3813d84a2aba" />
 
 A standalone, local-first Japanese-to-English literary and editorial translation pipeline built for **Ollama** on a **12 GB VRAM GPU (Intel Arc B580)**.
 
