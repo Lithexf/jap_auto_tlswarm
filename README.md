@@ -8,7 +8,7 @@
 ![Formats](https://img.shields.io/badge/Formats-EPUB%20%7C%20PDF%20%7C%20TXT%20%E2%86%92%20DOCX-2B579A)
 ![Offline First](https://img.shields.io/badge/Knowledge%20Base-Self--Improving%20%26%20Offline--First-2E7D32)
 
-<img width="800" height="800" alt="kép" src="https://github.com/user-attachments/assets/6e46af58-4b93-4ed9-8696-3813d84a2aba" />
+<img width="928" height="705" alt="kép" src="https://github.com/user-attachments/assets/70374049-d63b-4b92-b32d-b26d599ed75c" />
 
 A local-first Japanese-to-English literary translation swarm designed to translate full-length light novels and books into polished `.docx` manuscripts on a single **12 GB VRAM GPU** — and gradually build its own verified translation knowledge as it works.
 
