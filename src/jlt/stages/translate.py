@@ -25,7 +25,7 @@ from ..textutil import (
     split_plain,
     strip_japanese,
 )
-from .common import ensure_chapter_scene_cards, model_session, rolling_context, rolling_lookahead
+from .common import ensure_chapter_scene_cards, infer_dialogue_speakers, model_session, rolling_context, rolling_lookahead
 
 log = logging.getLogger("jlt.translate")
 MAX_ATTEMPTS = 3
@@ -125,6 +125,7 @@ def _translate_chunk(
     official_examples: list = (),
     scene_card: str = "",
     lookahead: list[str] = (),
+    speaker_hints: dict[int, str] | None = None,
     t_tag: str = "T1",
     chunk_num: int = 0,
 ) -> tuple[dict[int, str], list[tuple[int, str]], int, float]:
@@ -164,6 +165,7 @@ def _translate_chunk(
                 official_examples=official_examples,
                 scene_card=scene_card,
                 lookahead=lookahead,
+                speaker_hints=speaker_hints,
                 hint=hint,
                 no_system=spec.no_system,
             )
@@ -379,6 +381,7 @@ def run_translator(
     kb=None,
     tm=None,
     tm_series: str = "",
+    tm_exclude_ids: set[int] | None = None,
     budget=None,
 ) -> None:
     """Run one translator across every unfinished chunk in the book (supports selective tiebreaker mode)."""
@@ -422,7 +425,18 @@ def run_translator(
         c_phrases = kb.match_phrases(
             c_jp, jp_lines=[b.jp for b in c_blocks], min_confidence=kb_min_conf, limit=kb_limit, exclude_book=book_title
         ) if kb is not None else []
-        c_tm = tm.retrieve(c_jp, series=tm_series, k=tm_k, min_sim=tm_min_sim) if (tm is not None and tm_k > 0 and tm_series) else []
+        c_tm = (
+            tm.retrieve_for_chunk(
+                [b.jp for b in c_blocks],
+                series=tm_series,
+                k=tm_k,
+                min_sim=tm_min_sim,
+                terms=c_terms,
+                exclude_ids=tm_exclude_ids,
+            )
+            if (tm is not None and tm_k > 0 and tm_series)
+            else []
+        )
         c_la = rolling_lookahead(blocks, c.block_ids, la_window, max_chars=la_max_chars)
         c_sc = ch_cards.get(c.chapter, "")
         c_hash = _chunk_prompt_hash(base_hash, c_jp, c_terms, c_phrases, c_tm, c_sc, c_la)
@@ -547,6 +561,8 @@ def run_translator(
                     term_hint,
                 )
 
+                spk_by_bid = infer_dialogue_speakers(blocks, chunk.block_ids, glossary)
+                spk_by_num = {i + 1: spk_by_bid[b.id] for i, b in enumerate(chunk_blocks) if b.id in spk_by_bid}
                 texts, flags, eval_tokens, eval_s = _translate_chunk(
                     client,
                     active,
@@ -559,6 +575,7 @@ def run_translator(
                     official_examples=tm_examples,
                     scene_card=scene_card,
                     lookahead=lookahead,
+                    speaker_hints=spk_by_num,
                     t_tag=t_tag,
                     chunk_num=c_idx,
                 )
@@ -616,6 +633,7 @@ def run_ensemble(
     kb=None,
     tm=None,
     tm_series: str = "",
+    tm_exclude_ids: set[int] | None = None,
     budget=None,
 ) -> None:
     """Run all enabled translators sequentially (stage-major; supports selective tiebreaker & zero-reload VRAM reuse)."""
@@ -638,5 +656,6 @@ def run_ensemble(
             kb=kb,
             tm=tm,
             tm_series=tm_series,
+            tm_exclude_ids=tm_exclude_ids,
             budget=budget,
         )

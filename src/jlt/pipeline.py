@@ -16,7 +16,7 @@ from .knowledge import KnowledgeBase
 from .ollama_client import OllamaClient, OllamaError, OllamaUnavailable
 from .progress import InterruptedRun, RunBudget, StageTracker, TimeBudgetReached, close_logging, console, print_summary_table, setup_logging, shutdown_guard
 from .prompts import translategemma_messages, translator_messages
-from .stages.common import model_session, unload_resident
+from .stages.common import ensure_chapter_scene_cards, model_session, unload_resident
 from .stages.edit import run_editor
 from .stages.judge import run_judge
 from .stages.translate import run_ensemble
@@ -307,6 +307,9 @@ def _ensure_glossary(
                 kb=kb,
                 budget=budget,
             )
+        # Generate chapter scene cards while Qwen is already loaded BEFORE T1 starts (prevents T1 resume hash mismatch!).
+        if cfg.section("chunking").get("scene_card", True) and active.prompt_style != "translategemma":
+            ensure_chapter_scene_cards(client, active, store, gl, budget=budget)
     store.set_meta("glossary_built", "1")
     console.print(f"[green]✓[/green] Glossary built: [bold]{len(gl)}[/bold] terms saved to {glossary_path}")
     events.emit("output", kind="glossary", path=str(glossary_path), label=f"Glossary ({len(gl)} terms)")
@@ -328,6 +331,7 @@ def run_project(
     rebuild_glossary: bool = False,
     no_pause: bool = False,
     max_runtime_hours: float | None = None,
+    tm_exclude_ids: set[int] | None = None,
     verbose: bool = False,
 ) -> Path | None:
     """Execute or resume the full 5-stage literary translation pipeline for one project."""
@@ -567,6 +571,7 @@ def run_project(
             kb=kb,
             tm=tm,
             tm_series=tm_series,
+            tm_exclude_ids=tm_exclude_ids,
             budget=budget,
         )
         if stop_after == "translate":
@@ -583,6 +588,7 @@ def run_project(
             kb=kb,
             tm=tm,
             tm_series=tm_series,
+            tm_exclude_ids=tm_exclude_ids,
             budget=budget,
         )
         if stop_after == "judge":
@@ -597,6 +603,7 @@ def run_project(
             force=force,
             tm=tm,
             tm_series=tm_series,
+            tm_exclude_ids=tm_exclude_ids,
             budget=budget,
         )
         if stop_after == "edit":

@@ -121,6 +121,16 @@ def scene_card_block(scene_card: str) -> str:
     return f"CHAPTER SCENE CARD (POV, cast, tone — keep pronouns & voice consistent):\n{s}" if s else ""
 
 
+def book_memory_block(entries: Sequence[tuple[str, str]]) -> str:
+    if not entries:
+        return ""
+    lines = [f"- {jp} → {en}" for jp, en in entries]
+    return (
+        "EARLIER IN THIS BOOK (already finalized — keep recurring catchphrases, chants, and callbacks consistent):\n"
+        + "\n".join(lines)
+    )
+
+
 def lookahead_block(lookahead: Sequence[str]) -> str:
     if not lookahead:
         return ""
@@ -168,6 +178,7 @@ def translator_messages(
     official_examples: Sequence = (),
     scene_card: str = "",
     lookahead: Sequence[str] = (),
+    speaker_hints: dict[int, str] | None = None,
     hint: str = "",
     no_system: bool = False,
 ) -> list[dict]:
@@ -184,12 +195,18 @@ def translator_messages(
         )
         if p
     ]
-    src = "\n".join(f"[{n}] {jp}" for n, _k, jp in items)
+    sh = speaker_hints or {}
+    src_lines = []
+    for n, _k, jp in items:
+        sp = sh.get(n)
+        src_lines.append(f"[{n}] [Speaker: {sp}] {jp}" if sp else f"[{n}] {jp}")
+    src = "\n".join(src_lines)
     parts.append(f"JAPANESE ({len(items)} line{'s' if len(items) != 1 else ''}):\n{src}")
     if lookahead:
         parts.append(lookahead_block(lookahead))
     nums = ", ".join(f"[{n}]" for n, _, _ in items)
-    parts.append(f"Translate every numbered line ONLY (never translate the lookahead). Output exactly these numbers in order, one per line: {nums}")
+    sp_note = " Do NOT output any [Speaker: ...] tag in your English." if sh else ""
+    parts.append(f"Translate every numbered line ONLY (never translate the lookahead).{sp_note} Output exactly these numbers in order, one per line: {nums}")
     if hint:
         parts.append(f"NOTE: your previous attempt was rejected ({hint}). Return all {len(items)} numbered lines cleanly.")
     user_text = "\n\n".join(parts)
@@ -272,11 +289,12 @@ def judge_messages(
     translators: Sequence[tuple[str, str]],
     phrases: Sequence = (),
     official_examples: Sequence = (),
+    book_memory: Sequence[tuple[str, str]] = (),
     scene_card: str = "",
     lookahead: Sequence[str] = (),
     hint: str = "",
 ) -> list[dict]:
-    """items: [{num, kind, jp, candidates: [(letter, text)], flags: [str], consensus?: str}]; translators: [(letter, profile)]."""
+    """items: [{num, kind, jp, candidates: [(letter, text)], flags: [str], consensus?: str, speaker?: str}]; translators: [(letter, profile)]."""
     system = JUDGE_SYSTEM.format(style_rules="\n".join(f"- {r}" for r in style_rules(style)))
     parts = [
         p
@@ -285,6 +303,7 @@ def judge_messages(
             scene_card_block(scene_card),
             glossary_block(terms),
             official_examples_block(official_examples),
+            book_memory_block(book_memory),
             phrase_memory_block(phrases),
             context_block(context, final=True),
         )
@@ -294,6 +313,8 @@ def judge_messages(
     blocks = []
     for it in items:
         head = f"[{it['num']}]{' (heading)' if it['kind'] == 'heading' else ''}"
+        if it.get("speaker"):
+            head += f" [Speaker: {it['speaker']}]"
         lines = [head, f"JA: {it['jp']}"]
         lines += [f"{L}: {text}" for L, text in it["candidates"]]
         if it.get("consensus"):

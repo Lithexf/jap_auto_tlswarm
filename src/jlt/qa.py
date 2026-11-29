@@ -8,12 +8,120 @@ from typing import Sequence
 
 from .textutil import count_japanese, has_japanese, similarity
 
-SEVERITY = {"empty": 100, "japanese": 50, "repetition": 40, "short": 15, "long": 10, "honorific": 6, "glossary": 4}
+SEVERITY = {
+    "empty": 100,
+    "japanese": 50,
+    "repetition": 40,
+    "short": 15,
+    "long": 10,
+    "numbers": 7,
+    "honorific": 6,
+    "negation": 6,
+    "quotes": 5,
+    "glossary": 4,
+    "gender": 4,
+    "punct": 3,
+}
 _CHAR_LOOP_RE = re.compile(r"(.{15,}?)\1{2,}", re.S)
 HONORIFIC_LEAK_RE = re.compile(
     r"\b([A-Z][A-Za-z]+)-(san|kun|chan|sama|senpai|sensei|dono|nee-san|nii-san|nee-chan|nii-chan|neesan|niisan|oneesan|oniisan|nee|nii)\b"
 )
 _STRIPPABLE_HONORIFIC_RE = re.compile(r"\b([A-Z][A-Za-z]+)-(san|kun|chan|sama|senpai|dono|nee-san|nii-san|nee-chan|nii-chan|nee|nii)\b")
+_JP_DIGIT_TRANS = str.maketrans("０１２３４５６７８９", "0123456789")
+_STRONG_JP_NEG_RE = re.compile(
+    r"(?:なかった|ません|ませんでした|決して[^\n。！？]{1,20}(?:ない|ぬ|ず)|一度も[^\n。！？]{1,20}(?:ない|ぬ|ず)|"
+    r"全く[^\n。！？]{1,16}(?:ない|ぬ|ず)|全然[^\n。！？]{1,16}(?:ない|ぬ|ず))"
+)
+_RHETORICAL_NEG_RE = re.compile(r"(?:じゃないか|ではないか|のではないか|かもしれない|しかない|ないか[？?]|ないだろ|ないでしょ|んじゃない)")
+_EN_NEG_RE = re.compile(
+    r"\b(?:not|never|no|none|nothing|nobody|nowhere|neither|nor|without|hardly|barely|scarcely|"
+    r"unable|impossible|refuse|refused|fail|failed|lack|lacks|lacked|avoid|avoided|stop|stopped|"
+    r"cannot|can't|won't|wouldn't|couldn't|shouldn't|didn't|doesn't|don't|isn't|aren't|wasn't|weren't|"
+    r"hadn't|hasn't|haven't|mustn't|needn't|ain't)\b|\b(?:un|in|im|dis|non)[a-z]{3,}\b",
+    re.I,
+)
+_KANJI_NUM_CTX_RE = re.compile(
+    r"([二三四五六七八九十百千万]{1,6})(?:年|ヶ月|か月|カ月|日|時間|分|秒|人|回|度|階|円|歳|才|巻|章|話|体|匹|頭|枚|本|冊|軒|件|個|割|倍|キロ|メートル)"
+)
+_KANJI_VAL = {"〇": 0, "零": 0, "一": 1, "二": 2, "三": 3, "四": 4, "五": 5, "六": 6, "七": 7, "八": 8, "九": 9}
+_KANJI_UNIT = {"十": 10, "百": 100, "千": 1000}
+_EN_NUM_WORDS: dict[int, tuple[str, ...]] = {
+    2: ("two", "second", "twice", "couple", "both"),
+    3: ("three", "third", "thrice"),
+    4: ("four", "fourth"),
+    5: ("five", "fifth"),
+    6: ("six", "sixth"),
+    7: ("seven", "seventh"),
+    8: ("eight", "eighth"),
+    9: ("nine", "ninth"),
+    10: ("ten", "tenth"),
+    11: ("eleven", "eleventh"),
+    12: ("twelve", "twelfth", "dozen"),
+    15: ("fifteen",),
+    20: ("twenty",),
+    30: ("thirty",),
+    40: ("forty",),
+    50: ("fifty",),
+    100: ("hundred",),
+    200: ("two hundred",),
+    300: ("three hundred",),
+    1000: ("thousand",),
+}
+_MALE_PRON_RE = re.compile(r"\b(?:he|him|his|himself)\b", re.I)
+_FEMALE_PRON_RE = re.compile(r"\b(?:she|her|hers|herself)\b", re.I)
+
+
+def _kanji_to_int(s: str) -> int | None:
+    if not s:
+        return None
+    if "万" in s:
+        parts = s.split("万", 1)
+        left = _kanji_to_int(parts[0]) if parts[0] else 1
+        right = _kanji_to_int(parts[1]) if parts[1] else 0
+        if left is None or right is None:
+            return None
+        return left * 10000 + right
+    total = 0
+    cur = 0
+    for ch in s:
+        if ch in _KANJI_VAL:
+            cur = _KANJI_VAL[ch]
+        elif ch in _KANJI_UNIT:
+            total += (cur or 1) * _KANJI_UNIT[ch]
+            cur = 0
+        else:
+            return None
+    val = total + cur
+    return val if val >= 2 else None
+
+
+def _extract_jp_numbers(jp: str) -> list[int]:
+    """Extract significant numeric values (Arabic digits >=2 and explicit kanji-counter numbers)."""
+    nums: list[int] = []
+    norm = (jp or "").translate(_JP_DIGIT_TRANS)
+    for m in re.finditer(r"\d+", norm):
+        v = int(m.group(0))
+        if v >= 2:
+            nums.append(v)
+    for m in _KANJI_NUM_CTX_RE.finditer(jp or ""):
+        v = _kanji_to_int(m.group(1))
+        if v is not None and v >= 2 and v not in nums:
+            nums.append(v)
+    return nums
+
+
+def _en_contains_number(en: str, num: int) -> bool:
+    if re.search(rf"\b{num}\b", en) or f"{num:,}" in en:
+        return True
+    low = en.lower()
+    for word in _EN_NUM_WORDS.get(num, ()):
+        if re.search(rf"\b{re.escape(word)}\b", low):
+            return True
+    if num >= 100 and num % 100 == 0 and "hundred" in low:
+        return True
+    if num >= 1000 and num % 1000 == 0 and "thousand" in low:
+        return True
+    return False
 
 
 @dataclass
@@ -76,6 +184,42 @@ def check(
                 flags.append(Flag("honorific", f"leaked honorific '{m.group(0)}' (drop honorifics enabled)"))
     if _has_repetition_loop(en):
         flags.append(Flag("repetition", "repetition loop detected"))
+
+    # ── Additional deterministic parity checks (numbers, quotes, punctuation, negation, pronoun gender) ──
+    if kind == "para":
+        # 1. Numbers parity (Arabic digits & kanji-counter numerals like 三年間, 十人, 二百人)
+        for num in _extract_jp_numbers(jp):
+            if not _en_contains_number(en, num):
+                flags.append(Flag("numbers", f"number {num} from Japanese missing in English"))
+                break
+
+        # 2. Dialogue quote parity (spoken 「...」 should have English quotes)
+        en_quotes = en.count('"') + en.count("“") + en.count("”")
+        if "「" in jp and "」" in jp and en_quotes == 0:
+            flags.append(Flag("quotes", "Japanese dialogue 「...」 missing quotation marks in English"))
+
+        # 3. Terminal question mark parity
+        jp_s = jp.strip().rstrip("」』）)")
+        if jp_s.endswith(("？", "?")) and "?" not in en:
+            flags.append(Flag("punct", "Japanese question mark '？' missing '?' in English"))
+
+        # 4. Strong negation parity on concise lines
+        if len(jp) <= 90 and _STRONG_JP_NEG_RE.search(jp) and not _RHETORICAL_NEG_RE.search(jp):
+            if not _EN_NEG_RE.search(en):
+                flags.append(Flag("negation", "Japanese negation may have been dropped in English"))
+
+        # 5. Pronoun gender soft flag when sentence names ONLY one gendered glossary person (no opposite gender / 1st-person)
+        matched_people = [t for t in terms if t.jp in jp and getattr(t, "kind", "") == "person" and getattr(t, "gender", "") in ("male", "female")]
+        genders_present = {t.gender for t in matched_people}
+        if len(genders_present) == 1 and not any(p in jp for p in ("僕", "俺", "彼", "彼女", "私")):
+            only_g = next(iter(genders_present))
+            has_m = bool(_MALE_PRON_RE.search(en))
+            has_f = bool(_FEMALE_PRON_RE.search(en))
+            if only_g == "female" and has_m and not has_f:
+                flags.append(Flag("gender", f"male pronoun used when only female character ({matched_people[0].en}) is named"))
+            elif only_g == "male" and has_f and not has_m:
+                flags.append(Flag("gender", f"female pronoun used when only male character ({matched_people[0].en}) is named"))
+
     return flags
 
 

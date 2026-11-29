@@ -173,13 +173,39 @@ class OllamaClient:
         opts.update({k: v for k, v in extra.items() if v is not None})
         return opts
 
-    def _compute_cooldown_s(self, active_s: float) -> float:
-        """Compute proportional duty-cycle breather pause to keep average GPU usage <= max_gpu_pct."""
+    @staticmethod
+    def _windows_idle_seconds() -> float | None:
+        """Return seconds since last keyboard/mouse input on Windows (for overnight/idle full-speed mode)."""
+        import sys
+
+        if sys.platform != "win32":
+            return None
+        try:
+            import ctypes
+
+            class _LASTINPUTINFO(ctypes.Structure):
+                _fields_ = [("cbSize", ctypes.c_uint), ("dwTime", ctypes.c_uint)]
+
+            lii = _LASTINPUTINFO()
+            lii.cbSize = ctypes.sizeof(_LASTINPUTINFO)
+            if not ctypes.windll.user32.GetLastInputInfo(ctypes.byref(lii)):
+                return None
+            tick = ctypes.windll.kernel32.GetTickCount()
+            elapsed_ms = (tick - lii.dwTime) & 0xFFFFFFFF
+            return elapsed_ms / 1000.0
+        except Exception:
+            return None
+
+    def _compute_cooldown_s(self, active_s: float, *, idle_seconds: float | None = None) -> float:
+        """Compute proportional duty-cycle breather pause; drops to 0 automatically when PC is idle/overnight."""
         hr = self.gpu_headroom
         if not hr.get("enabled", False):
             return 0.0
         max_pct = float(hr.get("max_gpu_pct", 100))
         if max_pct >= 100 or max_pct <= 0 or active_s <= 0:
+            return 0.0
+        auto_idle_min = float(hr.get("auto_idle_minutes", 5) or 0)
+        if auto_idle_min > 0 and idle_seconds is not None and idle_seconds >= auto_idle_min * 60.0:
             return 0.0
         min_cd = float(hr.get("min_cooldown_s", 0.4))
         max_cd = float(hr.get("max_cooldown_s", 3.0))
@@ -243,7 +269,10 @@ class OllamaClient:
             total_seconds=(data.get("total_duration") or 0) / 1e9,
             done_reason=str(data.get("done_reason") or ""),
         )
-        cooldown = self._compute_cooldown_s(result.total_seconds or result.eval_seconds)
+        cooldown = self._compute_cooldown_s(
+            result.total_seconds or result.eval_seconds,
+            idle_seconds=self._windows_idle_seconds(),
+        )
         if cooldown > 0:
             time.sleep(cooldown)
         return result

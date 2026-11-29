@@ -37,6 +37,7 @@ DEFAULTS: dict[str, Any] = {
     "gpu_headroom": {
         "enabled": True,
         "max_gpu_pct": 80,
+        "auto_idle_minutes": 5,
         "num_batch": 192,
         "vram_reserve_gb": 1.8,
         "total_vram_gb": 12.0,

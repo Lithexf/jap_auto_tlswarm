@@ -1,6 +1,7 @@
 """Stage 3: Deterministic QA + Sentence-Level Cross-Checking & Synthesis (The Judge)."""
 from __future__ import annotations
 
+import difflib
 import logging
 import random
 import string
@@ -23,7 +24,7 @@ from ..textutil import (
     similarity,
     strip_japanese,
 )
-from .common import model_session, rolling_context, rolling_lookahead
+from .common import infer_dialogue_speakers, model_session, rolling_context, rolling_lookahead
 
 log = logging.getLogger("jlt.judge")
 
@@ -117,6 +118,39 @@ def _post_judge_repair(
         return repaired, applied, 0, 0.0
 
 
+def _book_memory_matches(
+    chunk_blocks: list[SBlock],
+    prior_pairs: list[tuple[str, str]],
+    *,
+    limit: int = 2,
+) -> list[tuple[str, str]]:
+    """Find up to `limit` earlier finalized lines in THIS SAME BOOK matching recurring catchphrases/chants."""
+    if not prior_pairs or limit <= 0:
+        return []
+    hits: list[tuple[str, str]] = []
+    seen_jp: set[str] = set()
+    for b in chunk_blocks:
+        jp = (b.jp or "").strip()
+        if len(jp) < 6 or len(jp) > 70 or jp in seen_jp:
+            continue
+        best: tuple[float, str, str] | None = None
+        for p_jp, p_en in prior_pairs:
+            if p_jp == jp:
+                best = (1.0, p_jp, p_en)
+                break
+            if abs(len(p_jp) - len(jp)) > max(6, int(len(jp) * 0.30)):
+                continue
+            sc = difflib.SequenceMatcher(None, jp, p_jp, autojunk=False).ratio()
+            if sc >= 0.78 and (best is None or sc > best[0]):
+                best = (sc, p_jp, p_en)
+        if best is not None and best[1] not in seen_jp:
+            seen_jp.add(best[1])
+            hits.append((best[1], best[2]))
+            if len(hits) >= limit:
+                break
+    return hits
+
+
 def _judge_chunk(
     *,
     client: OllamaClient,
@@ -128,6 +162,8 @@ def _judge_chunk(
     context: list[str],
     phrases: list = (),
     official_examples: list = (),
+    book_memory: list[tuple[str, str]] = (),
+    speaker_hints: dict[int, str] | None = None,
     scene_card: str = "",
     lookahead: list[str] = (),
     term_alternates: dict[str, list[str]] | None = None,
@@ -211,6 +247,7 @@ def _judge_chunk(
             "candidates": cands_pairs,
             "flags": p_flags,
             "consensus": _consensus_hint(cands_pairs),
+            "speaker": (speaker_hints or {}).get(b.id, ""),
         }
         llm_items.append(item)
         all_items.append(item)
@@ -253,6 +290,7 @@ def _judge_chunk(
                 translators=translators_legend,
                 phrases=phrases,
                 official_examples=official_examples,
+                book_memory=book_memory,
                 scene_card=scene_card,
                 lookahead=lookahead,
                 hint=hint,
@@ -369,7 +407,23 @@ def _judge_chunk(
                 flags.append((b.id, "judge: untranslated Japanese stripped"))
                 chosen = stripped
             else:
-                chosen = cand_final
+                # MERGE/REWRITE QA safety gate: if synthesis introduced strictly worse QA errors
+                # (dropped number, dropped negation, missing quotes, missing glossary) than the cleanest
+                # translator candidate, reject the degraded synthesis and fall back to the cleaner candidate.
+                exact_match_pre = any(ct == cand_final for _, ct in cands_pairs)
+                if not exact_match_pre and non_empty_cands:
+                    synth_sc = qa.score(qa.check(b.jp, cand_final, kind=b.kind, terms=para_terms, cfg=qa_cfg, style=cfg.style))
+                    best_cand_sc = min(
+                        qa.score(qa.check(b.jp, ct, kind=b.kind, terms=para_terms, cfg=qa_cfg, style=cfg.style))
+                        for ct in non_empty_cands
+                    )
+                    if synth_sc > best_cand_sc + 4:
+                        reject_reason = f"synthesis degraded QA score ({synth_sc} vs best candidate {best_cand_sc})"
+                        flags.append((b.id, f"judge-rejected: {reject_reason}"))
+                    else:
+                        chosen = cand_final
+                else:
+                    chosen = cand_final
 
         if not chosen:
             best_letter, best_text = qa.best_candidate(b.jp, cands_pairs, kind=b.kind, terms=para_terms, cfg=qa_cfg)
@@ -498,6 +552,7 @@ def run_judge(
     kb=None,
     tm=None,
     tm_series: str = "",
+    tm_exclude_ids: set[int] | None = None,
     budget=None,
 ) -> None:
     """Run Stage 3 across all unfinished chunks with automatic fallback model on VRAM spill / OOM."""
@@ -554,7 +609,18 @@ def run_judge(
         c_phrases = kb.match_phrases(
             c_jp, jp_lines=[b.jp for b in c_blocks], min_confidence=kb_min_conf, limit=kb_limit, exclude_book=book_title
         ) if kb is not None else []
-        c_tm = tm.retrieve(c_jp, series=tm_series, k=tm_k, min_sim=tm_min_sim) if (tm is not None and tm_k > 0 and tm_series) else []
+        c_tm = (
+            tm.retrieve_for_chunk(
+                [b.jp for b in c_blocks],
+                series=tm_series,
+                k=tm_k,
+                min_sim=tm_min_sim,
+                terms=c_terms,
+                exclude_ids=tm_exclude_ids,
+            )
+            if (tm is not None and tm_k > 0 and tm_series)
+            else []
+        )
         c_la = rolling_lookahead(blocks, c.block_ids, la_window, max_chars=la_max_chars)
         c_sc = ch_cards.get(c.chapter, "")
         c_cands = [[cmap.get(bid, "") for bid in c.block_ids] for _, _, _, cmap in candidate_maps]
@@ -569,6 +635,12 @@ def run_judge(
         return
 
     existing = store.translations("judge", "")
+    # Book-local memory of earlier finalized lines in THIS book for recurring catchphrases/chants.
+    book_mem_pairs: list[tuple[str, str]] = [
+        (b.jp.strip(), existing[b.id].strip())
+        for b in blocks
+        if b.id in existing and b.kind != "scene_break" and 6 <= len(b.jp.strip()) <= 70 and existing[b.id].strip()
+    ]
 
     primary = cfg.model(jcfg["model"])
     fallback = cfg.model(jcfg["fallback_model"]) if jcfg.get("fallback_model") else None
@@ -596,6 +668,8 @@ def run_judge(
                     max_chars=ctx_max_chars,
                     chapter_title=ch_titles.get(chunk.chapter),
                 )
+                c_book_mem = _book_memory_matches(chunk_blocks, book_mem_pairs, limit=2)
+                c_speakers = infer_dialogue_speakers(blocks, chunk.block_ids, glossary)
 
                 finals, issues, choices, flags, eval_tokens, eval_s = _judge_chunk(
                     client=client,
@@ -607,6 +681,8 @@ def run_judge(
                     context=context,
                     phrases=phrases,
                     official_examples=tm_examples,
+                    book_memory=c_book_mem,
+                    speaker_hints=c_speakers,
                     scene_card=ch_cards.get(chunk.chapter, ""),
                     lookahead=lookahead,
                     term_alternates=term_alternates,
@@ -630,4 +706,8 @@ def run_judge(
                     block_ids=chunk.block_ids,
                 )
                 existing.update(finals)
+                for b in chunk_blocks:
+                    fin_en = (finals.get(b.id) or "").strip()
+                    if fin_en and 6 <= len(b.jp.strip()) <= 70 and choices.get(b.id) != "FALLBACK":
+                        book_mem_pairs.append((b.jp.strip(), fin_en))
                 bar.advance(1, eval_tokens=eval_tokens, eval_seconds=eval_s)

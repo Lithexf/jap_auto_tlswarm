@@ -33,6 +33,8 @@ CREATE TABLE IF NOT EXISTS tm_pairs(
     en TEXT NOT NULL,
     scene_type TEXT DEFAULT 'narration',
     align_score REAL DEFAULT 0.90,
+    chapter_idx INTEGER DEFAULT 0,
+    ord_idx INTEGER DEFAULT 0,
     UNIQUE(series, jp)
 );
 CREATE INDEX IF NOT EXISTS idx_tm_series ON tm_pairs(series);
@@ -42,6 +44,8 @@ _CLEAN_JP_RE = re.compile(r"[\s\u3000、。！？!?…‥・―─\-—「」『
 _DIGITS_RE = re.compile(r"\d+")
 _JP_DIGIT_MAP = str.maketrans("０１２３４５６７８９", "0123456789")
 _ACTION_RE = re.compile(r"(剣|斬|魔法|魔術|攻撃|叫|走|飛|跳|突|撃|炎|雷|戦|倒|血|傷|！|!)")
+_MALE_PRON_RE = re.compile(r"\b(?:he|him|his|himself)\b", re.I)
+_FEMALE_PRON_RE = re.compile(r"\b(?:she|her|hers|herself)\b", re.I)
 
 
 @dataclass(frozen=True)
@@ -51,6 +55,9 @@ class OfficialExample:
     series: str
     scene_type: str = "narration"
     score: float = 0.0
+    row_id: int = 0
+    chapter_idx: int = 0
+    ord_idx: int = 0
 
 
 def _classify_scene(jp: str, en: str) -> str:
@@ -158,17 +165,23 @@ def _build_chapter_anchors_relaxed(
 
 
 def _precompute_entity_sets(
-    jp_paras: list[str], en_paras: list[str], glossary_pairs: Sequence[tuple[str, str, bool]]
-) -> tuple[list[set[int]], list[set[int]], list[set[int]]]:
+    jp_paras: list[str], en_paras: list[str], glossary_pairs: Sequence[tuple]
+) -> tuple[list[set[int]], list[set[int]], list[set[int]], dict[int, str]]:
     """Precompute glossary entity ID sets per paragraph ONCE so DP transitions are O(1) set ops."""
     jp_sets: list[set[int]] = [set() for _ in jp_paras]
     en_all_sets: list[set[int]] = [set() for _ in en_paras]
     en_person_sets: list[set[int]] = [set() for _ in en_paras]
+    genders: dict[int, str] = {}
     if not glossary_pairs:
-        return jp_sets, en_all_sets, en_person_sets
+        return jp_sets, en_all_sets, en_person_sets, genders
 
     en_lows = [p.lower() for p in en_paras]
-    compiled = [(idx, g_jp, re.compile(rf"\b{re.escape(g_en_tok)}\b"), is_person) for idx, (g_jp, g_en_tok, is_person) in enumerate(glossary_pairs)]
+    compiled = []
+    for idx, gp in enumerate(glossary_pairs):
+        g_jp, g_en_tok, is_person = gp[0], gp[1], gp[2]
+        gender = gp[3] if len(gp) > 3 else "unknown"
+        genders[idx] = gender
+        compiled.append((idx, g_jp, re.compile(rf"\b{re.escape(g_en_tok)}\b"), is_person))
     for i, jp in enumerate(jp_paras):
         s = jp_sets[i]
         for idx, g_jp, _, _ in compiled:
@@ -182,14 +195,14 @@ def _precompute_entity_sets(
                 sa.add(idx)
                 if is_person:
                     sp.add(idx)
-    return jp_sets, en_all_sets, en_person_sets
+    return jp_sets, en_all_sets, en_person_sets, genders
 
 
 def _align_chapter_dp(
     jp_paras: list[str],
     en_paras: list[str],
     *,
-    glossary_pairs: Sequence[tuple[str, str, bool]],
+    glossary_pairs: Sequence[tuple],
 ) -> list[tuple[str, str, float]]:
     """Fast banded Gale-Church DP supporting 1:1, 2:1, 3:1, and 1:2 merges with precomputed entity sets."""
     n, m = len(jp_paras), len(en_paras)
@@ -205,7 +218,7 @@ def _align_chapter_dp(
     en_qs = [(p.count('"') + p.count("“") + p.count("”")) / 2.0 for p in en_paras]
     jp_digs = [set(_digits(p)) for p in jp_paras]
     en_digs = [set(_digits(p)) for p in en_paras]
-    jp_ents, en_ents, en_pents = _precompute_entity_sets(jp_paras, en_paras, glossary_pairs)
+    jp_ents, en_ents, en_pents, ent_genders = _precompute_entity_sets(jp_paras, en_paras, glossary_pairs)
 
     jp_cum = [0.0]
     for l in jp_lens:
@@ -297,7 +310,7 @@ def _align_chapter_dp(
         jp_blk = "".join(jp_paras[i0:i1]).strip()
         en_blk = " ".join(en_paras[j0:j1]).strip()
         jlen, elen = len(jp_blk), len(en_blk)
-        if jlen < 16 or jlen > 260 or elen < 28 or elen > 780:
+        if jlen < 14 or jlen > 420 or elen < 24 or elen > 1100:
             continue
         if count_japanese(jp_blk) < 6 or has_japanese(en_blk):
             continue
@@ -313,7 +326,19 @@ def _align_chapter_dp(
         ee = set().union(*en_ents[j0:j1])
         ep = set().union(*en_pents[j0:j1])
         hits = len(je & ee)
-        if (je - ee) or (ep - je):
+        # Allow a JP person name omitted in EN when EN uses a gender-matching pronoun (teaches dropped-subject prose!).
+        missing_jp_ents = je - ee
+        unexplained_jp = set()
+        pronoun_explained = 0
+        for eid in missing_jp_ents:
+            g = ent_genders.get(eid, "unknown")
+            if g == "male" and _MALE_PRON_RE.search(en_blk):
+                pronoun_explained += 1
+            elif g == "female" and _FEMALE_PRON_RE.search(en_blk):
+                pronoun_explained += 1
+            else:
+                unexplained_jp.add(eid)
+        if unexplained_jp or (ep - je):
             continue
 
         jp_q = jp_blk.count("「")
@@ -323,11 +348,13 @@ def _align_chapter_dp(
 
         if hits >= 1:
             conf = min(1.0, 0.86 + 0.07 * hits)
+        elif pronoun_explained >= 1 and tight_ratio:
+            conf = 0.85
         elif jd and jd == ed:
             conf = 0.90
         elif dlg_match and tight_ratio:
             conf = 0.84
-        elif jp_q == 0 and en_q == 0 and tight_ratio and (i1 - i0 == 1) and (j1 - j0 == 1) and jlen >= 35:
+        elif jp_q == 0 and en_q == 0 and tight_ratio and (i1 - i0 == 1) and (j1 - j0 == 1) and jlen >= 32:
             conf = 0.78
         else:
             continue
@@ -343,7 +370,7 @@ def align_book_pair(
     series: str,
     glossary_path: Path | None = None,
     min_score: float = 0.78,
-    max_pairs: int = 3500,
+    max_pairs: int = 8000,
 ) -> list[OfficialExample]:
     """Align paragraph-level official JP/EN pairs from two books via chapter-anchored Gale-Church DP."""
     jp_book = load_document(jp_path)
@@ -352,8 +379,8 @@ def align_book_pair(
     en_text, en_blocks, en_anchors = _flatten_story(en_book, is_jp=False)
     anchors = _build_chapter_anchors_relaxed(jp_text, jp_anchors, en_text, en_anchors)
 
-    # Extract distinct glossary terms for bidirectional alignment verification (skip overlapping short substrings)
-    glossary_pairs: list[tuple[str, str, bool]] = []
+    # Extract distinct glossary terms for bidirectional alignment verification (with gender for pronoun matching)
+    glossary_pairs: list[tuple[str, str, bool, str]] = []
     if glossary_path and glossary_path.exists():
         gl = Glossary.load_yaml(glossary_path)
         seen_en: set[str] = set()
@@ -363,7 +390,7 @@ def align_book_pair(
                 if toks and toks[0] not in seen_en:
                     seen_en.add(toks[0])
                     is_person = t.kind == "person" and len(t.jp) <= 8 and "・" not in t.jp
-                    glossary_pairs.append((t.jp, toks[0], is_person))
+                    glossary_pairs.append((t.jp, toks[0], is_person, (t.gender or "unknown").lower()))
 
     jp_offsets: list[tuple[int, str]] = []
     off = 0
@@ -388,7 +415,7 @@ def align_book_pair(
         if len(span_jp) < 3 or len(span_en) < 3:
             continue
         beads = _align_chapter_dp(span_jp, span_en, glossary_pairs=glossary_pairs)
-        for j_txt, e_txt, conf in beads:
+        for ord_i, (j_txt, e_txt, conf) in enumerate(beads):
             if conf < min_score or j_txt in seen_jp:
                 continue
             seen_jp.add(j_txt)
@@ -399,25 +426,30 @@ def align_book_pair(
                     series=series,
                     scene_type=_classify_scene(j_txt, e_txt),
                     score=conf,
+                    chapter_idx=span_i,
+                    ord_idx=ord_i,
                 )
             )
 
-    aligned.sort(key=lambda x: -x.score)
-    return aligned[:max_pairs]
+    if len(aligned) > max_pairs:
+        aligned.sort(key=lambda x: -x.score)
+        aligned = aligned[:max_pairs]
+        aligned.sort(key=lambda x: (x.chapter_idx, x.ord_idx))
+    return aligned
 
 
-def load_parallel_csv(csv_path: Path, *, series: str, max_pairs: int = 3500) -> list[OfficialExample]:
+def load_parallel_csv(csv_path: Path, *, series: str, max_pairs: int = 8000) -> list[OfficialExample]:
     """Load pre-aligned official JP/EN pairs from a CSV with Japanese & English columns."""
     pairs: list[OfficialExample] = []
     seen_jp: set[str] = set()
     with csv_path.open("r", encoding="utf-8-sig", newline="") as f:
         reader = csv.DictReader(f)
-        for row in reader:
+        for row_i, row in enumerate(reader):
             jp = (row.get("Japanese") or row.get("jp") or row.get("ja") or "").strip()
             en = (row.get("English") or row.get("en") or "").strip()
             if not jp or not en or jp in seen_jp:
                 continue
-            if len(jp) < 12 or len(jp) > 280 or len(en) < 20 or len(en) > 850:
+            if len(jp) < 12 or len(jp) > 420 or len(en) < 20 or len(en) > 1100:
                 continue
             if count_japanese(jp) < 5 or has_japanese(en):
                 continue
@@ -432,6 +464,8 @@ def load_parallel_csv(csv_path: Path, *, series: str, max_pairs: int = 3500) -> 
                     series=series,
                     scene_type=_classify_scene(jp, en),
                     score=1.0,
+                    chapter_idx=row_i // 120,
+                    ord_idx=row_i % 120,
                 )
             )
             if len(pairs) >= max_pairs:
@@ -450,8 +484,16 @@ class OfficialTM:
         self.conn.execute("PRAGMA journal_mode=WAL")
         self.conn.execute("PRAGMA synchronous=NORMAL")
         self.conn.executescript(TM_SCHEMA)
+        self._migrate()
         self.conn.commit()
-        self._index_cache: dict[str, tuple[list[OfficialExample], dict[str, list[tuple[int, float]]], dict[str, float], list[float]]] = {}
+        self._index_cache: dict[str, tuple[list[OfficialExample], dict[str, list[tuple[int, float]]], dict[str, float], list[float], list[set[str]]]] = {}
+
+    def _migrate(self) -> None:
+        cols = {r["name"] for r in self.conn.execute("PRAGMA table_info(tm_pairs)")}
+        if "chapter_idx" not in cols:
+            self.conn.execute("ALTER TABLE tm_pairs ADD COLUMN chapter_idx INTEGER DEFAULT 0")
+        if "ord_idx" not in cols:
+            self.conn.execute("ALTER TABLE tm_pairs ADD COLUMN ord_idx INTEGER DEFAULT 0")
 
     def close(self) -> None:
         self.conn.close()
@@ -467,10 +509,11 @@ class OfficialTM:
             return 0
         with self.conn:
             self.conn.executemany(
-                "INSERT INTO tm_pairs(series, source, jp, en, scene_type, align_score) VALUES(?,?,?,?,?,?) "
+                "INSERT INTO tm_pairs(series, source, jp, en, scene_type, align_score, chapter_idx, ord_idx) VALUES(?,?,?,?,?,?,?,?) "
                 "ON CONFLICT(series, jp) DO UPDATE SET en=excluded.en, scene_type=excluded.scene_type, "
-                "align_score=MAX(tm_pairs.align_score, excluded.align_score), source=excluded.source",
-                [(p.series, source, p.jp, p.en, p.scene_type, p.score) for p in pairs],
+                "align_score=MAX(tm_pairs.align_score, excluded.align_score), source=excluded.source, "
+                "chapter_idx=excluded.chapter_idx, ord_idx=excluded.ord_idx",
+                [(p.series, source, p.jp, p.en, p.scene_type, p.score, p.chapter_idx, p.ord_idx) for p in pairs],
             )
         self._index_cache.clear()
         return len(pairs)
@@ -488,24 +531,35 @@ class OfficialTM:
             return self._index_cache[key]
         if series and series != "all":
             rows = self.conn.execute(
-                "SELECT jp, en, series, scene_type, align_score FROM tm_pairs WHERE series=?",
+                "SELECT id, jp, en, series, scene_type, align_score, chapter_idx, ord_idx FROM tm_pairs WHERE series=?",
                 (series,),
             ).fetchall()
         else:
             rows = self.conn.execute(
-                "SELECT jp, en, series, scene_type, align_score FROM tm_pairs"
+                "SELECT id, jp, en, series, scene_type, align_score, chapter_idx, ord_idx FROM tm_pairs"
             ).fetchall()
 
         docs = [
-            OfficialExample(r["jp"], r["en"], r["series"], r["scene_type"] or "narration", float(r["align_score"] or 0.9))
+            OfficialExample(
+                r["jp"],
+                r["en"],
+                r["series"],
+                r["scene_type"] or "narration",
+                float(r["align_score"] or 0.9),
+                int(r["id"]),
+                int(r["chapter_idx"] or 0),
+                int(r["ord_idx"] or 0),
+            )
             for r in rows
         ]
         n_docs = len(docs)
         df: Counter = Counter()
         doc_grams: list[Counter] = []
+        doc_gram_sets: list[set[str]] = []
         for d in docs:
             g = _char_ngrams(d.jp)
             doc_grams.append(g)
+            doc_gram_sets.append(set(g.keys()))
             for gram in g:
                 df[gram] += 1
 
@@ -530,31 +584,27 @@ class OfficialTM:
                 sq += w * w
             norms[idx] = math.sqrt(sq) if sq > 0 else 1.0
 
-        bundle = (docs, postings, idf, norms)
+        bundle = (docs, postings, idf, norms, doc_gram_sets)
         self._index_cache[key] = bundle
         return bundle
 
-    def retrieve(
+    def _score_query(
         self,
         jp_text: str,
         *,
-        series: str = "",
-        k: int = 3,
+        docs,
+        postings,
+        idf,
+        norms,
         min_sim: float = 0.10,
         preferred_scene: str | None = None,
+        entity_jps: Sequence[str] = (),
         exclude_exact: bool = True,
-    ) -> list[OfficialExample]:
-        """Return top-k closest official JP/EN pairs for `jp_text` using CPU char n-gram TF-IDF cosine."""
-        if not jp_text or k <= 0:
-            return []
-        docs, postings, idf, norms = self._get_index(series)
-        if not docs:
-            return []
-
+        exclude_ids: set[int] | None = None,
+    ) -> dict[int, float]:
         q_grams = _char_ngrams(jp_text)
         if not q_grams:
-            return []
-
+            return {}
         q_weights: dict[str, float] = {}
         q_sq = 0.0
         for gram, cnt in q_grams.items():
@@ -565,7 +615,7 @@ class OfficialTM:
             q_weights[gram] = w
             q_sq += w * w
         if q_sq <= 0:
-            return []
+            return {}
         q_norm = math.sqrt(q_sq)
 
         dots: dict[int, float] = defaultdict(float)
@@ -573,45 +623,214 @@ class OfficialTM:
             for doc_idx, dw in postings.get(gram, ()):
                 dots[doc_idx] += qw * dw
 
-        if not dots:
-            return []
-
         q_norm_text = jp_text.strip()
-        scored: list[tuple[float, int]] = []
+        excl = exclude_ids or set()
+        scores: dict[int, float] = {}
         for doc_idx, dot in dots.items():
             sim = dot / (q_norm * norms[doc_idx])
             if sim < min_sim:
                 continue
             d = docs[doc_idx]
+            if d.row_id in excl:
+                continue
             if exclude_exact and d.jp.strip() == q_norm_text:
                 continue
             bonus = 0.04 if (preferred_scene and d.scene_type == preferred_scene) else 0.0
-            # Slightly prefer clean medium-length exemplars (not huge walls of text)
-            len_bonus = 0.02 if 25 <= len(d.jp) <= 130 else 0.0
-            scored.append((sim + bonus + len_bonus, doc_idx))
+            len_bonus = 0.02 if 25 <= len(d.jp) <= 150 else 0.0
+            ent_bonus = 0.0
+            if entity_jps:
+                shared = sum(1 for ej in entity_jps if ej in d.jp)
+                ent_bonus = min(0.15, shared * 0.06)
+            scores[doc_idx] = sim + bonus + len_bonus + ent_bonus
+        return scores
 
-        scored.sort(key=lambda x: -x[0])
+    def retrieve(
+        self,
+        jp_text: str,
+        *,
+        series: str = "",
+        k: int = 3,
+        min_sim: float = 0.10,
+        preferred_scene: str | None = None,
+        terms: Sequence = (),
+        exclude_exact: bool = True,
+        exclude_ids: set[int] | None = None,
+    ) -> list[OfficialExample]:
+        """Return top-k closest official JP/EN pairs for `jp_text` using CPU char n-gram TF-IDF cosine."""
+        if not jp_text or k <= 0:
+            return []
+        docs, postings, idf, norms, _gsets = self._get_index(series)
+        if not docs:
+            return []
+        ent_jps = [t.jp for t in terms if getattr(t, "jp", "") and t.jp in jp_text]
+        scores = self._score_query(
+            jp_text,
+            docs=docs,
+            postings=postings,
+            idf=idf,
+            norms=norms,
+            min_sim=min_sim,
+            preferred_scene=preferred_scene,
+            entity_jps=ent_jps,
+            exclude_exact=exclude_exact,
+            exclude_ids=exclude_ids,
+        )
+        ranked = sorted(scores.items(), key=lambda x: -x[1])
         out: list[OfficialExample] = []
-        for sc, idx in scored[:k]:
+        for idx, sc in ranked[:k]:
             d = docs[idx]
-            out.append(OfficialExample(d.jp, d.en, d.series, d.scene_type, round(sc, 3)))
+            out.append(OfficialExample(d.jp, d.en, d.series, d.scene_type, round(sc, 3), d.row_id, d.chapter_idx, d.ord_idx))
+        return out
+
+    def retrieve_for_chunk(
+        self,
+        jp_lines: Sequence[str],
+        *,
+        series: str = "",
+        k: int = 3,
+        min_sim: float = 0.11,
+        terms: Sequence = (),
+        preferred_scene: str | None = None,
+        exclude_exact: bool = True,
+        exclude_ids: set[int] | None = None,
+        mmr_lambda: float = 0.72,
+    ) -> list[OfficialExample]:
+        """Per-sentence/paragraph TM retrieval with shared-entity reranking and MMR diversity selection."""
+        clean_lines = [ln.strip() for ln in jp_lines if ln and len(ln.strip()) >= 8]
+        if not clean_lines or k <= 0:
+            return []
+        docs, postings, idf, norms, doc_gram_sets = self._get_index(series)
+        if not docs:
+            return []
+
+        excl = set(exclude_ids or ())
+        line_set = set(clean_lines)
+        term_jps = [t.jp for t in terms if getattr(t, "jp", "")]
+
+        # Query per line (avoids 800-char chunk dilution) and merge max relevance per candidate doc.
+        merged: dict[int, float] = {}
+        for ln in clean_lines:
+            ln_scene = preferred_scene or ("dialogue" if ("「" in ln or "『" in ln) else ("action" if _ACTION_RE.search(ln) else "narration"))
+            ln_ents = [tj for tj in term_jps if tj in ln]
+            sc_map = self._score_query(
+                ln,
+                docs=docs,
+                postings=postings,
+                idf=idf,
+                norms=norms,
+                min_sim=min_sim,
+                preferred_scene=ln_scene,
+                entity_jps=ln_ents,
+                exclude_exact=exclude_exact,
+                exclude_ids=excl,
+            )
+            for doc_idx, sc in sc_map.items():
+                if exclude_exact and docs[doc_idx].jp.strip() in line_set:
+                    continue
+                if sc > merged.get(doc_idx, 0.0):
+                    merged[doc_idx] = sc
+
+        if not merged:
+            return []
+
+        # Take top pool and select k diverse examples via Maximal Marginal Relevance (MMR).
+        pool = sorted(merged.items(), key=lambda x: -x[1])[: max(18, k * 6)]
+        selected_idxs: list[int] = []
+        selected_scores: dict[int, float] = {}
+
+        def _jaccard(i1: int, i2: int) -> float:
+            s1, s2 = doc_gram_sets[i1], doc_gram_sets[i2]
+            if not s1 or not s2:
+                return 0.0
+            inter = len(s1 & s2)
+            return inter / max(1, len(s1 | s2))
+
+        remaining = list(pool)
+        while remaining and len(selected_idxs) < k:
+            best_pos = 0
+            best_mmr = -1e9
+            for pos, (doc_idx, rel) in enumerate(remaining):
+                redundancy = max((_jaccard(doc_idx, s_idx) for s_idx in selected_idxs), default=0.0)
+                mmr = mmr_lambda * rel - (1.0 - mmr_lambda) * redundancy
+                if mmr > best_mmr:
+                    best_mmr = mmr
+                    best_pos = pos
+            chosen_idx, chosen_rel = remaining.pop(best_pos)
+            selected_idxs.append(chosen_idx)
+            selected_scores[chosen_idx] = chosen_rel
+
+        out: list[OfficialExample] = []
+        for idx in selected_idxs:
+            d = docs[idx]
+            out.append(OfficialExample(d.jp, d.en, d.series, d.scene_type, round(selected_scores[idx], 3), d.row_id, d.chapter_idx, d.ord_idx))
         return out
 
     def sample_pairs(self, *, series: str = "", limit: int = 30, offset: int = 0) -> list[OfficialExample]:
-        """Return deterministic held-out official pairs for full-pipeline benchmarking."""
+        """Return deterministic official pairs for benchmarking."""
         if series and series != "all":
             rows = self.conn.execute(
-                "SELECT jp, en, series, scene_type, align_score FROM tm_pairs WHERE series=? "
+                "SELECT id, jp, en, series, scene_type, align_score, chapter_idx, ord_idx FROM tm_pairs WHERE series=? "
                 "ORDER BY id DESC LIMIT ? OFFSET ?",
                 (series, limit, offset),
             ).fetchall()
         else:
             rows = self.conn.execute(
-                "SELECT jp, en, series, scene_type, align_score FROM tm_pairs "
+                "SELECT id, jp, en, series, scene_type, align_score, chapter_idx, ord_idx FROM tm_pairs "
                 "ORDER BY id DESC LIMIT ? OFFSET ?",
                 (limit, offset),
             ).fetchall()
-        return [OfficialExample(r["jp"], r["en"], r["series"], r["scene_type"] or "narration", float(r["align_score"] or 0.9)) for r in rows]
+        return [
+            OfficialExample(r["jp"], r["en"], r["series"], r["scene_type"] or "narration", float(r["align_score"] or 0.9), int(r["id"]), int(r["chapter_idx"] or 0), int(r["ord_idx"] or 0))
+            for r in rows
+        ]
+
+    def sample_held_out_chapter(
+        self,
+        *,
+        series: str = "",
+        limit: int = 100,
+        neighbor_pad: int = 2,
+    ) -> tuple[list[OfficialExample], set[int]]:
+        """Hold out contiguous chapter paragraphs AND return an exclusion set covering all held-out rows + neighbors.
+
+        Guarantees zero benchmark leakage when evaluating TM=ON against the same database.
+        """
+        if series and series != "all":
+            rows = self.conn.execute(
+                "SELECT id, jp, en, series, scene_type, align_score, chapter_idx, ord_idx FROM tm_pairs "
+                "WHERE series=? ORDER BY chapter_idx DESC, ord_idx ASC, id ASC",
+                (series,),
+            ).fetchall()
+        else:
+            rows = self.conn.execute(
+                "SELECT id, jp, en, series, scene_type, align_score, chapter_idx, ord_idx FROM tm_pairs "
+                "ORDER BY chapter_idx DESC, ord_idx ASC, id ASC"
+            ).fetchall()
+
+        if not rows:
+            return [], set()
+
+        all_exs = [
+            OfficialExample(r["jp"], r["en"], r["series"], r["scene_type"] or "narration", float(r["align_score"] or 0.9), int(r["id"]), int(r["chapter_idx"] or 0), int(r["ord_idx"] or 0))
+            for r in rows
+        ]
+        # Take contiguous paragraphs from the newest chapter(s)
+        held = all_exs[:limit]
+        held_chapters = {x.chapter_idx for x in held}
+        held_ids = {x.row_id for x in held}
+
+        # Exclude every row in the held-out chapters PLUS +/- neighbor_pad rows by ID to prevent context leakage!
+        exclude_ids: set[int] = set(held_ids)
+        for ex in all_exs:
+            if ex.chapter_idx in held_chapters:
+                exclude_ids.add(ex.row_id)
+        for hid in list(held_ids):
+            for delta in range(-neighbor_pad, neighbor_pad + 1):
+                exclude_ids.add(hid + delta)
+
+        # Preserve natural reading order within held-out chapters for realistic rolling-context benchmarking
+        held.sort(key=lambda x: (x.chapter_idx, x.ord_idx, x.row_id))
+        return held, exclude_ids
 
 
 def build_default_official_tm(repo_root: Path, db_path: Path | None = None) -> dict[str, int]:
@@ -624,7 +843,7 @@ def build_default_official_tm(repo_root: Path, db_path: Path | None = None) -> d
         m_en = repo_root / "data" / "novel_text_pairs" / "mushoku" / "mushoku_en.epub"
         m_gl = repo_root / "data" / "glossaries" / "mushoku_official.yaml"
         if m_jp.exists() and m_en.exists():
-            pairs = align_book_pair(m_jp, m_en, series="mushoku", glossary_path=m_gl, min_score=0.85, max_pairs=4000)
+            pairs = align_book_pair(m_jp, m_en, series="mushoku", glossary_path=m_gl, min_score=0.80, max_pairs=8000)
             tm.upsert_pairs(pairs, source="mushoku_epub_pair")
             results["mushoku_epub"] = len(pairs)
 
@@ -632,7 +851,7 @@ def build_default_official_tm(repo_root: Path, db_path: Path | None = None) -> d
         for csv_name in ("rezero_parallel_corpus_1.csv", "rezero_parallel_corpus_2.csv"):
             cpath = repo_root / "data" / "parallel_corpus" / csv_name
             if cpath.exists():
-                pairs = load_parallel_csv(cpath, series="rezero", max_pairs=3500)
+                pairs = load_parallel_csv(cpath, series="rezero", max_pairs=8000)
                 tm.upsert_pairs(pairs, source=csv_name)
                 results[csv_name] = len(pairs)
 
@@ -641,7 +860,7 @@ def build_default_official_tm(repo_root: Path, db_path: Path | None = None) -> d
         r_en = repo_root / "data" / "novel_text_pairs" / "rezero" / "book_ENG.epub"
         r_gl = repo_root / "data" / "glossaries" / "rezero_official.yaml"
         if r_jp.exists() and r_en.exists():
-            pairs = align_book_pair(r_jp, r_en, series="rezero", glossary_path=r_gl, min_score=0.85, max_pairs=3500)
+            pairs = align_book_pair(r_jp, r_en, series="rezero", glossary_path=r_gl, min_score=0.80, max_pairs=8000)
             tm.upsert_pairs(pairs, source="rezero_epub_pair")
             results["rezero_epub"] = len(pairs)
 

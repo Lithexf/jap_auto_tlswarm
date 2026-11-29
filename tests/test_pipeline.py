@@ -1152,6 +1152,74 @@ class TestEndToEndMockedPipeline(unittest.TestCase):
                 )
                 self.assertEqual(mock_web.call_count, 0)
 
+    def test_v3_leakfree_tm_mmr_qa_parity_speakers_book_memory_and_idle_gpu(self):
+        from jlt.benchmark import paired_bootstrap_ci
+        from jlt.ollama_client import OllamaClient
+        from jlt.stages.common import infer_dialogue_speakers
+        from jlt.stages.judge import _book_memory_matches
+        from jlt.tm import OfficialExample, OfficialTM
+
+        # 1. Leak-free held-out chapter sampling + exclude_ids + per-line entity/MMR retrieval
+        with tempfile.TemporaryDirectory() as td:
+            with OfficialTM(Path(td) / "tm.db") as tm:
+                pairs = [
+                    OfficialExample(f"ロキシーは第{i}の魔術を唱えた。静かな朝だった。", f"Roxy cast spell {i}. It was a quiet morning.", "mushoku", "action", 0.95, chapter_idx=0, ord_idx=i)
+                    for i in range(1, 7)
+                ] + [
+                    OfficialExample(f"エリスは剣を構えた。第{i}の戦いが始まる。", f"Eris raised her sword. Battle {i} begins.", "mushoku", "action", 0.95, chapter_idx=1, ord_idx=i)
+                    for i in range(1, 5)
+                ]
+                tm.upsert_pairs(pairs, source="unit")
+                held, excl = tm.sample_held_out_chapter(series="mushoku", limit=4, neighbor_pad=2)
+                self.assertEqual(len(held), 4)
+                held_ids = {h.row_id for h in held}
+                self.assertTrue(held_ids.issubset(excl))
+                # Retrieving with exclude_ids MUST NEVER return any held-out row!
+                res = tm.retrieve_for_chunk([h.jp for h in held], series="mushoku", k=3, min_sim=0.01, exclude_ids=excl)
+                self.assertTrue(all(r.row_id not in excl for r in res))
+
+        # 2. Paired bootstrap CI
+        refs = ["The quick brown fox jumps over the lazy dog."] * 20
+        good = ["The quick brown fox jumps over the lazy dog."] * 20
+        weak = ["A fast fox jumped above some dog."] * 20
+        delta, lo, hi = paired_bootstrap_ci(weak, good, refs, n_resamples=100)
+        self.assertGreater(delta, 10.0)
+        self.assertGreater(lo, 0.0)
+        self.assertGreaterEqual(hi, lo)
+
+        # 3. New deterministic QA parity checks (numbers/kanji numerals, quotes, punct, negation, gender)
+        self.assertIn("numbers", {f.code for f in qa.check("三年間ずっと同じクラスだった。", "We were in the same class.")})
+        self.assertNotIn("numbers", {f.code for f in qa.check("三年間ずっと同じクラスだった。", "We were in the same class for three years.")})
+        self.assertIn("quotes", {f.code for f in qa.check("「本当なのか？」", "Is that true?")})
+        self.assertIn("punct", {f.code for f in qa.check("本当なのか？", "Is that true.")})
+        self.assertIn("negation", {f.code for f in qa.check("彼女は決して笑わなかった。", "She smiled brightly.")})
+        self.assertNotIn("negation", {f.code for f in qa.check("彼女は決して笑わなかった。", "She never smiled.")})
+        gl_f = [GlossaryTerm("戦場ヶ原", "Senjogahara", kind="person", gender="female")]
+        self.assertIn("gender", {f.code for f in qa.check("戦場ヶ原は窓の外を見た。", "Senjogahara looked outside, his eyes calm.", terms=gl_f)})
+        self.assertNotIn("gender", {f.code for f in qa.check("戦場ヶ原は窓の外を見た。", "Senjogahara looked outside, her eyes calm.", terms=gl_f)})
+
+        # 4. Lightweight dialogue speaker attribution
+        gl = Glossary([GlossaryTerm("羽川", "Hanekawa", kind="person", gender="female")])
+        blks = [
+            SBlock(1, 0, 0, "para", 0, "羽川は首を傾げながら尋ねた。"),
+            SBlock(2, 0, 1, "para", 0, "「戦場ヶ原さんが、どうかしたの？」"),
+        ]
+        spks = infer_dialogue_speakers(blks, [1, 2], gl)
+        self.assertEqual(spks.get(2), "Hanekawa (female)")
+
+        # 5. Book-local Judge memory matches recurring catchphrases
+        mem = [("何でもは知らないわよ。知ってることだけ。", "I don't know everything. I only know what I know.")]
+        b_cur = [SBlock(10, 1, 0, "para", 0, "何でもは知らないわよ。知ってることだけ")]
+        bm_hits = _book_memory_matches(b_cur, mem, limit=2)
+        self.assertEqual(len(bm_hits), 1)
+        self.assertIn("only know what I know", bm_hits[0][1])
+
+        # 6. Idle / overnight GPU headroom automatically drops cooldown pauses when user is idle
+        cfg = load_config("config.yaml")
+        client = OllamaClient.from_config(cfg)
+        self.assertAlmostEqual(client._compute_cooldown_s(4.0, idle_seconds=10.0), 1.0, places=2)
+        self.assertEqual(client._compute_cooldown_s(4.0, idle_seconds=360.0), 0.0)
+
 
 if __name__ == "__main__":
     unittest.main()

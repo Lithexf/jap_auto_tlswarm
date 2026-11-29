@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import logging
+import re
 from contextlib import contextmanager
 from typing import Iterator
 
@@ -313,3 +314,68 @@ def ensure_chapter_scene_cards(
         except Exception as exc:
             log.warning("Scene card extraction failed for Ch.%d: %s", idx + 1, exc)
     return cards
+
+
+_SPEECH_VERB_RE = re.compile(
+    r"(?:言|呟|つぶや|答|尋|聞|叫|囁|ささや|笑|続|返|訊|怒鳴|嘆|呻|告|問|語|話|口を開)"
+)
+
+
+def infer_dialogue_speakers(
+    blocks: list[SBlock],
+    chunk_block_ids: list[int],
+    glossary,
+) -> dict[int, str]:
+    """Lightweight, zero-VRAM deterministic speaker attribution for explicit 「...」 dialogue lines.
+
+    Tags a line ONLY when a single glossary character is explicitly tied to the dialogue via
+    inline attribution (e.g. `「…」と羽川は言った` / `戦場ヶ原は「…」`) or immediately preceding
+    speech narration (`羽川は首を傾げ、`), so we never inject false guesses.
+    """
+    if glossary is None or not chunk_block_ids:
+        return {}
+    people = [t for t in glossary.all() if getattr(t, "kind", "") == "person" and len(t.jp) >= 2]
+    if not people:
+        return {}
+    # Longest JP name first so full names beat surnames
+    people.sort(key=lambda t: -len(t.jp))
+
+    def _find_single_person(text: str):
+        hits = []
+        used_spans: list[str] = []
+        for t in people:
+            if t.jp in text and not any(t.jp in u for u in used_spans):
+                hits.append(t)
+                used_spans.append(t.jp)
+                if len(hits) > 1:
+                    return None
+        return hits[0] if len(hits) == 1 else None
+
+    def _fmt(t) -> str:
+        g = getattr(t, "gender", "unknown")
+        return f"{t.en} ({g})" if g in ("male", "female") else t.en
+
+    id_to_pos = {b.id: i for i, b in enumerate(blocks)}
+    out: dict[int, str] = {}
+    for bid in chunk_block_ids:
+        pos = id_to_pos.get(bid)
+        if pos is None:
+            continue
+        b = blocks[pos]
+        if b.kind != "para" or "「" not in b.jp:
+            continue
+        # 1. Explicit inline attribution outside the 「...」 quote in the same line
+        outside = re.sub(r"「[^「」]*」", "", b.jp)
+        if outside and (_SPEECH_VERB_RE.search(outside) or any(p in outside for p in ("は", "が", "と"))):
+            person = _find_single_person(outside)
+            if person is not None:
+                out[bid] = _fmt(person)
+                continue
+        # 2. Immediately preceding narration block in the same chapter introducing one speaking character
+        if pos > 0:
+            prev = blocks[pos - 1]
+            if prev.chapter == b.chapter and prev.kind == "para" and "「" not in prev.jp and _SPEECH_VERB_RE.search(prev.jp):
+                person = _find_single_person(prev.jp)
+                if person is not None:
+                    out[bid] = _fmt(person)
+    return out

@@ -195,21 +195,53 @@ def _eval_quality_metrics(
     }
 
 
+def paired_bootstrap_ci(
+    hyps_a: list[str],
+    hyps_b: list[str],
+    refs: list[str],
+    *,
+    n_resamples: int = 300,
+    seed: int = 42,
+) -> tuple[float, float, float]:
+    """Paired bootstrap 95% CI for chrF(hyps_b, refs) - chrF(hyps_a, refs).
+
+    Returns `(point_delta, ci_low_95, ci_high_95)`. Positive CI excluding 0 means `hyps_b` beats `hyps_a` reliably.
+    """
+    import random
+
+    n = min(len(hyps_a), len(hyps_b), len(refs))
+    if n < 2:
+        return 0.0, 0.0, 0.0
+    point = chrf_score(hyps_b[:n], refs[:n]) - chrf_score(hyps_a[:n], refs[:n])
+    rng = random.Random(seed)
+    deltas: list[float] = []
+    for _ in range(n_resamples):
+        idxs = [rng.randrange(n) for _ in range(n)]
+        sa = [hyps_a[i] for i in idxs]
+        sb = [hyps_b[i] for i in idxs]
+        sr = [refs[i] for i in idxs]
+        deltas.append(chrf_score(sb, sr) - chrf_score(sa, sr))
+    deltas.sort()
+    lo = deltas[int(0.025 * len(deltas))]
+    hi = deltas[min(len(deltas) - 1, int(0.975 * len(deltas)))]
+    return round(point, 2), round(lo, 2), round(hi, 2)
+
+
 def run_pipeline_benchmark(
     *,
     cfg: Config,
     series: str = "mushoku",
-    limit: int = 16,
+    limit: int = 100,
     use_tm: bool = True,
     report_path: Path | None = None,
 ) -> dict:
-    """Evaluate T1, T2, Judge, and Final Editor end-to-end on held-out official JP/EN pairs."""
+    """Evaluate T1, T2, Judge, and Final Editor end-to-end on leak-free held-out official chapter pairs."""
     import copy
     import tempfile
 
     from .glossary import Glossary
     from .ingest import Block, Book, Chapter
-    from .pipeline import run_project
+    from .pipeline import resolve_user_glossary, run_project
     from .store import Store
     from .tm import OfficialTM
 
@@ -219,7 +251,7 @@ def run_pipeline_benchmark(
         raise FileNotFoundError(f"Official TM database not found: {db_path}. Run `python translate.py tm build` first.")
 
     with OfficialTM(db_path) as tm:
-        samples = tm.sample_pairs(series=series, limit=limit)
+        samples, exclude_ids = tm.sample_held_out_chapter(series=series, limit=limit, neighbor_pad=2)
     if not samples:
         raise ValueError(f"No held-out pairs found for series '{series}' in {db_path}")
 
@@ -230,18 +262,19 @@ def run_pipeline_benchmark(
     bench_cfg.section("chunking")["sentence_mode"] = False  # 1:1 paragraph scoring against held-out pairs
     bench_cfg.section("chunking")["scene_card"] = False
     bench_cfg.section("glossary")["enabled"] = False
+    bench_cfg.section("glossary")["web_lookup"] = False
     bench_cfg.section("knowledge")["auto_learn"] = False
     bench_cfg.section("tm")["enabled"] = use_tm
     bench_cfg.section("tm")["series"] = series
 
-    gl_path = cfg.resolve_path(cfg.section("glossary").get("user_file"))
+    gl_path = resolve_user_glossary(cfg, title=series, project_name=series, sample_text="\n".join(jps[:30]))
     glossary = Glossary.load_yaml(gl_path, force_locked=True) if (gl_path and gl_path.exists()) else Glossary()
 
     book = Book(
         title=f"Benchmark ({series})",
         author="Official",
         source="tm_benchmark",
-        chapters=[Chapter("Held-Out Samples", [Block("para", jp) for jp in jps])],
+        chapters=[Chapter("Held-Out Chapter", [Block("para", jp) for jp in jps])],
     )
 
     with tempfile.TemporaryDirectory() as td:
@@ -250,7 +283,15 @@ def run_pipeline_benchmark(
         if gl_path and gl_path.exists():
             proj.mkdir(parents=True, exist_ok=True)
             glossary.save_yaml(proj / "glossary.yaml")
-        run_project(cfg=bench_cfg, proj_dir=proj, book=book, out_path=out_docx, bilingual=False, no_pause=True)
+        run_project(
+            cfg=bench_cfg,
+            proj_dir=proj,
+            book=book,
+            out_path=out_docx,
+            bilingual=False,
+            no_pause=True,
+            tm_exclude_ids=exclude_ids,
+        )
 
         st = Store(proj / "project.db")
         try:
@@ -282,21 +323,33 @@ def run_pipeline_benchmark(
             f"{m['ratio_flag_pct']:.1f}%",
         ])
 
+    ci_note = ""
+    base_stage = next((k for k in stage_hyps if k.startswith("T:")), None)
+    final_stage = "Final (Editor)" if "Final (Editor)" in stage_hyps else ("Judge" if "Judge" in stage_hyps else None)
+    if base_stage and final_stage and base_stage != final_stage:
+        delta, lo, hi = paired_bootstrap_ci(stage_hyps[base_stage], stage_hyps[final_stage], refs)
+        ci_note = f"Paired bootstrap 95% CI ({final_stage} vs {base_stage}): {delta:+.2f} chrF [{lo:+.2f}, {hi:+.2f}]"
+        results["bootstrap_ci"] = {"base": base_stage, "final": final_stage, "delta": delta, "ci_low": lo, "ci_high": hi}
+
     print_summary_table(
-        f"Full-Pipeline Benchmark ({series}, {len(jps)} pairs, TM={'ON' if use_tm else 'OFF'})",
+        f"Leak-Free Pipeline Benchmark ({series}, {len(jps)} held-out pairs, {len(exclude_ids)} TM rows excluded, TM={'ON' if use_tm else 'OFF'})",
         ["Stage", "chrF ↑", "Glossary Hit ↑", "Honorific Leak ↓", "Ratio Flag ↓"],
         table_rows,
     )
+    if ci_note:
+        console.print(f"[cyan]{ci_note}[/cyan]")
 
     if report_path:
         lines = [
-            f"# Full-Pipeline Benchmark — {series} ({len(jps)} held-out official pairs, TM={'ON' if use_tm else 'OFF'})",
+            f"# Leak-Free Full-Pipeline Benchmark — {series} ({len(jps)} held-out pairs, {len(exclude_ids)} TM rows excluded, TM={'ON' if use_tm else 'OFF'})",
             "",
             "| Stage | chrF ↑ | Glossary Hit ↑ | Honorific Leak ↓ | Ratio Flag ↓ |",
             "|---|---:|---:|---:|---:|",
         ]
         for row in table_rows:
             lines.append("| " + " | ".join(row) + " |")
+        if ci_note:
+            lines.extend(["", f"> {ci_note}"])
         lines.append("")
         for i, (jp, ref) in enumerate(zip(jps, refs), 1):
             lines.append(f"## Sample {i}")
@@ -309,4 +362,4 @@ def run_pipeline_benchmark(
         report_path.write_text("\n".join(lines), encoding="utf-8")
         console.print(f"[green]Full-pipeline benchmark report saved to:[/green] {report_path}")
 
-    return {"series": series, "use_tm": use_tm, "metrics": results}
+    return {"series": series, "use_tm": use_tm, "excluded_tm_ids": len(exclude_ids), "metrics": results}

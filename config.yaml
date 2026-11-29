@@ -16,6 +16,7 @@ ollama:
 gpu_headroom:
   enabled: true                 # Keep GPU, VRAM & CPU headroom free for display, Chrome/Google, etc.
   max_gpu_pct: 80               # Target max GPU duty cycle (%) — adds adaptive cooldown pauses between calls
+  auto_idle_minutes: 5          # Drop cooldown pauses automatically when PC is idle >= 5 min (full speed overnight!)
   num_batch: 192                # Smaller Vulkan compute dispatches prevent display/UI stutter during prefill
   vram_reserve_gb: 1.8          # Warn if a loaded model leaves less than this much VRAM free for display/browser
   total_vram_gb: 12.0           # Dedicated GPU VRAM size (Intel Arc B580 = 12 GB)
@@ -138,7 +139,7 @@ judge:
   model: judge14b
   fallback_model: qwen35_9b     # used if the judge is not installed or does not fit in VRAM
   temperature: 0.2
-  min_similarity: 0.2           # reject a synthesis that resembles none of the candidates
+  min_similarity: 0.30          # reject a synthesis that drifts too far from every translator candidate
   randomize_order: true         # shuffle candidate A/B/C letters per chunk to remove first-position bias
   fuzzy_agree_threshold: 0.92   # skip Judge LLM on clean sentences where all candidates already agree (>=92%)
   post_repair: true             # deterministic honorific/glossary repair + surgical retry if locked term dropped

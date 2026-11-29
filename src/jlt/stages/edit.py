@@ -348,6 +348,7 @@ def run_editor(
     force: bool = False,
     tm=None,
     tm_series: str = "",
+    tm_exclude_ids: set[int] | None = None,
     budget=None,
 ) -> None:
     """Run Stage 4 over chapter-scoped paragraph windows with strict fidelity guardrails."""
@@ -387,7 +388,15 @@ def run_editor(
         w_jp = "\n".join(b.jp for b in w_blocks)
         w_terms = glossary.match_text(w_jp, limit=40) if glossary else []
         w_tm = (
-            tm.retrieve(w_jp[:900], series=tm_series, k=tm_ed_k, min_sim=tm_min_sim, preferred_scene=_dominant_scene(w_blocks))
+            tm.retrieve_for_chunk(
+                [b.jp for b in w_blocks[:12]],
+                series=tm_series,
+                k=tm_ed_k,
+                min_sim=tm_min_sim,
+                terms=w_terms,
+                preferred_scene=_dominant_scene(w_blocks),
+                exclude_ids=tm_exclude_ids,
+            )
             if (tm is not None and tm_ed_k > 0 and tm_series)
             else []
         )
