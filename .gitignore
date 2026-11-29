@@ -1,7 +1,10 @@
 .venv/
 __pycache__/
 *.pyc
+*.egg-info/
+packages/wheels/
 work/
 output/
 ui/*/bin/
 ui/*/obj/
+ui/dist/

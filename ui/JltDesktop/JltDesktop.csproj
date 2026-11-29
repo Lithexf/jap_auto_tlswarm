@@ -7,7 +7,7 @@
     <ImplicitUsings>enable</ImplicitUsings>
     <AssemblyName>JP_EN_Translator</AssemblyName>
     <RootNamespace>JltDesktop</RootNamespace>
-    <ApplicationIcon>..\..\jp_logo.ico</ApplicationIcon>
+    <ApplicationIcon>..\..\assets\jp_logo.ico</ApplicationIcon>
     <ApplicationHighDpiMode>PerMonitorV2</ApplicationHighDpiMode>
     <PublishSingleFile>true</PublishSingleFile>
     <IncludeNativeLibrariesForSelfExtract>true</IncludeNativeLibrariesForSelfExtract>
@@ -15,6 +15,6 @@
     <DebugSymbols>false</DebugSymbols>
   </PropertyGroup>
   <ItemGroup>
-    <EmbeddedResource Include="..\..\jp_logo.ico" LogicalName="JltDesktop.jp_logo.ico" />
+    <EmbeddedResource Include="..\..\assets\jp_logo.ico" LogicalName="JltDesktop.jp_logo.ico" />
   </ItemGroup>
 </Project>

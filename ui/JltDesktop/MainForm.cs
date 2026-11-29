@@ -190,7 +190,7 @@ public sealed class MainForm : Form
 
         try
         {
-            var filePath = Path.Combine(repoRoot, "jp_logo.ico");
+            var filePath = Path.Combine(repoRoot, "assets", "jp_logo.ico");
             if (File.Exists(filePath)) return new Icon(filePath);
         }
         catch { }
@@ -773,8 +773,8 @@ public sealed class MainForm : Form
             Title = "Select a Japanese Book or Document",
             Filter = "Supported Files (*.epub;*.pdf;*.txt;*.md)|*.epub;*.pdf;*.txt;*.md|All Files (*.*)|*.*"
         };
-        var bookLib = Path.Combine(_bridge.RepoRoot, "book lib");
-        if (Directory.Exists(bookLib)) dlg.InitialDirectory = bookLib;
+        var booksDir = Path.Combine(_bridge.RepoRoot, "books");
+        if (Directory.Exists(booksDir)) dlg.InitialDirectory = booksDir;
         if (dlg.ShowDialog(this) == DialogResult.OK)
             await SelectInputFileAsync(dlg.FileName);
     }

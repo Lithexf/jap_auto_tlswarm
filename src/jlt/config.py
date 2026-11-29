@@ -13,7 +13,9 @@ import yaml
 
 from .prompts import PROFILES
 
-APP_DIR = Path(__file__).resolve().parent.parent
+APP_DIR = Path(__file__).resolve().parent.parent.parent
+if not (APP_DIR / "config.yaml").exists() and (Path.cwd() / "config.yaml").exists():
+    APP_DIR = Path.cwd().resolve()
 DEFAULT_CONFIG_PATH = APP_DIR / "config.yaml"
 
 

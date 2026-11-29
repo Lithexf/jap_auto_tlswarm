@@ -57,9 +57,16 @@ $env:OLLAMA_KV_CACHE_TYPE = "q8_0"   # Halves KV cache so 14B Judge fits at 8K c
 ### 3. Install Python Dependencies
 
 ```powershell
+# Automated setup (creates .venv, installs offline from packages/wheels/, registers src/jlt):
+.\scripts\setup.ps1
+```
+
+Or manually:
+```powershell
 python -m venv .venv
 .\.venv\Scripts\Activate.ps1
-pip install -r requirements.txt
+pip install --no-index --find-links=packages/wheels -r requirements.txt
+pip install --no-deps --no-build-isolation -e .
 ```
 
 ### 4. Verify Your Setup
@@ -148,24 +155,44 @@ All settings live in [config.yaml](config.yaml):
 
 ```text
 .
-├── config.yaml            # Models, decoding profiles, style & export settings
-├── requirements.txt       # Minimal text/LLM/DOCX dependencies (no audio/video)
-├── translate.py           # CLI entry point
-├── jlt/
-│   ├── config.py          # Config loader & validation
-│   ├── ollama_client.py   # Retries, backoff, load/unload, /api/ps VRAM check
-│   ├── ingest/            # .epub, .pdf, .txt, and raw text parsers
-│   ├── chunker.py         # Paragraph- & sentence-aware chunking
-│   ├── glossary.py        # Regex mining + LLM classification + YAML sync
-│   ├── prompts.py         # Prompts & Ollama JSON schemas
-│   ├── qa.py              # Deterministic quality checks & fallback scoring
-│   ├── stages/            # Stage-major translate, judge, and editor runners
-│   ├── store.py           # SQLite WAL checkpoint store
-│   ├── export_docx.py     # Polished .docx + bilingual review + review.md
-│   ├── benchmark.py       # chrF scoring & side-by-side report
-│   ├── progress.py        # Rich progress bars & graceful Ctrl+C cleanup
-│   └── pipeline.py        # Orchestrator, inspect, status, doctor
-├── tests/                 # Unit & end-to-end mocked pipeline tests
-├── data/                  # Sample JP/EN EPUBs & parallel corpora for benchmarking
-└── tools/                 # Parallel corpus notebook
+├── JP_EN_Translator.exe        # Built Windows desktop app (via scripts/build_ui.ps1)
+├── translate.py                # CLI entry point
+├── config.yaml                 # Models, GPU headroom, decoding profiles, style & export
+├── pyproject.toml              # Package metadata (src/ layout)
+├── requirements.txt            # Minimal text/LLM/DOCX dependencies
+├── src/
+│   └── jlt/                    # Core Python package
+│       ├── config.py           # Config loader & validation
+│       ├── ollama_client.py    # Retries, backoff, GPU headroom pacing, load/unload, VRAM check
+│       ├── ingest/             # .epub, .pdf (with scanned guard), .txt, raw text parsers
+│       ├── chunker.py          # Sentence-level (c001.p0001.s1) quote-safe chunking
+│       ├── glossary.py         # Regex mining, honorific stripping, LLM extraction, YAML sync
+│       ├── prompts.py          # US light novel prompts & Ollama JSON schemas
+│       ├── qa.py               # Deterministic chunk validators & Editor guardrails
+│       ├── stages/             # Stage-major translate, judge, editor & zero-reload model reuse
+│       ├── store.py            # SQLite WAL checkpoint store
+│       ├── export_docx.py      # Styled .docx (TOC, Glossary appendix) + bilingual review + review.md
+│       ├── events.py           # Structured NDJSON events & cross-stage ETA engine
+│       ├── benchmark.py        # chrF scoring & side-by-side report
+│       ├── progress.py         # Rich progress bars & graceful Ctrl+C cleanup
+│       └── pipeline.py         # Orchestrator, inspect, bench, status, doctor
+├── ui/
+│   └── JltDesktop/             # .NET 10 WinForms desktop frontend
+├── assets/
+│   └── jp_logo.ico             # App & window icon
+├── packages/
+│   └── wheels/                 # Offline downloaded Python dependency wheels (.whl)
+├── scripts/
+│   ├── setup.ps1               # Local .venv + offline wheel setup
+│   └── build_ui.ps1            # Rebuild JP_EN_Translator.exe
+├── books/                      # Input books (.epub, .pdf, .txt)
+├── data/
+│   ├── glossaries/             # Official locked series glossaries
+│   ├── novel_text_pairs/       # JP/EN reference book pairs
+│   ├── parallel_corpus/        # Parallel CSVs for benchmarking
+│   └── vocab/                  # JLPT kanji reference lists
+├── tests/                      # Unit & end-to-end mocked pipeline tests
+├── tools/                      # Parallel corpus notebook
+└── docs/
+    └── archive/                # Archived design plans & notes
 ```
