@@ -10,15 +10,17 @@ from . import events
 from .chunker import build_chunks, flatten
 from .config import Config
 from .export_docx import export_bilingual_docx, export_docx, write_review_report
-from .glossary import Glossary, build_glossary
+from .glossary import Glossary, GlossaryTerm, build_glossary
 from .ingest import Book, load_document, load_text, select_chapters
 from .ollama_client import OllamaClient, OllamaError, OllamaUnavailable
 from .progress import InterruptedRun, StageTracker, close_logging, console, print_summary_table, setup_logging, shutdown_guard
-from .stages.common import model_session
+from .prompts import translategemma_messages, translator_messages
+from .stages.common import model_session, unload_resident
 from .stages.edit import run_editor
 from .stages.judge import run_judge
 from .stages.translate import run_ensemble
 from .store import Store
+from .textutil import clean_model_output, has_japanese
 
 log = logging.getLogger("jlt.pipeline")
 
@@ -51,6 +53,7 @@ def ingest_into_store(
     store: Store,
     book: Book,
     chapters_spec: str | None = None,
+    skip_spec: str | None = None,
     fresh: bool = False,
 ) -> dict:
     if store.is_ingested() and not fresh:
@@ -60,17 +63,33 @@ def ingest_into_store(
             "chunks": len(store.chunks()),
             "chars": sum(len(b.jp) for b in store.blocks() if b.kind != "scene_break"),
         }
-    book = select_chapters(book, chapters_spec or cfg.section("ingest").get("chapters"))
+    icfg = cfg.section("ingest")
+    book = select_chapters(
+        book,
+        chapters_spec or icfg.get("chapters"),
+        skip_spec=skip_spec or icfg.get("skip"),
+        skip_title_regex=icfg.get("skip_title_regex"),
+        min_chapter_chars=int(icfg.get("min_chapter_chars", 0) or 0) if len(book.chapters) > 1 else 0,
+    )
     if not book.chapters:
         raise ValueError("No text content found after chapter selection.")
     ccfg = cfg.section("chunking")
-    titles, blocks = flatten(book, hard_max_chars=int(ccfg.get("hard_max_chars", 1200)))
-    chunks = build_chunks(blocks, max_chars=int(ccfg.get("max_chars", 700)), max_paragraphs=int(ccfg.get("max_paragraphs", 10)))
+    titles, blocks = flatten(
+        book,
+        hard_max_chars=int(ccfg.get("hard_max_chars", 1000)),
+        sentence_mode=bool(ccfg.get("sentence_mode", True)),
+    )
+    chunks = build_chunks(
+        blocks,
+        max_chars=int(ccfg.get("max_chars", 800)),
+        max_paragraphs=int(ccfg.get("max_paragraphs", 14)),
+    )
     meta = {
         "title": book.title,
         "author": book.author or "",
         "source": book.source,
         "chapters_spec": chapters_spec or "",
+        "skip_spec": skip_spec or "",
     }
     store.save_document(meta=meta, chapter_titles=titles, blocks=blocks, chunks=chunks)
     return {
@@ -88,6 +107,7 @@ def _ensure_glossary(
     client: OllamaClient,
     proj_dir: Path,
     rebuild: bool = False,
+    keep_loaded: bool = False,
 ) -> tuple[Glossary, bool]:
     """Return (glossary, was_freshly_built)."""
     gcfg = cfg.section("glossary")
@@ -107,7 +127,7 @@ def _ensure_glossary(
     jcfg = cfg.section("judge")
     fallback = cfg.model(jcfg["fallback_model"]) if jcfg.get("fallback_model") else None
 
-    with model_session(client, spec, cfg, role="glossary", fallback=fallback) as active:
+    with model_session(client, spec, cfg, role="glossary", fallback=fallback, keep_loaded=keep_loaded) as active:
         with StageTracker("Glossary Mining", active.tag, 1) as bar:
             def cb(done: int, total: int) -> None:
                 bar.set_done(done, total=total)
@@ -132,12 +152,14 @@ def run_project(
     proj_dir: Path,
     book: Book | None = None,
     chapters_spec: str | None = None,
+    skip_spec: str | None = None,
     out_path: Path | None = None,
     stop_after: str | None = None,
     bilingual: bool | None = None,
     force: bool = False,
     fresh: bool = False,
     rebuild_glossary: bool = False,
+    no_pause: bool = False,
     verbose: bool = False,
 ) -> Path | None:
     """Execute or resume the full 5-stage literary translation pipeline for one project."""
@@ -147,9 +169,12 @@ def run_project(
 
     store = Store(proj_dir / "project.db")
     t_start = time.time()
+    client: OllamaClient | None = None
     try:
         if book is not None:
-            stats = ingest_into_store(cfg=cfg, store=store, book=book, chapters_spec=chapters_spec, fresh=fresh)
+            stats = ingest_into_store(
+                cfg=cfg, store=store, book=book, chapters_spec=chapters_spec, skip_spec=skip_spec, fresh=fresh
+            )
             console.print(
                 f"[bold]Project:[/bold] {proj_dir.name} · {stats['chapters']} chapter(s), "
                 f"{stats['blocks']} blocks, {stats['chunks']} chunks ({stats['chars']:,} JP chars)"
@@ -198,9 +223,32 @@ def run_project(
         events.configure_stages(stage_plan, est_total_s=est_total_s)
 
         client = OllamaClient.from_config(cfg)
-        # Quick reachability check before starting work.
         ver = client.version()
         log.info("Connected to Ollama %s at %s", ver, client.host)
+
+        # Apply Windows BelowNormal priority & log active GPU headroom settings for smooth desktop/browser use.
+        hr = cfg.section("gpu_headroom")
+        if hr.get("enabled", False):
+            max_pct = int(hr.get("max_gpu_pct", 80))
+            if hr.get("low_priority", True) and max_pct < 100:
+                try:
+                    import ctypes
+                    import sys
+
+                    if sys.platform == "win32":
+                        handle = ctypes.windll.kernel32.GetCurrentProcess()
+                        ctypes.windll.kernel32.SetPriorityClass(handle, 0x00004000)  # BELOW_NORMAL_PRIORITY_CLASS
+                except Exception:
+                    pass
+            if max_pct < 100:
+                events.log_ui(
+                    log,
+                    "INFO",
+                    "GPU headroom active: target <=%d%% duty cycle, num_batch=%d, VRAM reserve >=%.1f GiB (keeps display/browser smooth).",
+                    max_pct,
+                    int(hr.get("num_batch", 192)),
+                    float(hr.get("vram_reserve_gb", 1.8)),
+                )
 
         # Stage 1b: Dynamic Glossary (+ optional official style_notes from glossary.user_file)
         user_gl_path = cfg.resolve_path(cfg.section("glossary").get("user_file"))
@@ -211,10 +259,22 @@ def run_project(
                 cfg.style["notes"] = f"{cur_notes} {extra_notes}".strip()
                 events.log_ui(log, "GLOSSARY", "Loaded series style notes from %s", user_gl_path.name)
 
+        # Determine adjacent-stage model reuse pairs to avoid redundant VRAM unload/reload.
+        first_tr_key = (cfg.translators[0].model.tag, cfg.translators[0].model.num_ctx) if cfg.translators else None
+        judge_enabled = stop_after not in ("glossary", "translate") and cfg.section("judge").get("enabled", True)
+        edit_enabled = stop_after not in ("glossary", "translate", "judge") and cfg.section("editor").get("enabled", True)
+        judge_key = (cfg.model(cfg.section("judge")["model"]).tag, cfg.model(cfg.section("judge")["model"]).num_ctx) if judge_enabled else None
+        edit_key = (cfg.model(cfg.section("editor")["model"]).tag, cfg.model(cfg.section("editor")["model"]).num_ctx) if edit_enabled else None
+
+        will_pause_glossary = stop_after == "glossary" or (not no_pause and cfg.section("glossary").get("review_pause", False))
+        gl_spec = cfg.model(cfg.section("glossary")["model"]) if cfg.section("glossary").get("enabled", True) else None
+        keep_after_gl = bool(gl_spec and not will_pause_glossary and (gl_spec.tag, gl_spec.num_ctx) == first_tr_key)
+
         glossary, freshly_built = _ensure_glossary(
-            cfg=cfg, store=store, client=client, proj_dir=proj_dir, rebuild=rebuild_glossary
+            cfg=cfg, store=store, client=client, proj_dir=proj_dir, rebuild=rebuild_glossary, keep_loaded=keep_after_gl
         )
-        if stop_after == "glossary" or (freshly_built and cfg.section("glossary").get("review_pause", False)):
+        if stop_after == "glossary" or (freshly_built and not no_pause and cfg.section("glossary").get("review_pause", False)):
+            unload_resident(client)
             console.print(
                 f"\n[yellow]Paused after glossary extraction.[/yellow] Review and edit:\n"
                 f"  {proj_dir / 'glossary.yaml'}\n"
@@ -225,17 +285,31 @@ def run_project(
             return None
 
         # Stage 2: Ensemble ("Translator Army")
-        run_ensemble(cfg=cfg, store=store, client=client, glossary=glossary, force=force)
+        run_ensemble(
+            cfg=cfg,
+            store=store,
+            client=client,
+            glossary=glossary,
+            force=force,
+            next_stage_model=judge_key if judge_enabled else edit_key,
+        )
         if stop_after == "translate":
             return None
 
         # Stage 3: Cross-Checking & Synthesis (The Judge)
-        run_judge(cfg=cfg, store=store, client=client, glossary=glossary, force=force)
+        run_judge(
+            cfg=cfg,
+            store=store,
+            client=client,
+            glossary=glossary,
+            force=force,
+            keep_loaded=bool(judge_key and judge_key == edit_key),
+        )
         if stop_after == "judge":
             return None
 
         # Stage 4: Editorial & Localization Pass
-        run_editor(cfg=cfg, store=store, client=client, force=force)
+        run_editor(cfg=cfg, store=store, client=client, glossary=glossary, force=force)
         if stop_after == "edit":
             return None
 
@@ -247,6 +321,8 @@ def run_project(
         console.print(f"  python translate.py resume {proj_dir.name}")
         return None
     finally:
+        if client is not None:
+            unload_resident(client)
         elapsed_m = (time.time() - t_start) / 60
         log.info("Session ended after %.1f min", elapsed_m)
         store.close()
@@ -290,27 +366,43 @@ def export_project(
     return final_path
 
 
-def inspect_document(cfg: Config, input_path: Path, chapters_spec: str | None = None) -> None:
+def inspect_document(cfg: Config, input_path: Path, chapters_spec: str | None = None, skip_spec: str | None = None) -> None:
     """Dry-run parser & chunker and print a runtime estimate without calling Ollama."""
-    book = load_document(input_path, txt_mode=str(cfg.section("ingest").get("txt_mode", "auto")))
-    book = select_chapters(book, chapters_spec or cfg.section("ingest").get("chapters"))
+    icfg = cfg.section("ingest")
+    book = load_document(input_path, txt_mode=str(icfg.get("txt_mode", "auto")))
+    book = select_chapters(
+        book,
+        chapters_spec or icfg.get("chapters"),
+        skip_spec=skip_spec or icfg.get("skip"),
+        skip_title_regex=icfg.get("skip_title_regex"),
+        min_chapter_chars=int(icfg.get("min_chapter_chars", 0) or 0) if len(book.chapters) > 1 else 0,
+    )
     ccfg = cfg.section("chunking")
-    titles, blocks = flatten(book, hard_max_chars=int(ccfg.get("hard_max_chars", 1200)))
-    chunks = build_chunks(blocks, max_chars=int(ccfg.get("max_chars", 700)), max_paragraphs=int(ccfg.get("max_paragraphs", 10)))
+    titles, blocks = flatten(
+        book,
+        hard_max_chars=int(ccfg.get("hard_max_chars", 1000)),
+        sentence_mode=bool(ccfg.get("sentence_mode", True)),
+    )
+    chunks = build_chunks(
+        blocks,
+        max_chars=int(ccfg.get("max_chars", 800)),
+        max_paragraphs=int(ccfg.get("max_paragraphs", 14)),
+    )
     total_chars = sum(len(b.jp) for b in blocks if b.kind != "scene_break")
 
     rows = []
     for i, ch in enumerate(book.chapters, 1):
         n_para = sum(1 for b in ch.blocks if b.kind == "para")
-        rows.append([str(i), (ch.title or "(untitled)")[:55], str(n_para), f"{ch.chars:,}"])
-    print_summary_table(
-        f"Document Inspection: {book.title} ({input_path.name})",
-        ["#", "Chapter", "Paragraphs", "JP Chars"],
-        rows[:40] + ([["...", f"({len(rows) - 40} more chapters)", "", ""]] if len(rows) > 40 else []),
-    )
+        n_brk = sum(1 for b in ch.blocks if b.kind == "scene_break")
+        rows.append([str(i), (ch.title or "(untitled)")[:55], str(n_para), f"{ch.chars:,}", str(n_brk)])
+    if not events.is_enabled():
+        print_summary_table(
+            f"Document Inspection: {book.title} ({input_path.name})",
+            ["#", "Chapter", "Paragraphs", "JP Chars", "Breaks"],
+            rows[:40] + ([["...", f"({len(rows) - 40} more chapters)", "", "", ""]] if len(rows) > 40 else []),
+        )
 
     tps = max(5.0, float(cfg.section("estimate").get("tokens_per_second", 42)))
-    # Rough rule of thumb: ~0.65 EN tokens generated per JP character per pass (Judge JSON ~1.8x).
     en_tokens = total_chars * 0.65
     passes = len(cfg.translators) + (1.8 if cfg.section("judge").get("enabled", True) else 0) + (1.0 if cfg.section("editor").get("enabled", True) else 0)
     est_minutes = (en_tokens * passes / tps) / 60.0
@@ -327,12 +419,106 @@ def inspect_document(cfg: Config, input_path: Path, chapters_spec: str | None = 
     )
     if not events.is_enabled():
         console.print(
-            f"\n[bold]Totals:[/bold] {len(titles)} chapter(s) · {len(blocks)} blocks · {len(chunks)} chunks · {total_chars:,} JP chars\n"
+            f"\n[bold]Totals:[/bold] {len(titles)} chapter(s) · {len(blocks)} units · {len(chunks)} chunks · {total_chars:,} JP chars\n"
             f"[bold]Active pipeline:[/bold] {len(cfg.translators)} translator(s)"
             f"{' + Judge' if cfg.section('judge').get('enabled', True) else ''}"
             f"{' + Editor' if cfg.section('editor').get('enabled', True) else ''}\n"
-            f"[bold]Rough runtime estimate (@ {tps:.0f} tok/s):[/bold] ~{est_minutes:.0f} min ({est_minutes / 60:.1f} h)"
+            f"[bold]Rough runtime estimate (@ {tps:.0f} tok/s):[/bold] ~{est_minutes:.0f} min ({est_minutes / 60:.1f} h)\n"
+            f"[dim]Tip: skip cover/TOC chapters with --skip 1,2[/dim]"
         )
+
+
+BENCH_ITEMS = [
+    (1, "para", "「ねえ、お兄ちゃん。今日は学校に行かないの？」"),
+    (2, "para", "ハルトは眠そうに目をこすりながら、窓の外の雨を見つめた。"),
+    (3, "para", "田中さんの声が、いつもより少しだけ優しく聞こえた。"),
+]
+
+
+def run_bench(cfg: Config) -> int:
+    """Stage 0 hardware validation: load each configured model, verify ~100% GPU residency, measure tok/s & sanity."""
+    client = OllamaClient.from_config(cfg)
+    try:
+        ver = client.version()
+        installed = set(client.list_models())
+    except OllamaUnavailable as exc:
+        events.emit("error", msg=f"Cannot reach Ollama at {client.host}: {exc}")
+        events.emit("done", ok=False, error=str(exc))
+        console.print(f"[red]✗ Cannot reach Ollama at {client.host}:[/red] {exc}")
+        return 1
+
+    events.emit("log", level="STAGE", msg=f"GPU Hardware Validation (Ollama {ver} at {client.host}) — testing all configured models...")
+    if not events.is_enabled():
+        console.print(f"[bold]GPU Hardware Validation[/bold] (Ollama {ver} · {len(installed)} installed)")
+
+    bench_terms = [GlossaryTerm(jp="田中", en="Tanaka", kind="person"), GlossaryTerm(jp="ハルト", en="Haruto", kind="person")]
+    rows: list[list[str]] = []
+    samples: list[tuple[str, str]] = []
+    seen: set[tuple[str, int]] = set()
+    any_fail = False
+
+    models_list = cfg.models_in_use()
+    unique_roles = []
+    for role, spec in models_list:
+        key = (spec.tag, spec.num_ctx)
+        if key not in seen:
+            seen.add(key)
+            unique_roles.append((role, spec))
+
+    events.configure_stages([("GPU Bench", 1.0)], est_total_s=len(unique_roles) * 15.0)
+    events.begin_stage("GPU Bench", "hardware-check", len(unique_roles), done=0)
+
+    for idx, (role, spec) in enumerate(unique_roles, 1):
+        if not client.has_model(spec.tag):
+            any_fail = True
+            rows.append([role, spec.tag, str(spec.num_ctx), "-", "-", "[red]MISSING[/red]"])
+            events.emit("log", level="ERROR", msg=f"[Bench] {role} ({spec.tag}): NOT INSTALLED — run `ollama pull {spec.tag}`")
+            events.update_stage("GPU Bench", spec.tag, idx, len(unique_roles))
+            continue
+
+        events.emit("log", level="INFO", msg=f"[Bench {idx}/{len(unique_roles)}] Loading {spec.tag} (role={role}, num_ctx={spec.num_ctx})...")
+        try:
+            client.load(spec)
+            if spec.prompt_style == "translategemma":
+                msgs = translategemma_messages(style=cfg.style, terms=bench_terms, items=BENCH_ITEMS)
+            else:
+                msgs = translator_messages(
+                    profile="fluency", style=cfg.style, terms=bench_terms, context=[], items=BENCH_ITEMS, no_system=spec.no_system
+                )
+            res = client.chat(spec, msgs, temperature=0.3, num_predict=220)
+            vram_rep = client.vram_report(spec.tag)
+            gpu_pct = (vram_rep[1] / vram_rep[0] * 100.0) if (vram_rep and vram_rep[0] > 0) else None
+            tps = res.tokens_per_second
+            cleaned = clean_model_output(res.text)
+            clean_ok = bool(cleaned) and not has_japanese(cleaned)
+            gpu_ok = gpu_pct is None or gpu_pct >= 95.0
+            ok = gpu_ok and tps > 5.0 and clean_ok
+            if not ok:
+                any_fail = True
+            gpu_str = f"{gpu_pct:.0f}%" if gpu_pct is not None else "?"
+            verdict = "OK" if ok else ("CPU SPILL" if not gpu_ok else ("GARBAGE/JP" if not clean_ok else "SLOW"))
+            rows.append([role, spec.tag, str(spec.num_ctx), f"{tps:.1f}", gpu_str, f"[green]{verdict}[/green]" if ok else f"[yellow]{verdict}[/yellow]"])
+            samples.append((spec.tag, cleaned[:300]))
+            lvl = "SUCCESS" if ok else "WARNING"
+            events.emit("log", level=lvl, msg=f"[Bench] {role} | {spec.tag} | ctx={spec.num_ctx} | {tps:.1f} tok/s | GPU={gpu_str} | {verdict}")
+            events.emit("log", level="INFO", msg=f"        Sample: {events.snippet(cleaned, 220)}")
+            events.update_stage("GPU Bench", spec.tag, idx, len(unique_roles), tps=tps)
+        except OllamaError as exc:
+            any_fail = True
+            rows.append([role, spec.tag, str(spec.num_ctx), "-", "-", f"[red]ERROR[/red]"])
+            events.emit("log", level="ERROR", msg=f"[Bench] {role} ({spec.tag}) error: {exc}")
+            events.update_stage("GPU Bench", spec.tag, idx, len(unique_roles))
+        finally:
+            client.unload(spec.tag)
+
+    events.finish_stage("GPU Bench")
+    events.emit("done", ok=not any_fail, total_elapsed_s=round(events.total_elapsed_seconds(), 1))
+    if not events.is_enabled():
+        print_summary_table("GPU Validation (every model should be ~100% GPU)", ["Role", "Model", "num_ctx", "tok/s", "GPU %", "Verdict"], rows)
+        console.print("\n[bold]Sample outputs (verify clean US English, honorifics dropped):[/bold]")
+        for tag, txt in samples:
+            console.print(f"[cyan]{tag}[/cyan]: {txt}\n")
+    return 0 if not any_fail else 2
 
 
 def show_status(cfg: Config, target: str | None = None) -> None:

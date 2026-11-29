@@ -4,6 +4,7 @@ from __future__ import annotations
 import copy
 import hashlib
 import json
+import os
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
@@ -26,14 +27,39 @@ DEFAULTS: dict[str, Any] = {
         "request_timeout_s": 900,
         "max_retries": 4,
         "retry_backoff_s": 3,
+        "seed": 42,
         "keep_alive": "30m",
         "auto_pull": False,
         "vram_warn_threshold": 0.98,
     },
+    "gpu_headroom": {
+        "enabled": True,
+        "max_gpu_pct": 80,
+        "num_batch": 192,
+        "vram_reserve_gb": 1.8,
+        "total_vram_gb": 12.0,
+        "min_cooldown_s": 0.4,
+        "max_cooldown_s": 3.0,
+        "reserve_cpu_threads": 2,
+        "low_priority": True,
+    },
     "paths": {"work_dir": "work", "output_dir": "output"},
-    "ingest": {"txt_mode": "auto", "chapters": None},
-    "chunking": {"max_chars": 700, "max_paragraphs": 10, "hard_max_chars": 1200, "context_paragraphs": 4},
-    "style": {"honorifics": "selective", "english": "US", "name_order": "western", "notes": ""},
+    "ingest": {
+        "txt_mode": "auto",
+        "chapters": None,
+        "skip": None,
+        "skip_title_regex": r"^(目次|目　次|奥付|版権|著作権|Contents|Table of Contents)$",
+        "min_chapter_chars": 40,
+    },
+    "chunking": {
+        "sentence_mode": True,
+        "max_chars": 800,
+        "max_paragraphs": 14,
+        "hard_max_chars": 1000,
+        "context_paragraphs": 4,
+        "editor_window_chars": 5000,
+    },
+    "style": {"honorifics": "drop", "english": "US", "name_order": "western", "notes": ""},
     "glossary": {
         "enabled": True,
         "model": None,
@@ -55,22 +81,24 @@ DEFAULTS: dict[str, Any] = {
     },
     "qa": {"min_ratio": 0.9, "max_ratio": 6.0, "min_chars_for_ratio": 20},
     "export": {
-        "page_size": "A4",
+        "page_size": "LETTER",
         "font": "Georgia",
         "heading_font": "Georgia",
         "font_size_pt": 11.5,
-        "line_spacing": 1.15,
-        "first_line_indent_cm": 0.6,
+        "line_spacing": 1.35,
+        "first_line_indent_cm": 0.76,
         "space_after_pt": 4,
-        "scene_break": "* * *",
+        "scene_break": "*   *   *",
         "smart_typography": True,
         "title_page": True,
+        "toc": True,
+        "glossary_appendix": False,
         "bilingual_review": False,
     },
     "estimate": {"tokens_per_second": 35},
 }
 
-_MODEL_KEYS = {"tag", "num_ctx", "prompt_style", "think", "options"}
+_MODEL_KEYS = {"tag", "num_ctx", "prompt_style", "think", "no_system", "options"}
 _PROMPT_STYLES = {"chat", "translategemma"}
 
 
@@ -81,10 +109,11 @@ class ModelSpec:
     num_ctx: int = 8192
     prompt_style: str = "chat"
     think: bool | None = None
+    no_system: bool = False
     options: dict = field(default_factory=dict)
 
     def fingerprint(self) -> dict:
-        return {"tag": self.tag, "num_ctx": self.num_ctx, "style": self.prompt_style, "options": self.options}
+        return {"tag": self.tag, "num_ctx": self.num_ctx, "style": self.prompt_style, "no_system": self.no_system, "options": self.options}
 
 
 @dataclass
@@ -135,6 +164,7 @@ class Config:
                 num_ctx=int(spec.get("num_ctx", 8192)),
                 prompt_style=style,
                 think=spec.get("think"),
+                no_system=bool(spec.get("no_system", False)),
                 options=dict(spec.get("options") or {}),
             )
         if not self.models:
@@ -228,4 +258,7 @@ def load_config(path: str | Path | None = None) -> Config:
     with open(cfg_path, encoding="utf-8") as fh:
         user = yaml.safe_load(fh) or {}
     data = deep_merge(copy.deepcopy(DEFAULTS), user)
+    env_host = os.environ.get("OLLAMA_HOST")
+    if env_host:
+        data["ollama"]["host"] = env_host if env_host.startswith("http") else f"http://{env_host}"
     return Config(data, cfg_path.resolve())

@@ -7,6 +7,8 @@ namespace JltDesktop;
 
 public sealed record PipelineEvent(string Type, JsonElement Data);
 
+public sealed record ChapterPreview(int Idx, string Title, int Chars);
+
 public sealed record InspectSummary(
     string Title,
     string Author,
@@ -14,7 +16,8 @@ public sealed record InspectSummary(
     int Blocks,
     int Chunks,
     int Chars,
-    double EstMinutes
+    double EstMinutes,
+    List<ChapterPreview> ChapterList
 );
 
 /// <summary>
@@ -75,13 +78,18 @@ public sealed class PythonBridge : IDisposable
         }
     }
 
-    public async Task<InspectSummary?> InspectFileAsync(string inputPath, string? chapters = null)
+    public async Task<InspectSummary?> InspectFileAsync(string inputPath, string? chapters = null, string? skipChapters = null)
     {
         var args = new List<string> { "-u", TranslateScript, "--json-events", "inspect", inputPath };
         if (!string.IsNullOrWhiteSpace(chapters))
         {
             args.Add("--chapters");
             args.Add(chapters.Trim());
+        }
+        if (!string.IsNullOrWhiteSpace(skipChapters))
+        {
+            args.Add("--skip");
+            args.Add(skipChapters.Trim());
         }
 
         InspectSummary? result = null;
@@ -98,6 +106,18 @@ public sealed class PythonBridge : IDisposable
                 var root = doc.RootElement;
                 if (root.TryGetProperty("type", out var t) && t.GetString() == "inspect")
                 {
+                    var chList = new List<ChapterPreview>();
+                    if (root.TryGetProperty("chapter_list", out var cl) && cl.ValueKind == JsonValueKind.Array)
+                    {
+                        foreach (var el in cl.EnumerateArray())
+                        {
+                            chList.Add(new ChapterPreview(
+                                el.TryGetProperty("idx", out var ix) ? ix.GetInt32() : chList.Count + 1,
+                                el.TryGetProperty("title", out var tt) ? tt.GetString() ?? "(untitled)" : "(untitled)",
+                                el.TryGetProperty("chars", out var cc) ? cc.GetInt32() : 0
+                            ));
+                        }
+                    }
                     result = new InspectSummary(
                         root.GetProperty("title").GetString() ?? Path.GetFileNameWithoutExtension(inputPath),
                         root.TryGetProperty("author", out var a) ? a.GetString() ?? "" : "",
@@ -105,7 +125,8 @@ public sealed class PythonBridge : IDisposable
                         root.GetProperty("blocks").GetInt32(),
                         root.GetProperty("chunks").GetInt32(),
                         root.GetProperty("chars").GetInt32(),
-                        root.GetProperty("est_minutes").GetDouble()
+                        root.GetProperty("est_minutes").GetDouble(),
+                        chList
                     );
                 }
             }
@@ -115,18 +136,27 @@ public sealed class PythonBridge : IDisposable
         return result;
     }
 
+    public void StartBench()
+    {
+        if (IsRunning)
+            throw new InvalidOperationException("A job is already running.");
+        LaunchProcess(new List<string> { "-u", TranslateScript, "--json-events", "bench" });
+    }
+
     public void StartTranslation(
         string inputPath,
         string? chapters,
+        string? skipChapters,
         string? glossaryFile,
         bool bilingualReview,
         bool glossaryOnly,
-        bool forceFresh)
+        bool forceFresh,
+        int maxGpuPct = 80)
     {
         if (IsRunning)
             throw new InvalidOperationException("A translation job is already running.");
 
-        var args = new List<string> { "-u", TranslateScript, "--json-events" };
+        var args = new List<string> { "-u", TranslateScript, "--json-events", "--max-gpu-pct", maxGpuPct.ToString() };
         if (glossaryOnly)
         {
             args.Add("glossary");
@@ -140,11 +170,18 @@ public sealed class PythonBridge : IDisposable
             args.Add("run");
             args.Add(inputPath);
             if (!string.IsNullOrWhiteSpace(chapters)) { args.Add("--chapters"); args.Add(chapters.Trim()); }
+            if (!string.IsNullOrWhiteSpace(skipChapters)) { args.Add("--skip"); args.Add(skipChapters.Trim()); }
             if (glossaryFile != null) { args.Add("--glossary-file"); args.Add(glossaryFile); }
             if (bilingualReview) args.Add("--bilingual");
             if (forceFresh) args.Add("--fresh");
+            args.Add("--no-pause");
         }
 
+        LaunchProcess(args, lowPriority: maxGpuPct < 100);
+    }
+
+    private void LaunchProcess(List<string> args, bool lowPriority = true)
+    {
         var psi = CreateStartInfo(args);
         var proc = new Process { StartInfo = psi, EnableRaisingEvents = true };
 
@@ -177,6 +214,10 @@ public sealed class PythonBridge : IDisposable
 
         OnLog?.Invoke("INFO", $"Launching: {Path.GetFileName(PythonExe)} translate.py {string.Join(" ", args.Skip(2))}");
         proc.Start();
+        if (lowPriority)
+        {
+            try { proc.PriorityClass = ProcessPriorityClass.BelowNormal; } catch { }
+        }
         proc.BeginOutputReadLine();
         proc.BeginErrorReadLine();
     }

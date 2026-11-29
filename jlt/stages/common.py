@@ -34,6 +34,20 @@ def ensure_model_installed(client: OllamaClient, spec: ModelSpec, *, auto_pull: 
     client.pull(spec.tag, on_progress=cb)
 
 
+def unload_resident(client: OllamaClient) -> None:
+    """Ensure any model left resident between adjacent stages is cleanly unloaded."""
+    res = getattr(client, "_jlt_resident", None)
+    if res is not None:
+        tag, _ctx = res
+        try:
+            with status_spinner(f"Unloading {tag} from VRAM..."):
+                client.unload(tag)
+            events.emit("model", action="unload", tag=tag, role="cleanup")
+        finally:
+            setattr(client, "_jlt_resident", None)
+            shutdown_guard.set_active(client, None)
+
+
 @contextmanager
 def model_session(
     client: OllamaClient,
@@ -42,22 +56,38 @@ def model_session(
     *,
     role: str = "",
     fallback: ModelSpec | None = None,
+    keep_loaded: bool = False,
 ) -> Iterator[ModelSpec]:
-    """Load one model for an entire stage, check VRAM placement, and unload it cleanly afterwards.
+    """Load one model for an entire stage, check VRAM placement, and unload cleanly afterwards.
 
-    If `fallback` is given and the primary model is missing, OOMs, or spills heavily onto CPU,
-    automatically unloads it and switches to `fallback`.
+    Supports zero-reload adjacent-stage reuse:
+    - If `client` already has `(spec.tag, spec.num_ctx)` loaded from the previous stage, skip reload.
+    - If `keep_loaded=True` (the next stage uses the same model + num_ctx), keep it resident on exit.
     """
     ocfg = cfg.section("ollama")
     auto_pull = bool(ocfg.get("auto_pull", False))
     vram_threshold = float(ocfg.get("vram_warn_threshold", 0.98))
 
     active = spec
+    resident = getattr(client, "_jlt_resident", None)
 
     def _try_load(target: ModelSpec) -> tuple[bool, str]:
+        cur_res = getattr(client, "_jlt_resident", None)
+        if cur_res == (target.tag, target.num_ctx):
+            events.log_ui(log, "INFO", "Reusing resident model %s (num_ctx=%d) for %s — zero VRAM reload.", target.tag, target.num_ctx, role or target.alias)
+            shutdown_guard.set_active(client, target.tag)
+            return True, ""
+        if cur_res is not None:
+            old_tag, _ = cur_res
+            with status_spinner(f"Unloading previous resident {old_tag} from VRAM..."):
+                client.unload(old_tag)
+            events.emit("model", action="unload", tag=old_tag, role="swap")
+            setattr(client, "_jlt_resident", None)
+
         ensure_model_installed(client, target, auto_pull=auto_pull)
         with status_spinner(f"Loading {target.tag} ({role or target.alias}, num_ctx={target.num_ctx})..."):
             client.load(target)
+        setattr(client, "_jlt_resident", (target.tag, target.num_ctx))
         shutdown_guard.set_active(client, target.tag)
         report = client.vram_report(target.tag)
         if report and report[0] > 0:
@@ -77,6 +107,20 @@ def model_session(
             )
             if ratio < vram_threshold:
                 return False, f"only {ratio * 100:.0f}% ({gb_vram:.1f}/{gb_tot:.1f} GiB) in VRAM — spilling to CPU"
+            hr = cfg.section("gpu_headroom")
+            if hr.get("enabled", False):
+                tot_vram = float(hr.get("total_vram_gb", 12.0) or 12.0)
+                reserve = float(hr.get("vram_reserve_gb", 1.8) or 0.0)
+                free_est = tot_vram - gb_vram
+                if reserve > 0 and free_est < reserve:
+                    log.warning(
+                        "VRAM headroom tight for %s: using %.1f/%.1f GiB (~%.1f GiB free, target >=%.1f GiB for display/browser). Lower num_ctx if UI stutters.",
+                        target.tag,
+                        gb_vram,
+                        tot_vram,
+                        max(0.0, free_est),
+                        reserve,
+                    )
             if not events.is_enabled():
                 console.print(
                     f"[dim]Loaded {target.tag} · {gb_vram:.1f}/{gb_tot:.1f} GiB VRAM (100% GPU) · num_ctx={target.num_ctx}[/dim]"
@@ -92,6 +136,7 @@ def model_session(
                 log.warning("Falling back to %s for %s", fallback.tag, role or "this stage")
                 console.print(f"[yellow]Falling back to {fallback.tag} for {role or 'this stage'}...[/yellow]")
                 client.unload(active.tag)
+                setattr(client, "_jlt_resident", None)
                 shutdown_guard.set_active(client, None)
                 active = fallback
                 ok2, warn2 = _try_load(active)
@@ -103,6 +148,7 @@ def model_session(
             log.warning("%s unavailable (%s); falling back to %s", active.tag, exc, fallback.tag)
             console.print(f"[yellow]{active.tag} unavailable ({exc}); falling back to {fallback.tag}[/yellow]")
             client.unload(active.tag)
+            setattr(client, "_jlt_resident", None)
             shutdown_guard.set_active(client, None)
             active = fallback
             ok2, warn2 = _try_load(active)
@@ -115,10 +161,14 @@ def model_session(
     try:
         yield active
     finally:
-        with status_spinner(f"Unloading {active.tag} from VRAM..."):
-            client.unload(active.tag)
-        events.emit("model", action="unload", tag=active.tag, role=role or active.alias)
-        shutdown_guard.set_active(client, None)
+        if keep_loaded:
+            events.log_ui(log, "INFO", "Keeping %s resident in VRAM for next stage.", active.tag)
+        else:
+            with status_spinner(f"Unloading {active.tag} from VRAM..."):
+                client.unload(active.tag)
+            setattr(client, "_jlt_resident", None)
+            events.emit("model", action="unload", tag=active.tag, role=role or active.alias)
+            shutdown_guard.set_active(client, None)
 
 
 def rolling_context(

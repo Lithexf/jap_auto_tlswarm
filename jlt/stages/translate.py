@@ -17,6 +17,7 @@ from ..textutil import (
     estimate_tokens,
     has_japanese,
     normalize_english,
+    parse_numbered,
     parse_tagged,
     similarity,
     split_plain,
@@ -25,6 +26,7 @@ from ..textutil import (
 from .common import model_session, rolling_context
 
 log = logging.getLogger("jlt.translate")
+MAX_ATTEMPTS = 3
 
 
 def translator_config_hash(cfg: Config, t: TranslatorSpec) -> str:
@@ -34,6 +36,11 @@ def translator_config_hash(cfg: Config, t: TranslatorSpec) -> str:
         "style": cfg.style,
         "context_paragraphs": cfg.section("chunking").get("context_paragraphs", 4),
     })
+
+
+def _chunk_prompt_hash(base_hash: str, chunk_jp: str, terms: list) -> str:
+    """Per-chunk hash incorporating matched glossary entries so editing one name only invalidates affected chunks."""
+    return stable_hash({"base": base_hash, "jp": chunk_jp, "gl": [(tm.jp, tm.en) for tm in terms]})
 
 
 def _translate_single_para(
@@ -46,6 +53,7 @@ def _translate_single_para(
     context: list[str],
     *,
     strict_english: bool = False,
+    seed_bump: int = 0,
 ) -> tuple[str, ChatResult]:
     item = [(1, block.kind, block.jp)]
     if spec.prompt_style == "translategemma" and not strict_english:
@@ -57,7 +65,7 @@ def _translate_single_para(
             {
                 "role": "system",
                 "content": (
-                    "Translate the Japanese text into natural, fluent English. "
+                    "Translate the Japanese text into natural, fluent US English. "
                     "Output ONLY pure English text — absolutely NO Japanese characters, NO notes, NO tags."
                     + extra
                 ),
@@ -65,13 +73,21 @@ def _translate_single_para(
             {"role": "user", "content": block.jp},
         ]
     else:
-        msgs = translator_messages(profile=t.profile, style=cfg.style, terms=terms, context=context, items=item)
+        msgs = translator_messages(
+            profile=t.profile, style=cfg.style, terms=terms, context=context, items=item, no_system=spec.no_system
+        )
 
     num_predict = max(256, estimate_tokens(block.jp) * 3)
-    res = client.chat(spec, msgs, temperature=min(0.8, t.temperature + (0.1 if strict_english else 0.0)), num_predict=num_predict)
+    res = client.chat(
+        spec,
+        msgs,
+        temperature=min(0.8, t.temperature + (0.1 if strict_english else 0.0)),
+        num_predict=num_predict,
+        seed_bump=seed_bump,
+    )
     cleaned = clean_model_output(res.text)
-    if not strict_english and spec.prompt_style != "translategemma":
-        parsed = parse_tagged(cleaned, [1])
+    if not strict_english:
+        parsed = parse_numbered(cleaned) or parse_tagged(cleaned, [1])
         text = parsed.get(1) or collapse_paragraph(cleaned)
     else:
         text = collapse_paragraph(cleaned)
@@ -90,80 +106,88 @@ def _translate_chunk(
     t_tag: str = "T1",
     chunk_num: int = 0,
 ) -> tuple[dict[int, str], list[tuple[int, str]], int, float]:
-    """Translate all blocks in a chunk; retries missing tags or Japanese leaks cleanly."""
+    """Translate all sentences/blocks in a chunk using numbered alignment, retry hints, and per-line repair."""
     items = [(i + 1, b.kind, b.jp) for i, b in enumerate(chunk_blocks)]
     expected = [i + 1 for i in range(len(chunk_blocks))]
+    jp_list = [b.jp for b in chunk_blocks]
+    qa_cfg = cfg.section("qa")
     num_predict = max(512, sum(estimate_tokens(b.jp) for b in chunk_blocks) * 3)
 
     total_tokens = 0
     total_eval_s = 0.0
     parsed: dict[int, str] = {}
+    hint = ""
 
-    # Attempt 1 (+1 chunk-level retry if completely unaligned)
-    for attempt in range(2):
-        temp = min(0.85, t.temperature + attempt * 0.1)
+    for attempt in range(MAX_ATTEMPTS):
+        temp = min(0.85, t.temperature + attempt * 0.08)
         if spec.prompt_style == "translategemma":
-            msgs = translategemma_messages(style=cfg.style, terms=terms, items=items)
+            msgs = translategemma_messages(style=cfg.style, terms=terms, items=items, hint=hint)
         else:
-            msgs = translator_messages(profile=t.profile, style=cfg.style, terms=terms, context=context, items=items)
+            msgs = translator_messages(
+                profile=t.profile,
+                style=cfg.style,
+                terms=terms,
+                context=context,
+                items=items,
+                hint=hint,
+                no_system=spec.no_system,
+            )
         try:
-            res = client.chat(spec, msgs, temperature=temp, num_predict=num_predict)
+            res = client.chat(spec, msgs, temperature=temp, num_predict=num_predict, seed_bump=attempt)
         except OllamaError as exc:
+            hint = str(exc)[:120]
             log.warning("[%s] Chunk %d call failed (%s, attempt %d): %s", t_tag, chunk_num, t.name, attempt + 1, exc)
             continue
         total_tokens += res.eval_tokens
         total_eval_s += res.eval_seconds
+        if res.done_reason == "length":
+            hint = "output was cut off at token limit; finish concisely"
+            events.log_ui(log, "QA", "[%s] Chunk %d attempt %d: output truncated (done_reason=length) — retrying.", t_tag, chunk_num, attempt + 1)
+            continue
+
         cleaned = clean_model_output(res.text)
-        if spec.prompt_style == "translategemma":
+        cand_map = {k: normalize_english(v) for k, v in parse_numbered(cleaned).items()}
+        if not cand_map:
+            cand_map = {k: normalize_english(v) for k, v in parse_tagged(cleaned, expected).items()}
+
+        if not cand_map and spec.prompt_style == "translategemma":
             parts = split_plain(cleaned)
             if len(parts) != len(chunk_blocks):
-                # TranslateGemma sometimes separates short dialogue lines with single \n instead of \n\n.
                 line_parts = [collapse_paragraph(ln) for ln in cleaned.splitlines() if ln.strip()]
                 if len(line_parts) == len(chunk_blocks):
                     parts = line_parts
             if len(parts) == len(chunk_blocks):
-                parsed = {i + 1: normalize_english(p) for i, p in enumerate(parts)}
-                break
-            if len(chunk_blocks) == 1 and cleaned:
-                parsed = {1: normalize_english(collapse_paragraph(cleaned))}
-                break
-            events.log_ui(
-                log,
-                "QA",
-                "[%s] Chunk %d attempt %d: paragraph count mismatch (got %d, expected %d) — retrying.",
-                t_tag,
-                chunk_num,
-                attempt + 1,
-                len(parts),
-                len(chunk_blocks),
-            )
-        else:
-            got = parse_tagged(cleaned, expected)
-            # Only keep a tag if the following tag is also present (otherwise missing paragraphs likely bled into it).
-            for k, v in got.items():
-                if k == len(chunk_blocks) or (k + 1) in got:
-                    parsed.setdefault(k, normalize_english(v))
-            if len(parsed) == len(chunk_blocks):
-                break
-            # Fallback if single-paragraph chunk omitted tag
-            if len(chunk_blocks) == 1 and cleaned and not got:
-                parsed = {1: normalize_english(collapse_paragraph(cleaned))}
-                break
-            events.log_ui(
-                log,
-                "QA",
-                "[%s] Chunk %d attempt %d: tag alignment incomplete (matched %d/%d) — retrying.",
-                t_tag,
-                chunk_num,
-                attempt + 1,
-                len(parsed),
-                len(chunk_blocks),
-            )
+                cand_map = {i + 1: normalize_english(p) for i, p in enumerate(parts)}
+            elif len(chunk_blocks) == 1 and cleaned:
+                cand_map = {1: normalize_english(collapse_paragraph(cleaned))}
+        elif not cand_map and len(chunk_blocks) == 1 and cleaned:
+            cand_map = {1: normalize_english(collapse_paragraph(cleaned))}
 
-    # Repair any missing, bloated/merged, or Japanese-leaking paragraphs individually.
+        hard_errs, _soft = qa.check_numbered_chunk(jp_list, cand_map, cfg=qa_cfg)
+        if not hard_errs:
+            parsed = cand_map
+            break
+
+        # Keep any clean, valid lines parsed so far so per-line repair only fixes problematic ones.
+        for k, v in cand_map.items():
+            if 1 <= k <= len(chunk_blocks) and v and not has_japanese(v):
+                if k == len(chunk_blocks) or (k + 1) in cand_map:
+                    parsed.setdefault(k, v)
+        hint = "; ".join(hard_errs)
+        events.log_ui(
+            log,
+            "QA",
+            "[%s] Chunk %d attempt %d/%d rejected (%s) — retrying with feedback.",
+            t_tag,
+            chunk_num,
+            attempt + 1,
+            MAX_ATTEMPTS,
+            hint,
+        )
+
+    # Repair any missing, bloated/merged, or Japanese-leaking lines individually.
     texts: dict[int, str] = {}
     flags: list[tuple[int, str]] = []
-    qa_cfg = cfg.section("qa")
     max_ratio = float(qa_cfg.get("max_ratio", 6.0))
 
     for i, b in enumerate(chunk_blocks, 1):
@@ -172,20 +196,21 @@ def _translate_chunk(
         is_bloated = bool(en) and len(en) > max(140, len(b.jp) * max_ratio * 1.25)
         if not en or has_japanese(en) or is_bloated:
             reason = "missing" if not en else ("Japanese leak" if has_japanese(en) else "bloated/merged")
+            sid = b.sent_id or f"L{i}"
             events.log_ui(
                 log,
                 "QA",
-                "[%s] Chunk %d P%d: single-line repair (%s) for \"%s\"",
+                "[%s] Chunk %d [%s]: single-line repair (%s) for \"%s\"",
                 t_tag,
                 chunk_num,
-                i,
+                sid,
                 reason,
                 events.snippet(b.jp, 80),
             )
-            for strict in (False, True):
+            for r_idx, strict in enumerate((False, True)):
                 try:
                     en2, res2 = _translate_single_para(
-                        client, spec, t, cfg, b, para_terms, context, strict_english=strict
+                        client, spec, t, cfg, b, para_terms, context, strict_english=strict, seed_bump=MAX_ATTEMPTS + r_idx
                     )
                     total_tokens += res2.eval_tokens
                     total_eval_s += res2.eval_seconds
@@ -195,7 +220,7 @@ def _translate_chunk(
                     if en2 and not en:
                         en = en2
                 except OllamaError as exc:
-                    log.warning("[%s] Single-para fallback failed (block %d, %s): %s", t_tag, b.id, t.name, exc)
+                    log.warning("[%s] Single-line fallback failed (block %d, %s): %s", t_tag, b.id, t.name, exc)
         if has_japanese(en):
             stripped = strip_japanese(en)
             flags.append((b.id, f"{t.name}: untranslated Japanese remained after retries"))
@@ -220,33 +245,40 @@ def run_translator(
     glossary: Glossary,
     force: bool = False,
     translator_index: int = 1,
+    keep_loaded: bool = False,
 ) -> None:
     """Run one translator across every unfinished chunk in the book (single model load)."""
     chunks = store.chunks()
     blocks = store.blocks()
     bmap = {b.id: b for b in blocks}
-    cfg_hash = translator_config_hash(cfg, translator)
+    base_hash = translator_config_hash(cfg, translator)
     ctx_window = int(cfg.section("chunking").get("context_paragraphs", 4))
     t_tag = f"T{translator_index}"
     ui_lvl = t_tag if translator_index in (1, 2, 3) else "INFO"
 
     done_map = store.done_hashes("translate", translator.name)
-    pending: list[Chunk] = [
-        c for c in chunks if force or done_map.get(c.id) != cfg_hash
-    ]
+    chunk_hashes: dict[int, tuple[str, list]] = {}
+    pending: list[Chunk] = []
+    for c in chunks:
+        c_blocks = [bmap[bid] for bid in c.block_ids]
+        c_jp = "\n".join(b.jp for b in c_blocks)
+        c_terms = glossary.match_text(c_jp)
+        c_hash = _chunk_prompt_hash(base_hash, c_jp, c_terms)
+        chunk_hashes[c.id] = (c_hash, c_terms)
+        if force or done_map.get(c.id) != c_hash:
+            pending.append(c)
+
     if not pending:
         console.print(f"[green]✓[/green] Translator [bold]{translator.name}[/bold] ({translator.model.tag}): already up to date ({len(chunks)} chunks).")
         events.skip_stage(f"Translate ({translator.name})")
         return
 
     existing = store.translations("translate", translator.name)
-    # If this is Translation 2+, load Translation 1 so we can show live divergence vs T1.
     prev_t1: dict[int, str] = {}
     if translator_index > 1 and cfg.translators:
         prev_t1 = store.translations("translate", cfg.translators[0].name)
 
-    with model_session(client, translator.model, cfg, role=f"translator:{translator.name}") as active:
-        # Translate the book title once if it contains Japanese and hasn't been translated yet.
+    with model_session(client, translator.model, cfg, role=f"translator:{translator.name}", keep_loaded=keep_loaded) as active:
         title_jp = store.get_meta("title") or ""
         if title_jp and has_japanese(title_jp) and not store.get_meta("title_en"):
             try:
@@ -270,8 +302,7 @@ def run_translator(
                 c_idx = chunk_pos.get(chunk.id, chunk.id + 1)
                 t0 = time.time()
                 chunk_blocks = [bmap[bid] for bid in chunk.block_ids]
-                chunk_jp = "\n".join(b.jp for b in chunk_blocks)
-                terms = glossary.match_text(chunk_jp)
+                c_hash, terms = chunk_hashes[chunk.id]
                 context = rolling_context(blocks, chunk.block_ids, existing, ctx_window)
                 term_hint = ""
                 if terms:
@@ -301,7 +332,7 @@ def run_translator(
                     chunk_id=chunk.id,
                     stage="translate",
                     variant=translator.name,
-                    config_hash=cfg_hash,
+                    config_hash=c_hash,
                     texts=texts,
                     flags=flags,
                     model=active.tag,
@@ -328,25 +359,13 @@ def run_translator(
                 )
                 for p_num, b in enumerate(chunk_blocks, 1):
                     en_txt = texts.get(b.id, "")
+                    sid = b.sent_id or f"L{p_num}"
                     diff_note = ""
                     if prev_t1 and b.id in prev_t1 and en_txt:
                         sim_pct = similarity(prev_t1[b.id], en_txt) * 100.0
                         diff_note = f" (vs T1: {sim_pct:.0f}% similar)"
-                    events.log_ui(
-                        log,
-                        ui_lvl,
-                        "  [P%d] JP: %s",
-                        p_num,
-                        events.snippet(b.jp, 140),
-                    )
-                    events.log_ui(
-                        log,
-                        ui_lvl,
-                        "       %s: %s%s",
-                        t_tag,
-                        events.snippet(en_txt, 160),
-                        diff_note,
-                    )
+                    events.log_ui(log, ui_lvl, "  [%s] JP: %s", sid, events.snippet(b.jp, 140))
+                    events.log_ui(log, ui_lvl, "       %s: %s%s", t_tag, events.snippet(en_txt, 160), diff_note)
                 for bid, fl_msg in flags:
                     events.log_ui(log, "QA", "  [Flag block #%d] %s", bid, fl_msg)
 
@@ -358,9 +377,16 @@ def run_ensemble(
     client: OllamaClient,
     glossary: Glossary,
     force: bool = False,
+    next_stage_model: tuple[str, int] | None = None,
 ) -> None:
-    """Run all enabled translators sequentially (stage-major: zero mid-book model thrash)."""
-    for idx, translator in enumerate(cfg.translators, 1):
+    """Run all enabled translators sequentially (stage-major; reuses VRAM if adjacent stages share a model)."""
+    translators = cfg.translators
+    for idx, translator in enumerate(translators, 1):
+        if idx < len(translators):
+            nxt = translators[idx].model
+            keep = (translator.model.tag, translator.model.num_ctx) == (nxt.tag, nxt.num_ctx)
+        else:
+            keep = next_stage_model == (translator.model.tag, translator.model.num_ctx)
         run_translator(
             cfg=cfg,
             store=store,
@@ -369,4 +395,5 @@ def run_ensemble(
             glossary=glossary,
             force=force,
             translator_index=idx,
+            keep_loaded=keep,
         )

@@ -1,14 +1,15 @@
 """Stage 5: Polished .docx export, optional bilingual review .docx, and Markdown review report."""
 from __future__ import annotations
 
-from collections import defaultdict
+from collections import Counter, defaultdict
 from dataclasses import dataclass
 from pathlib import Path
 import re
 
 from docx import Document
+from docx.enum.style import WD_STYLE_TYPE
 from docx.enum.table import WD_TABLE_ALIGNMENT
-from docx.enum.text import WD_ALIGN_PARAGRAPH
+from docx.enum.text import WD_ALIGN_PARAGRAPH, WD_BREAK
 from docx.oxml import OxmlElement, parse_xml
 from docx.oxml.ns import nsdecls, qn
 from docx.shared import Cm, Inches, Pt, RGBColor
@@ -19,7 +20,7 @@ from .textutil import smart_typography
 
 PAGE_SIZES = {
     "A4": (Cm(21.0), Cm(29.7), Cm(2.5), Cm(2.5)),
-    "LETTER": (Inches(8.5), Inches(11.0), Inches(1.0), Inches(1.0)),
+    "LETTER": (Inches(8.5), Inches(11.0), Inches(1.0), Inches(1.1)),
     "A5": (Cm(14.8), Cm(21.0), Cm(1.8), Cm(1.8)),
 }
 
@@ -50,13 +51,17 @@ def resolve_texts(store: Store, cfg: Config, preferred_stage: str | None = None)
     for stage, variant in reversed(order):
         data = store.translations(stage, variant)
         if data:
-            merged.update({k: v for k, v in data.items() if v})
+            if stage == "edit":
+                # Editor stores full polished paragraph on lead block and "" on join_prev continuations.
+                merged.update(data)
+            else:
+                merged.update({k: v for k, v in data.items() if v})
             used_stage = f"{stage}:{variant}" if variant else stage
     return merged, used_stage
 
 
 def merge_split_blocks(blocks: list[SBlock], texts: dict[int, str], use_smart_typo: bool) -> list[MergedBlock]:
-    """Rejoin blocks that were split with join_prev=True into whole paragraphs."""
+    """Rejoin sentence-level blocks (join_prev=True) into whole paragraphs."""
     out: list[MergedBlock] = []
     for b in blocks:
         en = texts.get(b.id, "")
@@ -72,24 +77,52 @@ def merge_split_blocks(blocks: list[SBlock], texts: dict[int, str], use_smart_ty
     return out
 
 
+def _set_style_font(style, name: str, size: float | None = None, bold: bool | None = None, rgb: RGBColor | None = None) -> None:
+    style.font.name = name
+    rpr = style.element.get_or_add_rPr()
+    rf = rpr.find(qn("w:rFonts"))
+    if rf is None:
+        rf = OxmlElement("w:rFonts")
+        rpr.append(rf)
+    for attr in ("w:asciiTheme", "w:hAnsiTheme", "w:eastAsiaTheme", "w:cstheme"):
+        rf.attrib.pop(qn(attr), None)
+    for attr in ("w:ascii", "w:hAnsi", "w:eastAsia", "w:cs"):
+        rf.set(qn(attr), name)
+    if size is not None:
+        style.font.size = Pt(size)
+    if bold is not None:
+        style.font.bold = bold
+    if rgb is not None:
+        style.font.color.rgb = rgb
+
+
+def _add_word_field(par, instr: str, placeholder: str = "", font_name: str | None = None, size: float | None = None) -> None:
+    def _fc(kind: str) -> None:
+        r = par.add_run()
+        el = OxmlElement("w:fldChar")
+        el.set(qn("w:fldCharType"), kind)
+        r._r.append(el)
+
+    _fc("begin")
+    r_instr = par.add_run()
+    it = OxmlElement("w:instrText")
+    it.set(qn("xml:space"), "preserve")
+    it.text = f" {instr} "
+    r_instr._r.append(it)
+    _fc("separate")
+    r_ph = par.add_run(placeholder)
+    if font_name:
+        r_ph.font.name = font_name
+    if size:
+        r_ph.font.size = Pt(size)
+    _fc("end")
+
+
 def _add_page_number_footer(section, font_name: str) -> None:
     footer = section.footer
     p = footer.paragraphs[0] if footer.paragraphs else footer.add_paragraph()
     p.alignment = WD_ALIGN_PARAGRAPH.CENTER
-    run = p.add_run()
-    run.font.name = font_name
-    run.font.size = Pt(9.5)
-    run.font.color.rgb = RGBColor(0x66, 0x66, 0x66)
-    fld_begin = OxmlElement("w:fldChar")
-    fld_begin.set(qn("w:fldCharType"), "begin")
-    instr = OxmlElement("w:instrText")
-    instr.set(qn("xml:space"), "preserve")
-    instr.text = " PAGE "
-    fld_end = OxmlElement("w:fldChar")
-    fld_end.set(qn("w:fldCharType"), "end")
-    run._r.append(fld_begin)
-    run._r.append(instr)
-    run._r.append(fld_end)
+    _add_word_field(p, "PAGE", "1", font_name=font_name, size=9.5)
 
 
 _INLINE_MD_RE = re.compile(r"(\*\*[^*\n]+\*\*|\*[^*\n]+\*)")
@@ -100,7 +133,7 @@ def _add_formatted_runs(p, text: str) -> None:
     pos = 0
     for m in _INLINE_MD_RE.finditer(text):
         if m.start() > pos:
-            p.add_run(text[pos:m.start()])
+            p.add_run(text[pos:m.start()].replace("*", ""))
         tok = m.group(0)
         if tok.startswith("**") and tok.endswith("**"):
             r = p.add_run(tok[2:-2])
@@ -110,7 +143,7 @@ def _add_formatted_runs(p, text: str) -> None:
             r.italic = True
         pos = m.end()
     if pos < len(text):
-        p.add_run(text[pos:])
+        p.add_run(text[pos:].replace("*", ""))
 
 
 def _shade_cell(cell, hex_color: str) -> None:
@@ -125,19 +158,21 @@ def export_docx(
     out_path: Path,
     preferred_stage: str | None = None,
 ) -> Path:
-    """Export the translated book to a cleanly typeset .docx document."""
+    """Export the translated book to a cleanly typeset .docx manuscript (named styles, TOC, page numbers)."""
     ecfg = cfg.section("export")
     font_name = str(ecfg.get("font", "Georgia"))
     heading_font = str(ecfg.get("heading_font", font_name))
     font_size = float(ecfg.get("font_size_pt", 11.5))
-    line_spacing = float(ecfg.get("line_spacing", 1.15))
-    indent_cm = float(ecfg.get("first_line_indent_cm", 0.6))
+    line_spacing = float(ecfg.get("line_spacing", 1.35))
+    indent_cm = float(ecfg.get("first_line_indent_cm", 0.76))
     space_after = float(ecfg.get("space_after_pt", 4))
-    scene_break = str(ecfg.get("scene_break", "* * *"))
+    scene_break = str(ecfg.get("scene_break", "*   *   *"))
     use_typo = bool(ecfg.get("smart_typography", True))
     title_page = bool(ecfg.get("title_page", True))
-    page_key = str(ecfg.get("page_size", "A4")).upper()
-    pw, ph, mv, mh = PAGE_SIZES.get(page_key, PAGE_SIZES["A4"])
+    include_toc = bool(ecfg.get("toc", True))
+    include_glossary = bool(ecfg.get("glossary_appendix", False))
+    page_key = str(ecfg.get("page_size", "LETTER")).upper()
+    pw, ph, mv, mh = PAGE_SIZES.get(page_key, PAGE_SIZES["LETTER"])
 
     doc = Document()
     sec = doc.sections[0]
@@ -147,34 +182,52 @@ def export_docx(
     sec.different_first_page_header_footer = title_page
     _add_page_number_footer(sec, font_name)
 
-    normal = doc.styles["Normal"]
-    normal.font.name = font_name
-    normal.font.size = Pt(font_size)
-    normal.font.color.rgb = RGBColor(0x1E, 0x1E, 0x1E)
-    normal.paragraph_format.line_spacing = line_spacing
-    normal.paragraph_format.space_after = Pt(space_after)
+    styles = doc.styles
+    _set_style_font(styles["Normal"], font_name, font_size, rgb=RGBColor(0x1E, 0x1E, 0x1E))
+    styles["Normal"].paragraph_format.line_spacing = line_spacing
+    styles["Normal"].paragraph_format.space_after = Pt(0)
 
-    for lvl, sz in ((1, 17), (2, 13.5), (3, 12)):
-        st = doc.styles[f"Heading {lvl}"]
-        st.font.name = heading_font
-        st.font.size = Pt(sz)
-        st.font.bold = True
-        st.font.color.rgb = RGBColor(0x14, 0x14, 0x14)
+    body = styles.add_style("Novel Body", WD_STYLE_TYPE.PARAGRAPH)
+    body.base_style = styles["Normal"]
+    body.paragraph_format.first_line_indent = Cm(indent_cm)
+    body.paragraph_format.space_after = Pt(space_after)
+    body.paragraph_format.alignment = WD_ALIGN_PARAGRAPH.JUSTIFY
+    body.paragraph_format.widow_control = True
+
+    first_para = styles.add_style("Novel Body First", WD_STYLE_TYPE.PARAGRAPH)
+    first_para.base_style = body
+    first_para.paragraph_format.first_line_indent = Cm(0)
+
+    sb_style = styles.add_style("Scene Break", WD_STYLE_TYPE.PARAGRAPH)
+    sb_style.base_style = styles["Normal"]
+    sb_style.paragraph_format.alignment = WD_ALIGN_PARAGRAPH.CENTER
+    sb_style.paragraph_format.space_before = Pt(14)
+    sb_style.paragraph_format.space_after = Pt(14)
+
+    for lvl, sz in ((1, 19), (2, 14), (3, 12)):
+        st = styles[f"Heading {lvl}"]
+        _set_style_font(st, heading_font, sz, bold=True, rgb=RGBColor(0x14, 0x14, 0x14))
+        st.paragraph_format.keep_with_next = True
+        if lvl == 1:
+            st.paragraph_format.alignment = WD_ALIGN_PARAGRAPH.CENTER
+            st.paragraph_format.page_break_before = True
+            st.paragraph_format.space_before = Pt(48)
+            st.paragraph_format.space_after = Pt(24)
+
+    _set_style_font(styles["Title"], heading_font, 28, bold=True, rgb=RGBColor(0x14, 0x14, 0x14))
+    styles["Title"].paragraph_format.alignment = WD_ALIGN_PARAGRAPH.CENTER
+    styles["Title"].paragraph_format.space_before = Pt(160)
+    # Remove default Word Title bottom border
+    t_ppr = styles["Title"].element.get_or_add_pPr()
+    for bdr in t_ppr.findall(qn("w:pBdr")):
+        t_ppr.remove(bdr)
 
     title_jp = store.get_meta("title") or out_path.stem
     title_en = store.get_meta("title_en") or title_jp
     author = store.get_meta("author")
 
     if title_page:
-        for _ in range(5):
-            doc.add_paragraph("")
-        tp = doc.add_paragraph()
-        tp.alignment = WD_ALIGN_PARAGRAPH.CENTER
-        tp.paragraph_format.space_after = Pt(10)
-        r = tp.add_run(smart_typography(title_en) if use_typo else title_en)
-        r.font.name = heading_font
-        r.font.size = Pt(24)
-        r.font.bold = True
+        doc.add_paragraph(smart_typography(title_en) if use_typo else title_en, style="Title")
         if title_en != title_jp:
             sub = doc.add_paragraph()
             sub.alignment = WD_ALIGN_PARAGRAPH.CENTER
@@ -190,7 +243,26 @@ def export_docx(
             ar.font.name = font_name
             ar.font.size = Pt(13)
             ar.font.italic = True
-        doc.add_page_break()
+
+    if include_toc:
+        if title_page:
+            hp = doc.add_paragraph()
+            hp.add_run().add_break(WD_BREAK.PAGE)
+        cap = doc.add_paragraph("Contents")
+        cap.alignment = WD_ALIGN_PARAGRAPH.CENTER
+        cap.paragraph_format.space_after = Pt(14)
+        cap.runs[0].bold = True
+        cap.runs[0].font.name = heading_font
+        cap.runs[0].font.size = Pt(16)
+        _add_word_field(
+            doc.add_paragraph(),
+            'TOC \\o "1-1" \\h \\z \\u',
+            "Right-click here and choose “Update Field” to build the table of contents.",
+            font_name=font_name,
+        )
+        uf = OxmlElement("w:updateFields")
+        uf.set(qn("w:val"), "true")
+        doc.settings.element.append(uf)
 
     texts, _used = resolve_texts(store, cfg, preferred_stage)
     merged = merge_split_blocks(store.blocks(), texts, use_typo)
@@ -199,38 +271,55 @@ def export_docx(
     for mb in merged:
         by_chapter[mb.chapter].append(mb)
 
-    first_chapter = True
-    for ch_idx, _ch_title in store.chapters():
+    for ch in store.chapters_full():
+        ch_idx = ch["idx"]
         ch_blocks = by_chapter.get(ch_idx, [])
         if not ch_blocks:
             continue
-        if not first_chapter:
-            doc.add_page_break()
-        first_chapter = False
+        ch_title_en = ch.get("title_en")
+        has_h1 = any(mb.kind == "heading" and (mb.level or 1) == 1 for mb in ch_blocks)
+        if not has_h1:
+            fallback_title = ch_title_en or ch.get("title") or f"Chapter {ch_idx + 1}"
+            doc.add_heading(smart_typography(fallback_title) if use_typo else fallback_title, level=1)
 
+        used_title_en = False
         suppress_indent = True
         for mb in ch_blocks:
             if mb.kind == "heading":
                 lvl = max(1, min(3, mb.level or 1))
-                p = doc.add_heading(mb.en or mb.jp, level=lvl)
-                p.paragraph_format.space_before = Pt(14 if lvl > 1 else 6)
-                p.paragraph_format.space_after = Pt(14 if lvl == 1 else 8)
-                p.paragraph_format.keep_with_next = True
-                if lvl == 1:
-                    p.alignment = WD_ALIGN_PARAGRAPH.CENTER
+                htext = mb.en or mb.jp
+                if lvl == 1 and not used_title_en and ch_title_en:
+                    htext = smart_typography(ch_title_en) if use_typo else ch_title_en
+                    used_title_en = True
+                p = doc.add_heading(htext, level=lvl)
+                if lvl > 1:
+                    p.paragraph_format.space_before = Pt(14)
+                    p.paragraph_format.space_after = Pt(8)
                 suppress_indent = True
             elif mb.kind == "scene_break":
-                p = doc.add_paragraph(scene_break)
-                p.alignment = WD_ALIGN_PARAGRAPH.CENTER
-                p.paragraph_format.space_before = Pt(12)
-                p.paragraph_format.space_after = Pt(12)
-                p.paragraph_format.first_line_indent = Cm(0)
+                doc.add_paragraph(scene_break, style="Scene Break")
                 suppress_indent = True
             else:
-                p = doc.add_paragraph()
+                p = doc.add_paragraph(style="Novel Body First" if suppress_indent else "Novel Body")
                 _add_formatted_runs(p, mb.en)
-                p.paragraph_format.first_line_indent = Cm(0 if suppress_indent else indent_cm)
                 suppress_indent = False
+
+    if include_glossary:
+        gl_rows = store.glossary_rows()
+        if gl_rows:
+            doc.add_heading("Glossary", level=1)
+            t = doc.add_table(rows=1, cols=4)
+            t.alignment = WD_TABLE_ALIGNMENT.CENTER
+            t.style = "Table Grid"
+            for cell, label in zip(t.rows[0].cells, ("Japanese", "English", "Type", "Notes")):
+                cell.text = label
+                _shade_cell(cell, "E8EEF5")
+            for row in gl_rows:
+                cells = t.add_row().cells
+                cells[0].text = str(row.get("jp") or "")
+                cells[1].text = str(row.get("en") or "")
+                cells[2].text = str(row.get("kind") or "")
+                cells[3].text = str(row.get("notes") or "")
 
     out_path.parent.mkdir(parents=True, exist_ok=True)
     doc.save(str(out_path))
@@ -244,7 +333,7 @@ def export_bilingual_docx(
     out_path: Path,
     preferred_stage: str | None = None,
 ) -> Path:
-    """Export a side-by-side JP | EN | Notes review document highlighting flagged blocks."""
+    """Export a side-by-side JP | EN | Notes review document highlighting flagged paragraphs."""
     doc = Document()
     sec = doc.sections[0]
     sec.page_width, sec.page_height = Cm(29.7), Cm(21.0)  # A4 landscape
@@ -256,6 +345,7 @@ def export_bilingual_docx(
     normal.font.size = Pt(9.5)
 
     texts, used_stage = resolve_texts(store, cfg, preferred_stage)
+    merged = merge_split_blocks(store.blocks(), texts, use_smart_typo=False)
     judge_issues = store.translations("judge", "issues")
     flag_map: dict[int, list[str]] = defaultdict(list)
     for fl in store.flags():
@@ -275,23 +365,27 @@ def export_bilingual_docx(
         hdr[i].width = widths[i]
         _shade_cell(hdr[i], "E8EEF5")
 
-    for b in store.blocks():
-        if b.kind == "scene_break":
+    for mb in merged:
+        if mb.kind == "scene_break":
             continue
         row_cells = table.add_row().cells
-        row_cells[0].text = b.jp
-        row_cells[1].text = texts.get(b.id, "")
-        notes = []
-        if judge_issues.get(b.id):
-            notes.append(f"Judge: {judge_issues[b.id]}")
-        notes.extend(flag_map.get(b.id, []))
+        row_cells[0].text = mb.jp
+        row_cells[1].text = mb.en
+        notes: list[str] = []
+        has_flag = False
+        for bid in mb.block_ids:
+            if judge_issues.get(bid):
+                notes.append(f"Judge: {judge_issues[bid]}")
+            if flag_map.get(bid):
+                has_flag = True
+                notes.extend(flag_map[bid])
         row_cells[2].text = "\n".join(notes)
         for i in range(3):
             row_cells[i].width = widths[i]
-        if flag_map.get(b.id):
+        if has_flag:
             for c in row_cells:
                 _shade_cell(c, "FFF4E5")
-        elif b.kind == "heading":
+        elif mb.kind == "heading":
             for c in row_cells:
                 _shade_cell(c, "F2F2F2")
 
@@ -301,9 +395,10 @@ def export_bilingual_docx(
 
 
 def write_review_report(*, store: Store, cfg: Config, out_path: Path, preferred_stage: str | None = None) -> tuple[Path, int]:
-    """Write a concise Markdown report of every block that triggered a QA, judge, or edit flag."""
+    """Write a concise Markdown report of flagged items plus Judge choice statistics."""
     texts, used_stage = resolve_texts(store, cfg, preferred_stage)
     judge_issues = store.translations("judge", "issues")
+    judge_choices = store.translations("judge", "base")
     bmap = store.block_map()
     flag_map: dict[int, list[str]] = defaultdict(list)
     for fl in store.flags():
@@ -313,18 +408,30 @@ def write_review_report(*, store: Store, cfg: Config, out_path: Path, preferred_
     lines = [
         f"# Translation Review Report ({used_stage})",
         "",
-        f"- Total blocks: **{len(bmap)}**",
-        f"- Flagged blocks: **{len(flagged_ids)}**",
+        f"- Total units (sentences/headings): **{len(bmap)}**",
+        f"- Flagged items: **{len(flagged_ids)}**",
         "",
     ]
+
+    if judge_choices:
+        tally = Counter(v.upper() for v in judge_choices.values() if v)
+        lines.append("## Judge Statistics")
+        lines.append("")
+        for choice_key, cnt in sorted(tally.items()):
+            lines.append(f"- **{choice_key}**: {cnt}")
+        lines.append("")
+
     if not flagged_ids:
         lines.append("No warnings or fallback flags recorded.")
     else:
+        lines.append("## Flagged Items")
+        lines.append("")
         for bid in flagged_ids:
             b = bmap.get(bid)
             if not b:
                 continue
-            lines.append(f"## Block {bid} (Chapter {b.chapter + 1})")
+            sid = b.sent_id or f"Block {bid}"
+            lines.append(f"### {sid} (Chapter {b.chapter + 1})")
             lines.append(f"- **Flags:** {'; '.join(flag_map[bid])}")
             if judge_issues.get(bid):
                 lines.append(f"- **Judge note:** {judge_issues[bid]}")

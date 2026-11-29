@@ -3,7 +3,7 @@ from __future__ import annotations
 
 from typing import Iterable, Sequence
 
-PROMPT_VERSION = "1.0"
+PROMPT_VERSION = "2.0"
 
 PROFILES = {
     "fidelity": (
@@ -16,17 +16,29 @@ PROFILES = {
         "natural rhythm, idiomatic dialogue, vivid but faithful imagery, and each character's distinct voice. "
         "Restructure sentences freely when Japanese syntax would sound stiff in English, but never drop or invent meaning."
     ),
+    "fluency": (
+        "PRIORITY: NATURAL FLUENCY. Write smooth, idiomatic prose in the voice of a professionally published "
+        "light novel translation, while keeping every piece of meaning, tone, and speaker voice."
+    ),
     "balanced": (
         "PRIORITY: BALANCE. Be fully faithful to the meaning and tone of the Japanese while writing smooth, natural, "
         "publishable English. Prefer the most natural English phrasing that loses nothing from the source."
     ),
 }
 
-PROFILE_LABELS = {"fidelity": "fidelity-focused", "literary": "literary-focused", "balanced": "balanced"}
+PROFILE_LABELS = {
+    "fidelity": "fidelity-focused",
+    "literary": "literary-focused",
+    "fluency": "fluency-focused",
+    "balanced": "balanced",
+}
 
 HONORIFICS = {
     "keep": "Keep Japanese honorifics attached to names with a hyphen exactly as they appear (Subaru-kun, Rem-san, Emilia-sama); keep senpai/sensei.",
-    "drop": "Do not keep Japanese honorifics; convey the relationship through natural English tone and word choice (use Lord/Lady/Master/Miss only where clearly appropriate).",
+    "drop": (
+        "NEVER keep Japanese honorific suffixes (-san, -chan, -kun, -sama, -senpai, -dono, etc.). Use the bare name. "
+        "Translate relationship/role address terms naturally (e.g. お兄ちゃん -> \"big brother\", 先生 -> \"Teacher\"/\"Doctor\"/the name, as context demands)."
+    ),
     "selective": "Drop routine '-san'. Keep honorifics that carry characterisation or relationship nuance (-chan, -kun, -sama, -senpai, -sensei, -dono, -tan), attached with a hyphen.",
 }
 
@@ -39,7 +51,7 @@ def tag(num: int, kind: str) -> str:
 
 
 def style_rules(style: dict) -> list[str]:
-    rules = [HONORIFICS.get(style.get("honorifics", "selective"), HONORIFICS["selective"])]
+    rules = [HONORIFICS.get(style.get("honorifics", "drop"), HONORIFICS["drop"])]
     if style.get("name_order") == "japanese":
         rules.append("Write Japanese personal names in Japanese order (Family Given) unless the glossary says otherwise.")
     else:
@@ -47,7 +59,7 @@ def style_rules(style: dict) -> list[str]:
     if str(style.get("english", "US")).upper() == "UK":
         rules.append("Use British English spelling and punctuation.")
     else:
-        rules.append("Use American English spelling and punctuation.")
+        rules.append("Use American English spelling and punctuation (US English).")
     return rules
 
 
@@ -73,8 +85,8 @@ def glossary_block(terms: Sequence) -> str:
 def context_block(context: Sequence[str], final: bool = False) -> str:
     if not context:
         return ""
-    head = "PRECEDING TEXT (already final" if final else "PRECEDING TEXT (already translated"
-    return head + "; for continuity only, do NOT translate or repeat it):\n" + "\n\n".join(context)
+    head = "PREVIOUS ENGLISH (already final" if final else "PREVIOUS ENGLISH (already translated"
+    return head + "; for continuity only, do NOT translate or repeat it):\n" + "\n".join(context)
 
 
 def _notes(style: dict) -> str:
@@ -83,137 +95,201 @@ def _notes(style: dict) -> str:
 
 
 # ── translators ───────────────────────────────────────────────────────────────
-TRANSLATOR_SYSTEM = """You are an award-winning literary translator who translates Japanese fiction (novels, light novels, web novels) into English for publication.
+TRANSLATOR_SYSTEM = """You are an expert Japanese-to-English literary translator specializing in novels and light novels.
 
 {profile}
 
-RULES
-1. Translate every paragraph completely and accurately. Never skip, summarise, merge, split or reorder paragraphs. Never add events, explanations, translator's notes or commentary.
-2. Input paragraphs are tagged [P1], [P2] ... and headings [H1], [H2] .... Begin each translated paragraph with exactly the same tag, in the same order, separated by a blank line. Output nothing except the tagged English paragraphs: no Japanese, no romaji, no notes.
-3. Japanese often omits subjects and objects. Supply them in English only as clearly implied by context. Keep tense and point of view consistent with the preceding text.
-4. Put spoken dialogue (「...」) in English double quotes; use single quotes for 『...』 quotes-within-quotes.
-5. Render onomatopoeia and mimetic words (ドキドキ, ニヤリ, ざわざわ) as natural English description or verbs rather than romaji.
-6. Preserve each speaker's register: formal, rough, childish, archaic, sarcastic, shy, and so on. Translate headings as concise titles.
+HARD RULES
+1. Translate EVERY numbered line completely and accurately, in order. Never skip, omit, add, summarize, merge, split, or reorder lines. Never add translator notes or explanations.
+2. Output format: exactly one line per input item, `[n] English text`, using the same numbers [1], [2], ... in order. Output ONLY the numbered English lines — no Japanese, no romaji, no commentary.
+3. Japanese drops subjects and objects. Infer them from context and use the correct name or pronoun. Track who is speaking and who is acting; do not swap characters. Keep tense and POV consistent with the preceding text.
+4. Put spoken dialogue (「...」) in straight double quotes ("..."). Render inner thoughts or emphasized words with single asterisks like *this*. Use no other markdown.
+5. Translate sound effects, onomatopoeia, and mimetic words (ドキドキ, ニヤリ, ざわざわ) into natural English equivalents rather than romaji.
+6. Preserve each speaker's tone, register, and speech style (formal, rough, childish, archaic, sarcastic, shy). Do not censor or soften. Translate headings as concise titles.
 {style_rules}"""
 
 
-def translator_messages(*, profile: str, style: dict, terms: Sequence, context: Sequence[str], items: Sequence[Item]) -> list[dict]:
-    system = TRANSLATOR_SYSTEM.format(profile=PROFILES[profile], style_rules=_numbered(style_rules(style), 7))
+def translator_messages(
+    *,
+    profile: str,
+    style: dict,
+    terms: Sequence,
+    context: Sequence[str],
+    items: Sequence[Item],
+    hint: str = "",
+    no_system: bool = False,
+) -> list[dict]:
+    system = TRANSLATOR_SYSTEM.format(profile=PROFILES.get(profile, PROFILES["balanced"]), style_rules=_numbered(style_rules(style), 7))
     parts = [p for p in (_notes(style), glossary_block(terms), context_block(context)) if p]
-    src = "\n\n".join(f"{tag(n, k)} {jp}" for n, k, jp in items)
-    tags = " ".join(tag(n, k) for n, k, _ in items)
-    parts.append(f"JAPANESE SOURCE ({len(items)} paragraph{'s' if len(items) != 1 else ''}):\n{src}")
-    parts.append(f"Translate every paragraph. Output exactly these tags, in this order, each followed by its English translation: {tags}")
-    return [{"role": "system", "content": system}, {"role": "user", "content": "\n\n".join(parts)}]
+    src = "\n".join(f"[{n}] {jp}" for n, _k, jp in items)
+    parts.append(f"JAPANESE ({len(items)} line{'s' if len(items) != 1 else ''}):\n{src}")
+    nums = ", ".join(f"[{n}]" for n, _, _ in items)
+    parts.append(f"Translate every line. Output exactly these numbers in order, one per line: {nums}")
+    if hint:
+        parts.append(f"NOTE: your previous attempt was rejected ({hint}). Return all {len(items)} numbered lines cleanly.")
+    user_text = "\n\n".join(parts)
+    if no_system:
+        return [{"role": "user", "content": f"{system}\n\n{user_text}"}]
+    return [{"role": "system", "content": system}, {"role": "user", "content": user_text}]
 
 
-def translategemma_messages(*, style: dict, terms: Sequence, items: Sequence[Item]) -> list[dict]:
-    """TranslateGemma expects a fixed single-turn template; extra guidance is kept to one or two sentences."""
+def translategemma_messages(*, style: dict, terms: Sequence, items: Sequence[Item], hint: str = "") -> list[dict]:
+    """TranslateGemma expects a fixed single-turn user prompt; numbered lines keep sentence alignment deterministic."""
     extra = ""
     if terms:
         extra += " Use these English renderings for names and terms: " + "; ".join(f"{t.jp} = {t.en}" for t in terms) + "."
-    if style.get("honorifics") == "keep":
+    hon = style.get("honorifics", "drop")
+    if hon == "drop":
+        extra += " Drop Japanese honorific suffixes (-san, -chan, -kun, -sama, -senpai) and translate kinship terms like お兄ちゃん naturally in US English."
+    elif hon == "keep":
         extra += " Keep Japanese honorifics such as -san, -kun and -chan."
-    text = "\n\n".join(jp for _, _, jp in items)
+    if hint:
+        extra += f" Previous attempt was rejected ({hint}); output all {len(items)} lines cleanly in pure English."
+    text = "\n\n".join(f"[{n}] {jp}" for n, _, jp in items)
     content = (
         "You are a professional Japanese (ja) to English (en) translator. Your goal is to accurately convey the "
-        "meaning and nuances of the original Japanese text while adhering to English grammar, vocabulary, and "
+        "meaning and nuances of the original Japanese text while adhering to natural US English grammar, vocabulary, and "
         f"cultural sensitivities.{extra} Produce only the English translation, without any additional explanations "
-        "or commentary. Keep exactly the same paragraph breaks as the source. Please translate the following Japanese "
+        "or commentary. Keep the exact same [n] number prefix on each line in the same order. Please translate the following Japanese "
         f"text into English:\n\n\n{text}"
     )
     return [{"role": "user", "content": content}]
 
 
 # ── judge ─────────────────────────────────────────────────────────────────────
-JUDGE_SYSTEM = """You are the senior editor of a professional Japanese-to-English literary translation team. For every source paragraph you receive the Japanese original, candidate English translations from different translators, and automatic quality-check flags.
+JUDGE_SYSTEM = """You are a senior bilingual editor (Japanese -> English novels/light novels) acting as a judge.
+For every numbered Japanese sentence you receive the Japanese original, candidate English translations (labelled A, B, ...), and deterministic QA flags.
 
-For EACH paragraph:
-1. Read the Japanese carefully, then compare each candidate against it sentence by sentence, checking for:
-   - omissions (missing sentences, clauses, nuance or emphasis),
-   - additions or hallucinations (anything not supported by the Japanese),
-   - mistranslations (wrong subject/object, wrong speaker, misread words, wrong tense or negation),
-   - glossary violations (names/terms not rendered as the glossary says),
-   - stiff or unnatural "translationese".
-2. In "issues", write "none" if no real error exists, or a telegraphic note of <=8 words naming the fix (e.g. "A omitted clause; B used wrong name"). Keep it ultra-brief.
-3. In "base", give only the single letter of the candidate closest to your final version (e.g. "A" or "B").
-4. In "final", write the best English version: start from the strongest candidate, repair its errors, and borrow better phrasing from the other candidates where it is more accurate or more natural. Every piece of meaning in the Japanese must be present, and nothing absent from it may be added. Keep it a single paragraph.
+For EACH numbered sentence:
+1. Compare every candidate against the Japanese carefully. Check for:
+   - omissions (missing clauses, nuance, or emphasis),
+   - additions or hallucinations (anything not in the Japanese),
+   - mistranslations (wrong subject/pronoun, wrong speaker, tense, negation),
+   - glossary violations (names/terms not matching the glossary),
+   - stiff or unnatural translationese.
+2. In "choice", output the chosen candidate label ("A", "B", ...), or "MERGE" if you combined strengths from multiple candidates, or "REWRITE" if all candidates were flawed. Prefer picking or lightly merging over free rewriting.
+3. In "flags", list any candidate issues from: ["omission", "addition", "mistranslation", "stiff", "glossary", "unresolved"]. Use [] if none.
+4. In "issues", write "none" if no real error existed, or a brief note (<=10 words) naming what you fixed.
+5. In "final", write the best pure English sentence (no Japanese, no [n] tag, no translator notes). Keep spoken dialogue in straight double quotes ("...") and inner thoughts/emphasis in *asterisks*.
 
-"final" must be English only: no Japanese, no tags, no notes.
-STYLE:
+STYLE RULES:
 {style_rules}"""
 
 
-def judge_messages(*, style: dict, terms: Sequence, context: Sequence[str], items: Sequence[dict], translators: Sequence[tuple[str, str]]) -> list[dict]:
+def judge_messages(
+    *,
+    style: dict,
+    terms: Sequence,
+    context: Sequence[str],
+    items: Sequence[dict],
+    translators: Sequence[tuple[str, str]],
+    hint: str = "",
+) -> list[dict]:
     """items: [{num, kind, jp, candidates: [(letter, text)], flags: [str]}]; translators: [(letter, profile)]."""
     system = JUDGE_SYSTEM.format(style_rules="\n".join(f"- {r}" for r in style_rules(style)))
     parts = [p for p in (_notes(style), glossary_block(terms), context_block(context, final=True)) if p]
     parts.append("CANDIDATES: " + "; ".join(f"{L} = {PROFILE_LABELS.get(p, p)} translator" for L, p in translators))
     blocks = []
     for it in items:
-        head = f"=== P{it['num']}{' (heading)' if it['kind'] == 'heading' else ''} ==="
-        lines = [head, f"JAPANESE: {it['jp']}"]
-        lines += [f"[{L}] {text}" for L, text in it["candidates"]]
+        head = f"[{it['num']}]{' (heading)' if it['kind'] == 'heading' else ''}"
+        lines = [head, f"JA: {it['jp']}"]
+        lines += [f"{L}: {text}" for L, text in it["candidates"]]
         if it.get("flags"):
             lines.append("QA FLAGS: " + "; ".join(it["flags"]))
         blocks.append("\n".join(lines))
-    parts.append("\n\n".join(blocks))
-    ids = ", ".join(f"P{it['num']}" for it in items)
-    parts.append(f"Return JSON with exactly one entry per paragraph id, in order: {ids}.")
+    parts.append("SENTENCES:\n\n" + "\n\n".join(blocks))
+    parts.append(f"Return JSON with exactly {len(items)} entries in 'sentences', numbered n=1..{len(items)} in order.")
+    if hint:
+        parts.append(f"NOTE: your previous answer was rejected ({hint}). Return valid JSON for all {len(items)} sentences.")
     return [{"role": "system", "content": system}, {"role": "user", "content": "\n\n".join(parts)}]
 
 
-def judge_schema(ids: Sequence[str]) -> dict:
+def judge_schema(count: int) -> dict:
     return {
         "type": "object",
         "properties": {
-            "paragraphs": {
+            "sentences": {
                 "type": "array",
-                "minItems": len(ids),
-                "maxItems": len(ids),
+                "minItems": count,
+                "maxItems": count,
                 "items": {
                     "type": "object",
                     "properties": {
-                        "id": {"type": "string", "enum": list(ids)},
+                        "n": {"type": "integer", "minimum": 1, "maximum": count},
+                        "choice": {"type": "string"},
                         "issues": {"type": "string"},
-                        "base": {"type": "string"},
+                        "flags": {"type": "array", "items": {"type": "string"}},
                         "final": {"type": "string"},
                     },
-                    "required": ["id", "issues", "base", "final"],
+                    "required": ["n", "choice", "issues", "final"],
                 },
             }
         },
-        "required": ["paragraphs"],
+        "required": ["sentences"],
     }
 
 
 # ── editor ────────────────────────────────────────────────────────────────────
-EDITOR_SYSTEM = """You are a senior fiction editor at an English-language publisher, polishing a translation of a Japanese novel for print.
+EDITOR_SYSTEM = """You are a veteran fiction editor polishing a translated Japanese novel for publication.
+You receive numbered paragraphs of English that are already accurate.
 
-Goals: natural, fluent, native-sounding English prose; smooth flow and transitions between sentences and paragraphs; idiomatic dialogue; consistent tense, point of view and character voice, all while staying completely faithful to the author's meaning, tone and intent.
+Goals: smooth narrative flow, natural paragraph-to-paragraph transitions, idiomatic phrasing, consistent tense, POV, and distinct character voice, and removal of any remaining translationese.
 
-RULES
-1. Edit with a light, precise touch: fix awkward or literal phrasing, unnatural word order, repetitive wording, clunky dialogue tags, inconsistent tense and leftover translationese. Leave sentences that already read well untouched.
-2. Never add, remove or change story information: events, actions, who speaks, what is said, descriptions or emotional content.
-3. Keep names, terms and honorifics exactly as they appear in the draft.
-4. Each paragraph is tagged ([P1], [H2] ...). Output every paragraph, edited or unchanged, beginning with the same tag, in the same order, separated by blank lines. Output only the English text: nothing else.
-5. {spelling}"""
+STRICT LIMITS
+1. Edit with a light, precise touch. Leave paragraphs that already read well untouched.
+2. Do NOT add, remove, merge, split, or reorder paragraphs.
+3. Do NOT change story facts, names, glossary spellings, numbers/digits, or who speaks/acts.
+4. Keep dialogue in straight double quotes ("...") with the exact same number of quotation marks, and keep *asterisk* emphasis for inner thoughts.
+5. Output format: exactly one line per paragraph, `[n] edited paragraph`, using the same numbers [1], [2], ... in order. No commentary, no Japanese, no other text.
+6. {style_line}"""
 
 
-def editor_messages(*, style: dict, context: Sequence[str], items: Sequence[tuple], include_source: bool) -> list[dict]:
+def editor_messages(
+    *,
+    style: dict,
+    context: Sequence[str],
+    items: Sequence[tuple],
+    include_source: bool,
+    terms: Sequence = (),
+    hint: str = "",
+    no_system: bool = False,
+) -> list[dict]:
     """items: [(num, kind, jp, draft)]"""
-    spelling = style_rules(style)[-1]
-    system = EDITOR_SYSTEM.format(spelling=spelling)
-    parts = [p for p in (_notes(style), context_block(context, final=True)) if p]
+    rules = style_rules(style)
+    style_line = f"{rules[0]} {rules[-1]}"
+    system = EDITOR_SYSTEM.format(style_line=style_line)
+    parts = [p for p in (_notes(style), glossary_block(terms), context_block(context, final=True)) if p]
     if include_source:
-        body = "\n\n".join(f"{tag(n, k)}\nJAPANESE (reference only): {jp}\nDRAFT: {draft}" for n, k, jp, draft in items)
+        body = "\n\n".join(f"[{n}]\nJAPANESE (reference only): {jp}\nDRAFT: {draft}" for n, _k, jp, draft in items)
         parts.append("PARAGRAPHS TO EDIT (edit the DRAFT; the Japanese is for checking meaning only):\n\n" + body)
     else:
-        body = "\n\n".join(f"{tag(n, k)} {draft}" for n, k, _jp, draft in items)
-        parts.append("PARAGRAPHS TO EDIT:\n\n" + body)
-    tags = " ".join(tag(n, k) for n, k, _, _ in items)
-    parts.append(f"Output the edited English for every paragraph with exactly these tags, in order: {tags}")
-    return [{"role": "system", "content": system}, {"role": "user", "content": "\n\n".join(parts)}]
+        body = "\n".join(f"[{n}] {draft}" for n, _k, _jp, draft in items)
+        parts.append("PARAGRAPHS TO EDIT:\n" + body)
+    nums = ", ".join(f"[{n}]" for n, _, _, _ in items)
+    parts.append(f"Output the edited English for every paragraph with exactly these numbers in order: {nums}")
+    if hint:
+        parts.append(f"NOTE: your previous attempt was rejected ({hint}). Return all {len(items)} numbered paragraphs.")
+    user_text = "\n\n".join(parts)
+    if no_system:
+        return [{"role": "user", "content": f"{system}\n\n{user_text}"}]
+    return [{"role": "system", "content": system}, {"role": "user", "content": user_text}]
+
+
+# ── chapter titles ────────────────────────────────────────────────────────────
+TITLES_SYSTEM = (
+    "Translate these Japanese light-novel chapter titles into natural US English title case. "
+    "Keep numbering words: 第一章 -> \"Chapter 1: ...\" (put the translated title after a colon), "
+    "プロローグ -> \"Prologue\", エピローグ -> \"Epilogue\", あとがき -> \"Afterword\". "
+    "Use glossary spellings for names.\n"
+    "Output format: exactly one line per title, `[n] English title`, same numbers, no other text."
+)
+
+
+def titles_messages(titles: Sequence[str], terms: Sequence = ()) -> list[dict]:
+    body = "\n".join(f"[{i}] {t}" for i, t in enumerate(titles, 1))
+    gl = glossary_block(terms)
+    user = (f"{gl}\n\n" if gl else "") + f"CHAPTER TITLES:\n{body}"
+    return [{"role": "system", "content": TITLES_SYSTEM}, {"role": "user", "content": user}]
 
 
 # ── glossary ──────────────────────────────────────────────────────────────────
@@ -242,14 +318,15 @@ GLOSSARY_SCHEMA = {
 
 GLOSSARY_SYSTEM = (
     "You are a terminology specialist building a translation glossary for a Japanese novel that is being translated "
-    "into English. You answer with JSON only."
+    "into US English. You answer with JSON only."
 )
 
 
 def _glossary_rules(style: dict) -> str:
     order = "Family Given" if style.get("name_order") == "japanese" else "Given Family"
     return (
-        f"Rendering rules: Japanese personal names in {order} order, romanised in modified Hepburn without macrons "
+        f"Rendering rules: jp = exact Japanese text WITHOUT any honorific suffix (さん/ちゃん/くん/君/様/先輩/殿...). "
+        f"Japanese personal names in {order} order, romanised in modified Hepburn without macrons "
         "(e.g. 菜月昴 → Subaru Natsuki); katakana names and words of foreign origin by their natural English spelling "
         "(エミリア → Emilia, ロズワール → Roswaal); invented terms by a natural English equivalent or a clean romanisation. "
         "For people give gender male/female/unknown (n/a for non-people). Notes: a few words (role, relation), or empty."
@@ -260,7 +337,7 @@ def glossary_extract_messages(passage: str, style: dict) -> list[dict]:
     user = (
         "List every proper noun and recurring special term in the passage below: character names (full names, given "
         "names, surnames, nicknames), places, organisations, titles and ranks, magic/skills, creatures and invented items. "
-        "Use the Japanese exactly as written. Skip ordinary vocabulary.\n"
+        "Use the Japanese exactly as written (without honorific suffixes). Skip ordinary vocabulary.\n"
         f"{_glossary_rules(style)}\n\nPASSAGE:\n{passage}"
     )
     return [{"role": "system", "content": GLOSSARY_SYSTEM}, {"role": "user", "content": user}]

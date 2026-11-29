@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import json
 import logging
+import os
 import time
 from dataclasses import dataclass
 from typing import Callable
@@ -61,20 +62,32 @@ def _same_model(entry: dict, tag: str) -> bool:
 
 class OllamaClient:
     def __init__(self, host: str = "http://localhost:11434", timeout: float = 900, max_retries: int = 4,
-                 backoff: float = 3.0, keep_alive: str = "30m"):
+                 backoff: float = 3.0, keep_alive: str = "30m", seed: int | None = 42,
+                 gpu_headroom: dict | None = None):
         self.host = host.rstrip("/")
         self.timeout = timeout
         self.max_retries = max_retries
         self.backoff = backoff
         self.keep_alive = keep_alive
+        self.seed = seed
+        self.gpu_headroom = dict(gpu_headroom or {})
         self.session = requests.Session()
         self._no_think: set[str] = set()
 
     @classmethod
     def from_config(cls, cfg: Config) -> "OllamaClient":
         s = cfg.section("ollama")
-        return cls(s.get("host", "http://localhost:11434"), float(s.get("request_timeout_s", 900)),
-                   int(s.get("max_retries", 4)), float(s.get("retry_backoff_s", 3)), str(s.get("keep_alive", "30m")))
+        raw_seed = s.get("seed", 42)
+        seed = None if raw_seed is None else int(raw_seed)
+        return cls(
+            s.get("host", "http://localhost:11434"),
+            float(s.get("request_timeout_s", 900)),
+            int(s.get("max_retries", 4)),
+            float(s.get("retry_backoff_s", 3)),
+            str(s.get("keep_alive", "30m")),
+            seed=seed,
+            gpu_headroom=cfg.section("gpu_headroom"),
+        )
 
     # ── transport ─────────────────────────────────────────────────────────
     def _request(self, method: str, path: str, payload: dict | None = None, *, timeout: float | None = None,
@@ -144,9 +157,34 @@ class OllamaClient:
 
     # ── model lifecycle ───────────────────────────────────────────────────
     def _options(self, spec: ModelSpec, **extra) -> dict:
-        opts = {"num_ctx": spec.num_ctx, **spec.options}
+        opts: dict = {"num_ctx": spec.num_ctx}
+        hr = self.gpu_headroom
+        if hr.get("enabled", False):
+            max_pct = float(hr.get("max_gpu_pct", 100))
+            if max_pct < 100:
+                nb = int(hr.get("num_batch", 0) or 0)
+                if nb > 0:
+                    opts["num_batch"] = nb
+                res_threads = int(hr.get("reserve_cpu_threads", 0) or 0)
+                if res_threads > 0:
+                    cpus = os.cpu_count() or 8
+                    opts["num_thread"] = max(2, cpus - res_threads)
+        opts.update(spec.options)
         opts.update({k: v for k, v in extra.items() if v is not None})
         return opts
+
+    def _compute_cooldown_s(self, active_s: float) -> float:
+        """Compute proportional duty-cycle breather pause to keep average GPU usage <= max_gpu_pct."""
+        hr = self.gpu_headroom
+        if not hr.get("enabled", False):
+            return 0.0
+        max_pct = float(hr.get("max_gpu_pct", 100))
+        if max_pct >= 100 or max_pct <= 0 or active_s <= 0:
+            return 0.0
+        min_cd = float(hr.get("min_cooldown_s", 0.4))
+        max_cd = float(hr.get("max_cooldown_s", 3.0))
+        raw = active_s * (100.0 - max_pct) / max_pct
+        return max(min_cd, min(max_cd, raw))
 
     def load(self, spec: ModelSpec) -> None:
         """Load a model with the exact num_ctx used later (a different num_ctx would force a reload)."""
@@ -172,13 +210,14 @@ class OllamaClient:
 
     # ── generation ────────────────────────────────────────────────────────
     def chat(self, spec: ModelSpec, messages: list[dict], *, temperature: float, fmt: dict | str | None = None,
-             num_predict: int | None = None, seed: int | None = None) -> ChatResult:
+             num_predict: int | None = None, seed: int | None = None, seed_bump: int = 0) -> ChatResult:
+        eff_seed = seed if seed is not None else (self.seed + seed_bump if self.seed is not None else None)
         payload: dict = {
             "model": spec.tag,
             "messages": messages,
             "stream": False,
             "keep_alive": self.keep_alive,
-            "options": self._options(spec, temperature=temperature, num_predict=num_predict, seed=seed),
+            "options": self._options(spec, temperature=temperature, num_predict=num_predict, seed=eff_seed),
         }
         if fmt is not None:
             payload["format"] = fmt
@@ -196,7 +235,7 @@ class OllamaClient:
                 raise
         data = resp.json()
         msg = data.get("message") or {}
-        return ChatResult(
+        result = ChatResult(
             text=msg.get("content") or "",
             prompt_tokens=int(data.get("prompt_eval_count") or 0),
             eval_tokens=int(data.get("eval_count") or 0),
@@ -204,3 +243,7 @@ class OllamaClient:
             total_seconds=(data.get("total_duration") or 0) / 1e9,
             done_reason=str(data.get("done_reason") or ""),
         )
+        cooldown = self._compute_cooldown_s(result.total_seconds or result.eval_seconds)
+        if cooldown > 0:
+            time.sleep(cooldown)
+        return result

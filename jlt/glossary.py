@@ -16,9 +16,21 @@ from .config import Config, ModelSpec
 from .ollama_client import OllamaClient, OllamaError
 from .prompts import GLOSSARY_SCHEMA, glossary_classify_messages, glossary_extract_messages
 from .store import SBlock, Store
-from .textutil import parse_json_loose
+from .textutil import has_japanese, parse_json_loose
 
 log = logging.getLogger("jlt.glossary")
+
+HONORIFIC_SUFFIXES = ("さん", "ちゃん", "くん", "君", "様", "さま", "殿", "先輩", "せんぱい", "氏", "たん", "ちん")
+_KANA1_RE = re.compile(r"^[\u3040-\u30ff]$")
+
+
+def strip_honorific(jp: str) -> str:
+    """Strip trailing Japanese honorific suffixes from a glossary key (e.g. 田中くん -> 田中)."""
+    s = (jp or "").strip()
+    for suf in HONORIFIC_SUFFIXES:
+        if s.endswith(suf) and len(s) > len(suf) + 1:
+            return s[: -len(suf)]
+    return s
 
 _KATAKANA_RE = re.compile(r"[\u30a1-\u30f6][\u30a1-\u30f6ー・]{1,18}")
 _HONORIFIC_RE = re.compile(
@@ -286,10 +298,12 @@ def build_glossary(
         for it in raw_items:
             if not isinstance(it, dict):
                 continue
-            jp = str(it.get("jp") or "").strip()
+            jp = strip_honorific(str(it.get("jp") or "").strip())
             en = str(it.get("en") or "").strip()
             kind = str(it.get("kind") or "term").strip().lower()
             if not jp or not en or kind == "common" or jp in _STOP_TERMS:
+                continue
+            if has_japanese(en) or (len(jp) == 1 and _KANA1_RE.match(jp)):
                 continue
             cnt = _count_occurrences(blocks, jp)
             if cnt < 1:

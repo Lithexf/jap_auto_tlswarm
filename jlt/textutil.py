@@ -38,10 +38,18 @@ def estimate_tokens(text: str) -> int:
 SENT_END = "。！？!?…‥"
 OPEN_BRACKETS = "「『（(【〈《［[“‘"
 CLOSE_BRACKETS = "」』）)】〉》］]”’"
+_QUOTE_CONTINUERS = set("とっなのがをにはもでへやか、,。！？!?")
 
 
 def split_jp_sentences(text: str, respect_quotes: bool = True) -> list[str]:
-    """Split Japanese text after sentence-final punctuation, never inside 「」/『』 (when respect_quotes)."""
+    """Split Japanese text after sentence-final punctuation, keeping 「…」 dialogue intact.
+
+    Handles:
+    - Quote-attached attribution: 彼は「…。」と言った。 -> stays one sentence
+    - Standalone dialogue + narration: 「やあ。」彼は言った。「元気？」 -> 3 sentences
+    - Back-to-back dialogue: 「A」「B」 -> 2 sentences
+    - Unbalanced-quote safety valve if depth > 0 beyond 400 chars.
+    """
     out: list[str] = []
     buf: list[str] = []
     depth = 0
@@ -54,12 +62,28 @@ def split_jp_sentences(text: str, respect_quotes: bool = True) -> list[str]:
             depth += 1
         elif ch in CLOSE_BRACKETS:
             depth = max(0, depth - 1)
+        if respect_quotes and depth > 0 and ch in SENT_END and len(buf) > 400:
+            depth = 0  # unbalanced quote safety valve
+
+        nxt = text[i + 1] if i + 1 < n else "\0"
+        should_split = False
         if ch in SENT_END and (depth == 0 or not respect_quotes):
-            while i + 1 < n and (text[i + 1] in SENT_END or (text[i + 1] in CLOSE_BRACKETS and (depth > 0 or not respect_quotes))):
+            while i + 1 < n and (
+                text[i + 1] in SENT_END
+                or (text[i + 1] in CLOSE_BRACKETS and (depth > 0 or not respect_quotes))
+            ):
                 i += 1
                 buf.append(text[i])
                 if text[i] in CLOSE_BRACKETS:
                     depth = max(0, depth - 1)
+            should_split = True
+        elif depth == 0 and ch in CLOSE_BRACKETS:
+            if nxt in OPEN_BRACKETS:
+                should_split = True
+            elif len(buf) > 1 and buf[-2] in SENT_END and nxt not in _QUOTE_CONTINUERS and nxt not in CLOSE_BRACKETS and nxt != "\0":
+                should_split = True
+
+        if should_split:
             piece = "".join(buf).strip()
             if piece:
                 out.append(piece)
@@ -150,6 +174,7 @@ def collapse_paragraph(body: str) -> str:
 
 
 _TAG_RE = re.compile(r"^[ \t>*_#\-]*\[\s*([PH])\s*(\d+)\s*\][ \t*_:.\-]*", re.M)
+_NUM_LINE_RE = re.compile(r"^[ \t>*_#\-]*\[\s*(?:[PHS]?)(\d+)\s*\][ \t*_:.\-]*(.*)$")
 
 
 def parse_tagged(text: str, expected: list[int]) -> dict[int, str]:
@@ -164,6 +189,24 @@ def parse_tagged(text: str, expected: list[int]) -> dict[int, str]:
         if num in wanted and num not in result and body:
             result[num] = body
     return result
+
+
+def parse_numbered(text: str) -> dict[int, str]:
+    """Parse '[1] ...' (also accepts '[P1]'/'[H1]'/'[S1]') numbered line output into {number: text}."""
+    out: dict[int, str] = {}
+    cur: int | None = None
+    for line in (text or "").splitlines():
+        m = _NUM_LINE_RE.match(line)
+        if m:
+            cur = int(m.group(1))
+            val = m.group(2).strip()
+            if cur not in out:
+                out[cur] = val
+            elif val:
+                out[cur] = (out[cur] + " " + val).strip()
+        elif cur is not None and line.strip():
+            out[cur] = (out[cur] + " " + line.strip()).strip()
+    return {k: collapse_paragraph(v) for k, v in out.items() if collapse_paragraph(v)}
 
 
 def split_plain(text: str) -> list[str]:
@@ -187,8 +230,8 @@ def parse_json_loose(text: str):
 
 # ── English normalisation and typography ──────────────────────────────────────
 _PUNCT_MAP = str.maketrans({
-    "！": "!", "？": "?", "，": ",", "：": ":", "；": ";", "（": "(", "）": ")",
-    "　": " ", "「": "“", "」": "”", "『": "‘", "』": "’", "～": "~", "．": ".", "‥": "…",
+    "！": "!", "？": "?", "，": ",", "、": ",", "。": ".", "：": ":", "；": ";", "（": "(", "）": ")",
+    "　": " ", "「": '"', "」": '"', "『": "'", "』": "'", "～": "~", "．": ".", "‥": "…",
 })
 
 

@@ -13,7 +13,7 @@ def read_text_file(path: str | Path) -> str:
     raw = Path(path).read_bytes()
     if raw.startswith((b"\xff\xfe", b"\xfe\xff")):
         return raw.decode("utf-16")
-    for enc in ("utf-8-sig", "cp932", "euc-jp"):
+    for enc in ("utf-8-sig", "cp932", "shift_jis", "euc-jp"):
         try:
             return raw.decode(enc)
         except UnicodeDecodeError:

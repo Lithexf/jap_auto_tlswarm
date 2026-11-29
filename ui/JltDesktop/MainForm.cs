@@ -103,12 +103,15 @@ public sealed class MainForm : Form
     private readonly Label _lblDropTitle = new();
     private readonly Label _lblDropSub = new();
     private readonly TextBox _txtChapters = new();
+    private readonly TextBox _txtSkip = new();
     private readonly ComboBox _cmbGlossary = new();
     private readonly CheckBox _chkBilingual = new();
     private readonly CheckBox _chkFresh = new();
     private readonly Button _btnStart = new();
     private readonly Button _btnGlossaryOnly = new();
     private readonly Button _btnStop = new();
+    private readonly Button _btnBench = new();
+    private readonly ComboBox _cmbGpuCap = new();
 
     // Progress & Active Step Indicator
     private readonly FlowLayoutPanel _stepStrip = new();
@@ -247,13 +250,34 @@ public sealed class MainForm : Form
             WrapContents = false
         };
 
-        var btnCheck = new Button { Text = "Check Ollama", Width = 100, Height = 26 };
+        var lblCap = new Label { Text = "GPU Cap:", AutoSize = true, Margin = new Padding(0, 6, 4, 0) };
+        _cmbGpuCap.DropDownStyle = ComboBoxStyle.DropDownList;
+        _cmbGpuCap.Width = 148;
+        _cmbGpuCap.Margin = new Padding(0, 2, 8, 0);
+        _cmbGpuCap.Items.AddRange(new object[]
+        {
+            new GpuCapChoice("65% (Ultra Smooth)", 65),
+            new GpuCapChoice("80% (Balanced)", 80),
+            new GpuCapChoice("90% (Fast)", 90),
+            new GpuCapChoice("100% (Max Speed)", 100)
+        });
+        _cmbGpuCap.SelectedIndex = 1; // Default: 80% (leaves display & browser headroom)
+
+        var btnCheck = new Button { Text = "Check Ollama", Width = 96, Height = 26 };
         btnCheck.Click += async (_, _) => await RefreshOllamaStatusAsync();
 
-        var btnConfig = new Button { Text = "Open config.yaml", Width = 115, Height = 26 };
+        _btnBench.Text = "GPU Bench";
+        _btnBench.Width = 84;
+        _btnBench.Height = 26;
+        _btnBench.Click += (_, _) => LaunchBench();
+
+        var btnConfig = new Button { Text = "Open config.yaml", Width = 112, Height = 26 };
         btnConfig.Click += (_, _) => OpenPath(Path.Combine(_bridge.RepoRoot, "config.yaml"));
 
+        right.Controls.Add(lblCap);
+        right.Controls.Add(_cmbGpuCap);
         right.Controls.Add(btnCheck);
+        right.Controls.Add(_btnBench);
         right.Controls.Add(btnConfig);
 
         panel.Controls.Add(_lblOllamaStatus);
@@ -350,45 +374,50 @@ public sealed class MainForm : Form
         };
 
         var lblCh = new Label { Text = "Chapters:", AutoSize = true, Margin = new Padding(0, 6, 4, 0) };
-        _txtChapters.Width = 65;
+        _txtChapters.Width = 54;
         _txtChapters.PlaceholderText = "all";
-        _txtChapters.Margin = new Padding(0, 3, 10, 0);
+        _txtChapters.Margin = new Padding(0, 3, 8, 0);
+
+        var lblSkip = new Label { Text = "Skip:", AutoSize = true, Margin = new Padding(0, 6, 4, 0) };
+        _txtSkip.Width = 50;
+        _txtSkip.PlaceholderText = "1,2";
+        _txtSkip.Margin = new Padding(0, 3, 8, 0);
 
         var lblGl = new Label { Text = "Glossary:", AutoSize = true, Margin = new Padding(0, 6, 4, 0) };
-        _cmbGlossary.Width = 175;
+        _cmbGlossary.Width = 155;
         _cmbGlossary.DropDownStyle = ComboBoxStyle.DropDownList;
-        _cmbGlossary.Margin = new Padding(0, 2, 10, 0);
+        _cmbGlossary.Margin = new Padding(0, 2, 8, 0);
 
-        _chkBilingual.Text = "Bilingual Review";
+        _chkBilingual.Text = "Bilingual";
         _chkBilingual.AutoSize = true;
         _chkBilingual.Checked = true;
-        _chkBilingual.Margin = new Padding(0, 5, 8, 0);
+        _chkBilingual.Margin = new Padding(0, 5, 6, 0);
 
-        _chkFresh.Text = "Fresh Start";
+        _chkFresh.Text = "Fresh";
         _chkFresh.AutoSize = true;
-        _chkFresh.Margin = new Padding(0, 5, 12, 0);
+        _chkFresh.Margin = new Padding(0, 5, 10, 0);
 
         _btnStart.Text = "Start Translation";
-        _btnStart.Width = 120;
+        _btnStart.Width = 116;
         _btnStart.Height = 27;
         _btnStart.Enabled = false;
         _btnStart.Click += (_, _) => LaunchJob(glossaryOnly: false);
 
         _btnGlossaryOnly.Text = "Mine Glossary";
-        _btnGlossaryOnly.Width = 100;
+        _btnGlossaryOnly.Width = 96;
         _btnGlossaryOnly.Height = 27;
         _btnGlossaryOnly.Enabled = false;
         _btnGlossaryOnly.Click += (_, _) => LaunchJob(glossaryOnly: true);
 
         _btnStop.Text = "Stop";
-        _btnStop.Width = 70;
+        _btnStop.Width = 64;
         _btnStop.Height = 27;
         _btnStop.Enabled = false;
         _btnStop.Click += async (_, _) => await _bridge.StopAsync();
 
         bar.Controls.AddRange(new Control[]
         {
-            lblCh, _txtChapters, lblGl, _cmbGlossary, _chkBilingual, _chkFresh,
+            lblCh, _txtChapters, lblSkip, _txtSkip, lblGl, _cmbGlossary, _chkBilingual, _chkFresh,
             _btnStart, _btnGlossaryOnly, _btnStop
         });
 
@@ -690,9 +719,10 @@ public sealed class MainForm : Form
             _barGpu.Value = s.GpuPct;
             _barGpu.FillColor = Color.FromArgb(46, 145, 72);
 
-            _lblVramText.Text = $"VRAM: {s.VramUsedGb:F1} / {s.VramTotalGb:F1} GB ({s.VramPct:F0}%)";
+            var vramFree = Math.Max(0.0, s.VramTotalGb - s.VramUsedGb);
+            _lblVramText.Text = $"VRAM: {s.VramUsedGb:F1} / {s.VramTotalGb:F1} GB ({vramFree:F1} GB free)";
             _barVram.Value = s.VramPct;
-            _barVram.FillColor = s.VramPct >= 94 ? Color.FromArgb(200, 50, 50) : (s.VramPct >= 82 ? Color.FromArgb(205, 140, 20) : Color.FromArgb(110, 85, 185));
+            _barVram.FillColor = vramFree < 1.5 ? Color.FromArgb(200, 50, 50) : (vramFree < 2.2 ? Color.FromArgb(205, 140, 20) : Color.FromArgb(110, 85, 185));
 
             _lblGpuName.Text = s.GpuName;
         }
@@ -760,13 +790,17 @@ public sealed class MainForm : Form
         AppendLog("INFO", $"Selected file: {path}");
         try
         {
-            var info = await _bridge.InspectFileAsync(path, _txtChapters.Text);
+            var info = await _bridge.InspectFileAsync(path, _txtChapters.Text, _txtSkip.Text);
             if (info != null)
             {
                 _lastInspectEstSec = info.EstMinutes > 0 ? info.EstMinutes * 60.0 : null;
                 var est = info.EstMinutes >= 60 ? $"{info.EstMinutes / 60.0:F1} h" : $"{info.EstMinutes:F0} min";
                 _lblDropSub.Text = $"{info.Title} | {info.Chapters} chapters | {info.Chunks} chunks | {info.Chars:N0} JP chars | Est: ~{est}";
-                AppendLog("STAGE", $"Inspected '{info.Title}': {info.Chapters} chapters, {info.Chunks} chunks, {info.Chars:N0} JP chars (est ~{est}).");
+                AppendLog("STAGE", $"Inspected '{info.Title}': {info.Chapters} chapters, {info.Blocks} sentences/units, {info.Chunks} chunks, {info.Chars:N0} JP chars (est ~{est}).");
+                foreach (var ch in info.ChapterList.Take(20))
+                    AppendLog("INFO", $"  Ch.{ch.Idx}: {ch.Title} ({ch.Chars:N0} chars)");
+                if (info.ChapterList.Count > 20)
+                    AppendLog("INFO", $"  ... +{info.ChapterList.Count - 20} more chapter(s)");
             }
             else
             {
@@ -783,6 +817,41 @@ public sealed class MainForm : Form
 
     private static bool IsSupportedFile(string path)
         => File.Exists(path) && SupportedExts.Contains(Path.GetExtension(path).ToLowerInvariant());
+
+    private void LaunchBench()
+    {
+        if (_bridge.IsRunning) return;
+        _barOverall.Value = 0;
+        _barStage.Value = 0;
+        _lblStage.Text = "Running GPU hardware validation (bench)...";
+        _lblModel.Text = "";
+
+        var now = DateTime.UtcNow;
+        _jobActive = true;
+        _jobCompletedOk = false;
+        _jobStartedUtc = now;
+        _stageStartedUtc = now;
+        _finalTotalElapsedSec = 0;
+        _lastStageDone = 0;
+        _lastStageTotal = 0;
+        _lastTps = 0;
+        _lastStageEtaSec = null;
+        _lastTotalEtaSec = null;
+        _clockTimer.Start();
+        UpdateTimingLabels();
+
+        try
+        {
+            _bridge.StartBench();
+            UpdateRunButtons();
+        }
+        catch (Exception ex)
+        {
+            _jobActive = false;
+            _clockTimer.Stop();
+            AppendLog("ERROR", ex.Message);
+        }
+    }
 
     // Job launch & IPC events
     private void LaunchJob(bool glossaryOnly)
@@ -812,15 +881,19 @@ public sealed class MainForm : Form
         if (_cmbGlossary.SelectedItem is GlossaryChoice gc)
             glossaryArg = gc.ArgValue;
 
+        int maxGpuPct = _cmbGpuCap.SelectedItem is GpuCapChoice cap ? cap.Pct : 80;
+
         try
         {
             _bridge.StartTranslation(
                 _selectedFile,
                 _txtChapters.Text,
+                _txtSkip.Text,
                 glossaryArg,
                 _chkBilingual.Checked,
                 glossaryOnly,
-                _chkFresh.Checked
+                _chkFresh.Checked,
+                maxGpuPct
             );
             UpdateRunButtons();
         }
@@ -1175,6 +1248,11 @@ public sealed class MainForm : Form
         public override string ToString() => Label;
     }
 
+    private sealed record GpuCapChoice(string Label, int Pct)
+    {
+        public override string ToString() => Label;
+    }
+
     private void LoadGlossaries()
     {
         _cmbGlossary.Items.Clear();
@@ -1281,8 +1359,11 @@ public sealed class MainForm : Form
         bool hasFile = !string.IsNullOrEmpty(_selectedFile);
         _btnStart.Enabled = hasFile && !busy;
         _btnGlossaryOnly.Enabled = hasFile && !busy;
+        _btnBench.Enabled = !busy;
         _btnStop.Enabled = busy;
+        _cmbGpuCap.Enabled = !busy;
         _txtChapters.Enabled = !busy;
+        _txtSkip.Enabled = !busy;
         _cmbGlossary.Enabled = !busy;
         _chkBilingual.Enabled = !busy;
         _chkFresh.Enabled = !busy;

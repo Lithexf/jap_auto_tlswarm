@@ -69,6 +69,10 @@ def parse_pdf(path: str | Path) -> Book:
         pages.append((page.rect.height, blocks))
     doc.close()
 
+    total_pdf_chars = sum(len("".join(b["lines"]).strip()) for _, blks in pages for b in blks)
+    if pages and total_pdf_chars < 30 * len(pages):
+        raise ValueError("This PDF has no usable text layer (scanned?). OCR is out of scope.")
+
     body_size = size_chars.most_common(1)[0][0] if size_chars else 10.0
 
     # Repeated headers / footers (running titles) appear at page edges on many pages.

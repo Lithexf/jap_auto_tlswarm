@@ -4,13 +4,25 @@
 # ──────────────────────────────────────────────────────────────────────────────
 
 ollama:
-  host: "http://localhost:11434"
+  host: "http://localhost:11434"  # OLLAMA_HOST env var overrides this
   request_timeout_s: 900        # per request (a single chunk generation)
   max_retries: 4                # network / 5xx retries with exponential backoff
   retry_backoff_s: 3
+  seed: 42                      # deterministic seed (bumped automatically on retries)
   keep_alive: "30m"             # keep the active model resident during a stage
-  auto_pull: true              # true = pull missing models automatically
+  auto_pull: true               # true = pull missing models automatically
   vram_warn_threshold: 0.98     # warn if less than 98% of a model sits in VRAM
+
+gpu_headroom:
+  enabled: true                 # Keep GPU, VRAM & CPU headroom free for display, Chrome/Google, etc.
+  max_gpu_pct: 80               # Target max GPU duty cycle (%) — adds adaptive cooldown pauses between calls
+  num_batch: 192                # Smaller Vulkan compute dispatches prevent display/UI stutter during prefill
+  vram_reserve_gb: 1.8          # Warn if a loaded model leaves less than this much VRAM free for display/browser
+  total_vram_gb: 12.0           # Dedicated GPU VRAM size (Intel Arc B580 = 12 GB)
+  min_cooldown_s: 0.4           # Minimum breather pause between Ollama requests (seconds)
+  max_cooldown_s: 3.0           # Cap per-call breather pause so long chunks stay responsive
+  reserve_cpu_threads: 2        # Keep CPU threads free so browser/OS stay snappy
+  low_priority: true            # Run worker at BelowNormal Windows priority
 
 paths:
   work_dir: "work"              # checkpoints: one sub-folder per book (project.db, glossary.yaml, run.log)
@@ -19,15 +31,20 @@ paths:
 ingest:
   txt_mode: auto                # auto | line (one paragraph per line) | blank (blank-line separated)
   chapters: null                # e.g. "3-12" or "1,4-6" to translate only a subset (1-based)
+  skip: null                    # e.g. "1,2" to skip cover/TOC/colophon chapters (1-based)
+  skip_title_regex: "^(目次|目　次|奥付|版権|著作権|Contents|Table of Contents)$"
+  min_chapter_chars: 40         # drop empty/cover-only spine entries below this char count
 
 chunking:
-  max_chars: 800                # target Japanese characters per chunk (whole paragraphs only)
-  max_paragraphs: 14            # cap paragraphs per chunk so short-line light novels stay tag-aligned
-  hard_max_chars: 1200          # longer paragraphs are split at sentence ends (re-joined on export)
-  context_paragraphs: 4         # rolling context: previous English paragraphs shown to each stage
+  sentence_mode: true           # split paragraphs into numbered sentences (c001.p0001.s1) for surgical Judge cross-check
+  max_chars: 800                # target Japanese characters per chunk (whole paragraphs where possible)
+  hard_max_chars: 1000          # longer paragraphs are split at sentence ends (re-joined on export)
+  max_paragraphs: 14            # cap paragraphs/sentences per chunk for clean alignment
+  context_paragraphs: 4         # rolling context: previous English sentences/paragraphs shown to each stage
+  editor_window_chars: 5000     # English chars per chapter editorial window
 
 style:
-  honorifics: selective         # keep | drop | selective
+  honorifics: drop              # drop (US light novel standard) | keep | selective
   english: US                   # US | UK spelling
   name_order: western           # western (Given Family) | japanese (Family Given)
   notes: ""                     # free-form notes for every prompt, e.g. "First-person narrator, male, sarcastic."
@@ -62,10 +79,10 @@ models:
     think: false
   judge14b:
     tag: "hf.co/mradermacher/shisa-v2.1-unphi4-14b-GGUF:Q4_K_M"
-    num_ctx: 8192
+    num_ctx: 6144               # 6144 keeps ~2+ GiB VRAM free for Windows display & Chrome on 12 GB GPU
   gemma4_12b:
     tag: "gemma4:12b"
-    num_ctx: 8192
+    num_ctx: 6144
     think: false
 
 # The "translator army". Each enabled entry produces one full candidate translation
@@ -109,16 +126,18 @@ qa:
   min_chars_for_ratio: 20       # skip the ratio check for very short paragraphs
 
 export:
-  page_size: A4                 # A4 | Letter | A5
+  page_size: LETTER             # LETTER | A4 | A5
   font: "Georgia"
   heading_font: "Georgia"
   font_size_pt: 11.5
-  line_spacing: 1.15
-  first_line_indent_cm: 0.6
+  line_spacing: 1.35
+  first_line_indent_cm: 0.76
   space_after_pt: 4
-  scene_break: "* * *"
+  scene_break: "*   *   *"
   smart_typography: true        # curly quotes, em dashes, ellipses
   title_page: true
+  toc: true                     # Word asks to update fields on first open: click Yes
+  glossary_appendix: false      # append a Glossary table at the end of the DOCX
   bilingual_review: false       # also write <book>_review.docx (JP | EN | notes table)
 
 estimate:

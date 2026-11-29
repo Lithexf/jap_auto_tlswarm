@@ -17,6 +17,7 @@ from jlt.pipeline import (
     load_book_from_args,
     project_dir,
     resolve_project_dir,
+    run_bench,
     run_doctor,
     run_project,
     show_status,
@@ -38,6 +39,11 @@ def _apply_stage_overrides(cfg, args) -> None:
         cfg.section("judge")["enabled"] = False
     if getattr(args, "no_edit", False):
         cfg.section("editor")["enabled"] = False
+    if getattr(args, "max_gpu_pct", None) is not None:
+        pct = max(40, min(100, int(args.max_gpu_pct)))
+        hr = cfg.section("gpu_headroom")
+        hr["max_gpu_pct"] = pct
+        hr["enabled"] = pct < 100
     if getattr(args, "translators", None):
         wanted = {x.strip() for x in args.translators.split(",") if x.strip()}
         for t in cfg.all_translators:
@@ -54,6 +60,7 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--config", "-c", default=None, help="Path to config.yaml (default: ./config.yaml)")
     p.add_argument("--verbose", "-v", action="store_true", help="Print detailed logs to stderr")
     p.add_argument("--json-events", action="store_true", help="Emit structured @@JLT@@ NDJSON progress events for GUI frontends")
+    p.add_argument("--max-gpu-pct", type=int, default=None, help="Target max GPU duty cycle (40-100; <100 keeps display/browser headroom)")
     sub = p.add_subparsers(dest="cmd", required=True)
 
     # run
@@ -64,6 +71,7 @@ def build_parser() -> argparse.ArgumentParser:
     r.add_argument("--title", default=None, help="Override book title")
     r.add_argument("--project", "-p", default=None, help="Project name under work/ (default: input filename)")
     r.add_argument("--chapters", default=None, help='Subset of chapters to translate, e.g. "1-3" or "2,5-7"')
+    r.add_argument("--skip", default=None, help='Comma-separated chapter numbers/ranges to skip, e.g. "1,2"')
     r.add_argument("--glossary-file", default=None, help="Override glossary.user_file (path or 'none')")
     r.add_argument("--out", "-o", default=None, help="Output .docx path")
     r.add_argument("--stop-after", choices=["ingest", "glossary", "translate", "judge", "edit"], default=None)
@@ -72,6 +80,7 @@ def build_parser() -> argparse.ArgumentParser:
     r.add_argument("--no-glossary", action="store_true", help="Skip glossary extraction")
     r.add_argument("--no-judge", action="store_true", help="Skip judge synthesis pass")
     r.add_argument("--no-edit", action="store_true", help="Skip editorial pass")
+    r.add_argument("--no-pause", action="store_true", help="Do not pause after glossary extraction")
     r.add_argument("--force", action="store_true", help="Re-run chunks even if already checkpointed")
     r.add_argument("--fresh", action="store_true", help="Re-ingest input and wipe existing checkpoints for this project")
 
@@ -118,10 +127,14 @@ def build_parser() -> argparse.ArgumentParser:
     ins = sub.add_parser("inspect", help="Inspect a document's chapters, chunks, and estimated runtime (no GPU needed).")
     ins.add_argument("input", help="Path to .epub, .pdf, or .txt file")
     ins.add_argument("--chapters", default=None)
+    ins.add_argument("--skip", default=None)
 
     # status
     st = sub.add_parser("status", help="Show progress of all projects or one project.")
     st.add_argument("project", nargs="?", default=None)
+
+    # bench (Stage 0 GPU hardware validation)
+    sub.add_parser("bench", help="Validate every configured model fits ~100% on GPU, measure tok/s, and inspect sample output.")
 
     # benchmark
     bm = sub.add_parser("benchmark", help="Score local models (chrF + tok/s) against a parallel JP/EN CSV.")
@@ -148,12 +161,15 @@ def main(argv: list[str] | None = None) -> int:
         if args.cmd == "doctor":
             return run_doctor(cfg)
 
+        if args.cmd == "bench":
+            return run_bench(cfg)
+
         if args.cmd == "status":
             show_status(cfg, args.project)
             return 0
 
         if args.cmd == "inspect":
-            inspect_document(cfg, Path(args.input), chapters_spec=args.chapters)
+            inspect_document(cfg, Path(args.input), chapters_spec=args.chapters, skip_spec=args.skip)
             return 0
 
         if args.cmd == "mine-pair":
@@ -216,11 +232,13 @@ def main(argv: list[str] | None = None) -> int:
                 proj_dir=pdir,
                 book=book,
                 chapters_spec=args.chapters,
+                skip_spec=args.skip,
                 out_path=Path(args.out) if args.out else None,
                 stop_after=args.stop_after,
                 bilingual=args.bilingual,
                 force=args.force,
                 fresh=args.fresh,
+                no_pause=args.no_pause,
                 verbose=args.verbose,
             )
             return 0

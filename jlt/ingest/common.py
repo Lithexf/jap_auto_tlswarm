@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import re
+import unicodedata
 
 from ..textutil import remove_cjk_gaps
 from .model import Block, Book
@@ -37,7 +38,8 @@ def heading_level(line: str) -> int:
 
 
 def clean_para(text: str) -> str:
-    text = (text or "").replace("\u00a0", " ").replace("\u200b", "")
+    text = unicodedata.normalize("NFKC", text or "")
+    text = text.replace("\u00a0", " ").replace("\u200b", "")
     text = re.sub(r"[ \t\r\n\f]+", " ", text)
     text = remove_cjk_gaps(text)
     return text.strip(" \u3000")
@@ -67,19 +69,45 @@ def finalize(book: Book, drop_empty: bool = True) -> Book:
     return book
 
 
-def select_chapters(book: Book, spec: str | None) -> Book:
-    """Keep only chapters listed in spec, e.g. "3-5,8" (1-based, inclusive)."""
+def _parse_chapter_set(spec: str | None) -> set[int]:
     if not spec:
-        return book
-    wanted: set[int] = set()
+        return set()
+    out: set[int] = set()
     for part in str(spec).split(","):
         part = part.strip()
         if not part:
             continue
         if "-" in part:
             a, b = part.split("-", 1)
-            wanted.update(range(int(a), int(b) + 1))
+            out.update(range(int(a), int(b) + 1))
         else:
-            wanted.add(int(part))
-    book.chapters = [c for i, c in enumerate(book.chapters, 1) if i in wanted]
+            out.add(int(part))
+    return out
+
+
+def select_chapters(
+    book: Book,
+    spec: str | None = None,
+    *,
+    skip_spec: str | None = None,
+    skip_title_regex: str | None = None,
+    min_chapter_chars: int = 0,
+) -> Book:
+    """Filter chapters by 1-based inclusion spec (e.g. '3-5,8'), skip list ('1,2'), title regex, and min chars."""
+    wanted = _parse_chapter_set(spec)
+    skipped = _parse_chapter_set(skip_spec)
+    rx = re.compile(skip_title_regex) if skip_title_regex else None
+
+    kept = []
+    for idx, ch in enumerate(book.chapters, 1):
+        if wanted and idx not in wanted:
+            continue
+        if skipped and idx in skipped:
+            continue
+        if rx and ch.title and rx.match(ch.title.strip()):
+            continue
+        if min_chapter_chars > 0 and ch.chars < min_chapter_chars:
+            continue
+        kept.append(ch)
+    book.chapters = kept
     return book

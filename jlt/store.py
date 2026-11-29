@@ -10,10 +10,10 @@ from typing import Iterable
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS meta(key TEXT PRIMARY KEY, value TEXT);
-CREATE TABLE IF NOT EXISTS chapters(idx INTEGER PRIMARY KEY, title TEXT);
+CREATE TABLE IF NOT EXISTS chapters(idx INTEGER PRIMARY KEY, title TEXT, title_en TEXT);
 CREATE TABLE IF NOT EXISTS blocks(
     id INTEGER PRIMARY KEY, chapter INTEGER, seq INTEGER, kind TEXT, level INTEGER,
-    jp TEXT, join_prev INTEGER DEFAULT 0);
+    jp TEXT, join_prev INTEGER DEFAULT 0, sent_id TEXT DEFAULT '');
 CREATE TABLE IF NOT EXISTS chunks(id INTEGER PRIMARY KEY, chapter INTEGER, block_ids TEXT);
 CREATE TABLE IF NOT EXISTS translations(
     block_id INTEGER, stage TEXT, variant TEXT, text TEXT,
@@ -39,6 +39,7 @@ class SBlock:
     level: int
     jp: str
     join_prev: bool = False
+    sent_id: str = ""
 
 
 @dataclass
@@ -57,8 +58,17 @@ class Store:
         self.conn.execute("PRAGMA journal_mode=WAL")
         self.conn.execute("PRAGMA synchronous=NORMAL")
         self.conn.executescript(SCHEMA)
+        self._migrate()
         self.conn.commit()
         self._blocks: list[SBlock] | None = None
+
+    def _migrate(self) -> None:
+        ch_cols = {r["name"] for r in self.conn.execute("PRAGMA table_info(chapters)")}
+        if "title_en" not in ch_cols:
+            self.conn.execute("ALTER TABLE chapters ADD COLUMN title_en TEXT")
+        blk_cols = {r["name"] for r in self.conn.execute("PRAGMA table_info(blocks)")}
+        if "sent_id" not in blk_cols:
+            self.conn.execute("ALTER TABLE blocks ADD COLUMN sent_id TEXT DEFAULT ''")
 
     def close(self) -> None:
         self.conn.close()
@@ -80,10 +90,10 @@ class Store:
         with self.conn:
             for table in ("chapters", "blocks", "chunks", "translations", "progress", "flags", "glossary", "meta"):
                 self.conn.execute(f"DELETE FROM {table}")
-            self.conn.executemany("INSERT INTO chapters(idx, title) VALUES(?, ?)", list(enumerate(chapter_titles)))
+            self.conn.executemany("INSERT INTO chapters(idx, title, title_en) VALUES(?, ?, NULL)", list(enumerate(chapter_titles)))
             self.conn.executemany(
-                "INSERT INTO blocks(id, chapter, seq, kind, level, jp, join_prev) VALUES(?,?,?,?,?,?,?)",
-                [(b.id, b.chapter, b.seq, b.kind, b.level, b.jp, int(b.join_prev)) for b in blocks],
+                "INSERT INTO blocks(id, chapter, seq, kind, level, jp, join_prev, sent_id) VALUES(?,?,?,?,?,?,?,?)",
+                [(b.id, b.chapter, b.seq, b.kind, b.level, b.jp, int(b.join_prev), b.sent_id) for b in blocks],
             )
             self.conn.executemany(
                 "INSERT INTO chunks(id, chapter, block_ids) VALUES(?,?,?)",
@@ -96,10 +106,20 @@ class Store:
     def chapters(self) -> list[tuple[int, str | None]]:
         return [(r["idx"], r["title"]) for r in self.conn.execute("SELECT idx, title FROM chapters ORDER BY idx")]
 
+    def chapters_full(self) -> list[dict]:
+        return [dict(r) for r in self.conn.execute("SELECT idx, title, title_en FROM chapters ORDER BY idx")]
+
+    def set_chapter_title_en(self, idx: int, title_en: str) -> None:
+        self.conn.execute("UPDATE chapters SET title_en=? WHERE idx=?", (title_en, idx))
+        self.conn.commit()
+
     def blocks(self) -> list[SBlock]:
         if self._blocks is None:
             rows = self.conn.execute("SELECT * FROM blocks ORDER BY id")
-            self._blocks = [SBlock(r["id"], r["chapter"], r["seq"], r["kind"], r["level"], r["jp"], bool(r["join_prev"])) for r in rows]
+            self._blocks = [
+                SBlock(r["id"], r["chapter"], r["seq"], r["kind"], r["level"], r["jp"], bool(r["join_prev"]), r["sent_id"] or "")
+                for r in rows
+            ]
         return self._blocks
 
     def block_map(self) -> dict[int, SBlock]:

@@ -14,13 +14,13 @@ from jlt.benchmark import chrf_score
 from jlt.chunker import build_chunks, flatten
 from jlt.config import Config, DEFAULTS, deep_merge, load_config
 from jlt.export_docx import export_bilingual_docx, export_docx, write_review_report
-from jlt.glossary import Glossary, GlossaryTerm, mine_candidates
+from jlt.glossary import Glossary, GlossaryTerm, mine_candidates, strip_honorific
 from jlt.ingest import load_document, load_text, select_chapters
 from jlt.ollama_client import ChatResult
 from jlt.parallel_glossary import build_alignment_anchors, map_jp_to_en_offset
-from jlt.pipeline import run_project
+from jlt.pipeline import run_bench, run_project
 from jlt.store import SBlock, Store
-from jlt.textutil import clean_model_output, parse_tagged, smart_typography, split_jp_sentences, split_long_text
+from jlt.textutil import clean_model_output, parse_numbered, parse_tagged, smart_typography, split_jp_sentences, split_long_text
 
 
 class TestTextAndChunking(unittest.TestCase):
@@ -30,6 +30,10 @@ class TestTextAndChunking(unittest.TestCase):
         self.assertEqual(len(parts), 2)
         self.assertTrue(parts[0].endswith("と言った。"))
         self.assertEqual(parts[1], "そして歩き出した。")
+        # claudeplan_jp2en smoke-test edge cases:
+        self.assertEqual(split_jp_sentences("「やあ。」彼は言った。「元気？」"), ["「やあ。」", "彼は言った。", "「元気？」"])
+        self.assertEqual(split_jp_sentences("「A」「B」"), ["「A」", "「B」"])
+        self.assertEqual(split_jp_sentences("終わり"), ["終わり"])
 
     def test_split_long_text_and_flatten_join_prev(self):
         para = "これは最初の文です。" * 25
@@ -39,12 +43,15 @@ class TestTextAndChunking(unittest.TestCase):
         self.assertEqual("".join(pieces), para)
 
         book = load_text(f"第一章　始まり\n\n{para}\n\n短い段落。", title="Test")
-        titles, blocks = flatten(book, hard_max_chars=80)
+        titles, blocks = flatten(book, hard_max_chars=80, sentence_mode=True)
         self.assertEqual(len(titles), 1)
         paras = [b for b in blocks if b.kind == "para"]
         self.assertFalse(paras[0].join_prev)
         self.assertTrue(paras[1].join_prev)
         self.assertFalse(paras[-1].join_prev)
+        self.assertEqual(paras[0].sent_id, "c001.p0001.s1")
+        self.assertEqual(paras[1].sent_id, "c001.p0001.s2")
+        self.assertEqual(paras[-1].sent_id, "c001.p0002.s1")
 
     def test_chunks_never_cross_chapters(self):
         text = "第一章　朝\n太陽が昇った。\n\n第二章　夜\n月が出た。"
@@ -92,7 +99,7 @@ class TestIngestion(unittest.TestCase):
             self.assertGreater(stats["paragraphs"], 100)
             self.assertGreater(stats["chars"], 50000)
 
-    def test_pdf_ingestion_synthetic(self):
+    def test_pdf_ingestion_synthetic_and_scanned_guard(self):
         import pymupdf
 
         with tempfile.TemporaryDirectory() as td:
@@ -111,6 +118,34 @@ class TestIngestion(unittest.TestCase):
             all_text = " ".join(b.text for c in book.chapters for b in c.blocks)
             self.assertNotIn("Running Header", all_text)
             self.assertIn("First sentence of body text.", all_text)
+
+            # Scanned/blank PDF with no text layer must be rejected cleanly.
+            scanned_path = Path(td) / "scanned.pdf"
+            sdoc = pymupdf.open()
+            sdoc.new_page()
+            sdoc.new_page()
+            sdoc.save(str(scanned_path))
+            sdoc.close()
+            with self.assertRaises(ValueError):
+                load_document(scanned_path)
+
+    def test_chapter_skip_and_toc_filter(self):
+        from jlt.ingest.model import Block, Book, Chapter
+
+        book = Book(
+            title="Novel",
+            author=None,
+            source="test",
+            chapters=[
+                Chapter("目次", [Block("para", "第一章 始まり 第二章 旅立ち " * 5)]),
+                Chapter("第一章　始まり", [Block("para", "静かな朝だった。" * 10)]),
+                Chapter("第二章　旅立ち", [Block("para", "風が強かった。" * 10)]),
+                Chapter("おまけ", [Block("para", "短い。")]),
+            ],
+        )
+        filtered = select_chapters(book, skip_spec="3", skip_title_regex=r"^(目次|奥付)$", min_chapter_chars=20)
+        self.assertEqual(len(filtered.chapters), 1)
+        self.assertIn("始まり", filtered.chapters[0].title or "")
 
 
 class TestGlossaryAndQA(unittest.TestCase):
@@ -194,18 +229,51 @@ class TestGlossaryAndQA(unittest.TestCase):
         bloated = "My name is Lucy Grayrat. " * 20
         self.assertIn("long", {f.code for f in qa.check(short_jp, bloated)})
 
+        # Strip honorific suffixes for glossary keys (claudeplan_jp2en)
+        self.assertEqual(strip_honorific("田中くん"), "田中")
+        self.assertEqual(strip_honorific("エミリア様"), "エミリア")
+        self.assertEqual(strip_honorific("さん"), "さん")  # never strip into empty/1-char
+
+        # Editor guardrails: quote count, numbers, glossary preservation
+        draft = '"Wait for me, Emilia!" he shouted at 3 o\'clock in the quiet hall.'
+        self.assertIsNone(qa.check_edit_guardrail(draft, '"Wait for me, Emilia!" he called out at 3 o\'clock in the quiet hall.', terms=terms))
+        self.assertIn("quote", qa.check_edit_guardrail(draft, "Wait for me, Emilia! he shouted at 3 o'clock in the quiet hall.", terms=terms))
+        self.assertIn("numbers", qa.check_edit_guardrail(draft, '"Wait for me, Emilia!" he shouted at 4 o\'clock in the quiet hall.', terms=terms))
+        self.assertIn("glossary", qa.check_edit_guardrail(draft, '"Wait for me, Anna!" he shouted at 3 o\'clock in the quiet hall.', terms=terms))
+
     def test_chrf(self):
         self.assertAlmostEqual(chrf_score(["Hello world."], ["Hello world."]), 100.0, places=3)
         self.assertGreater(chrf_score(["The cat sat on the mat."], ["The cat sat on a mat."]), 70.0)
+
+    def test_gpu_headroom_options_and_cooldown(self):
+        from jlt.config import ModelSpec
+        from jlt.ollama_client import OllamaClient
+
+        cfg = load_config("config.yaml")
+        client = OllamaClient.from_config(cfg)
+        spec = ModelSpec(alias="test", tag="qwen3:8b", num_ctx=6144)
+        opts = client._options(spec)
+        self.assertEqual(opts["num_batch"], 192)
+        self.assertIn("num_thread", opts)
+        # 80% cap on a 4.0s call -> 4.0 * 20 / 80 = 1.0s breather
+        self.assertAlmostEqual(client._compute_cooldown_s(4.0), 1.0, places=2)
+        # Capped at max_cooldown_s (3.0s)
+        self.assertAlmostEqual(client._compute_cooldown_s(40.0), 3.0, places=2)
+        # 100% disables throttling
+        client.gpu_headroom["max_gpu_pct"] = 100
+        self.assertEqual(client._compute_cooldown_s(4.0), 0.0)
+        self.assertNotIn("num_batch", client._options(spec))
 
 
 class FakeOllama:
     """Deterministic fake OllamaClient that records load/unload order and serves valid responses."""
 
-    def __init__(self):
+    def __init__(self, *, fail_first_judge: bool = False):
         self.host = "http://mock-ollama"
         self.events: list[tuple[str, str]] = []
         self.chat_calls = 0
+        self.fail_first_judge = fail_first_judge
+        self._failed_judge_once = False
 
     def version(self) -> str:
         return "0.40.18-mock"
@@ -229,7 +297,9 @@ class FakeOllama:
         self.events.append(("unload", tag))
         return True
 
-    def chat(self, spec, messages, *, temperature=0.3, fmt=None, num_predict=None, seed=None) -> ChatResult:
+    def chat(self, spec, messages, *, temperature=0.3, fmt=None, num_predict=None, seed=None, seed_bump=0) -> ChatResult:
+        import re
+
         self.chat_calls += 1
         sys_msg = messages[0]["content"] if len(messages) > 1 else ""
         user_msg = messages[-1]["content"]
@@ -238,66 +308,86 @@ class FakeOllama:
         if "book title" in user_msg.lower():
             return ChatResult(text="Dawn of the Kingdom", eval_tokens=5, eval_seconds=0.1)
 
-        # Glossary JSON
+        # Batch chapter titles translation
+        if "chapter titles:" in user_msg.lower():
+            nums = re.findall(r"^\[(\d+)\]", user_msg, re.M)
+            out = "\n".join(f"[{n}] Chapter {n}: Quiet Dawn" for n in nums)
+            return ChatResult(text=out, eval_tokens=15, eval_seconds=0.2)
+
+        # Glossary JSON (includes honorific-suffixed & hallucinated entries to test filtering!)
         if "terminology specialist" in sys_msg.lower():
-            payload = {"terms": [{"jp": "エミリア", "en": "Emilia", "kind": "person", "gender": "female", "notes": "heroine"}]}
+            payload = {
+                "terms": [
+                    {"jp": "エミリア様", "en": "Emilia", "kind": "person", "gender": "female", "notes": "heroine"},
+                    {"jp": "幻覚キャラ", "en": "Hallucination", "kind": "person", "gender": "unknown", "notes": "not in book"},
+                ]
+            }
             return ChatResult(text=json.dumps(payload), eval_tokens=20, eval_seconds=0.2)
 
-        # Judge JSON
-        if isinstance(fmt, dict) and "paragraphs" in (fmt.get("properties") or {}):
-            ids = fmt["properties"]["paragraphs"]["items"]["properties"]["id"]["enum"]
+        # Judge JSON (new sentence schema)
+        if isinstance(fmt, dict) and "sentences" in (fmt.get("properties") or {}):
+            if self.fail_first_judge and not self._failed_judge_once:
+                self._failed_judge_once = True
+                return ChatResult(text="this is not valid json", eval_tokens=5, eval_seconds=0.1)
+            count = fmt["properties"]["sentences"]["maxItems"]
             rows = []
-            for pid in ids:
+            for n in range(1, count + 1):
                 rows.append({
-                    "id": pid,
+                    "n": n,
+                    "choice": "MERGE",
                     "issues": "none",
-                    "base": "B",
-                    "final": f"Synthesized literary English for {pid} featuring Emilia in the quiet hall.",
+                    "flags": ["stiff"] if n % 2 == 0 else [],
+                    "final": f"Synthesized literary English line {n} featuring Emilia in the quiet hall.",
                 })
-            return ChatResult(text=json.dumps({"paragraphs": rows}), eval_tokens=40, eval_seconds=0.4)
+            return ChatResult(text=json.dumps({"sentences": rows}), eval_tokens=40, eval_seconds=0.4)
 
-        # Editor tagged output
-        if "senior fiction editor" in sys_msg.lower():
-            import re
-            tags = re.findall(r"\[[PH]\d+\]", user_msg.splitlines()[-1])
+        # Editor numbered output
+        if "veteran fiction editor" in sys_msg.lower():
+            nums = re.findall(r"^\[(\d+)\]", user_msg, re.M)
             out = "\n\n".join(
-                f"{t} Synthesized literary English for P{i} featuring Emilia in the quiet hall, polished."
-                for i, t in enumerate(tags, 1)
+                f"[{n}] Synthesized literary English line {n} featuring *Emilia* in the quiet hall, polished."
+                for n in nums
             )
             return ChatResult(text=out, eval_tokens=40, eval_seconds=0.4)
 
-        # TranslateGemma plain paragraph output
+        # TranslateGemma numbered output
         if spec.prompt_style == "translategemma":
             src = user_msg.split("\n\n\n", 1)[-1]
-            paras = [p for p in src.split("\n\n") if p.strip()]
-            out = "\n\n".join(f"Literal English translation {i} of Emilia's scene in the quiet hall." for i in range(1, len(paras) + 1))
+            nums = re.findall(r"^\[(\d+)\]", src, re.M)
+            if nums:
+                out = "\n".join(f"[{n}] Literal English translation {n} of Emilia's scene in the quiet hall." for n in nums)
+            else:
+                out = "Literal English translation of Emilia's scene in the quiet hall."
             return ChatResult(text=out, eval_tokens=30, eval_seconds=0.3)
 
-        # Chat translator tagged output
-        import re
-        tags = re.findall(r"\[[PH]\d+\]", user_msg.splitlines()[-1])
-        out = "\n\n".join(f"{t} Literary English translation {i} featuring Emilia in the quiet hall." for i, t in enumerate(tags, 1))
+        # Chat translator numbered output
+        nums = re.findall(r"^\[(\d+)\]", user_msg, re.M)
+        if nums:
+            out = "\n".join(f"[{n}] Literary English translation {n} featuring Emilia in the quiet hall." for n in nums)
+        else:
+            out = "Literary English translation featuring Emilia in the quiet hall."
         return ChatResult(text=out, eval_tokens=35, eval_seconds=0.3)
 
 
 class TestEndToEndMockedPipeline(unittest.TestCase):
     def test_full_pipeline_stage_major_and_resume(self):
         cfg = load_config("config.yaml")
+        cfg.section("export")["glossary_appendix"] = True
         sample_jp = (
             "第一章　静かな広間\n\n"
-            "エミリアは静かに窓の外を見つめていた。\n\n"
+            "エミリアは静かに窓の外を見つめていた。夜明けが近かった。\n\n"
             "「もうすぐ夜が明けるわね」とエミリアは呟いた。\n\n"
             "◇◇◇\n\n"
             "風がカーテンを揺らし、エミリアの銀髪が光を受けた。\n\n"
             "第二章　出発\n\n"
-            "重い扉が開き、新しい朝が始まった。"
+            "重い扉が開き、新しい朝が始まった。エミリアは深く息を吸い込み、石畳の中庭へと一歩踏み出した。"
         )
         book = load_text(sample_jp, title="夜明けの王国")
 
         with tempfile.TemporaryDirectory() as td:
             proj = Path(td) / "work" / "test_book"
             out_docx = Path(td) / "out" / "test_book.docx"
-            fake = FakeOllama()
+            fake = FakeOllama(fail_first_judge=True)
 
             with patch("jlt.pipeline.OllamaClient.from_config", return_value=fake):
                 result_path = run_project(cfg=cfg, proj_dir=proj, book=book, out_path=out_docx, bilingual=True)
@@ -308,6 +398,17 @@ class TestEndToEndMockedPipeline(unittest.TestCase):
             self.assertTrue((proj / "glossary.yaml").exists())
             self.assertTrue((proj / "review.md").exists())
 
+            # Verify glossary honorific stripping & hallucination filtering
+            gl_text = (proj / "glossary.yaml").read_text(encoding="utf-8")
+            self.assertIn("Emilia", gl_text)
+            self.assertNotIn("エミリア様", gl_text)
+            self.assertNotIn("Hallucination", gl_text)
+
+            # Verify review.md includes Judge Statistics
+            rev_text = (proj / "review.md").read_text(encoding="utf-8")
+            self.assertIn("## Judge Statistics", rev_text)
+            self.assertIn("MERGE", rev_text)
+
             # Verify stage-major lifecycle: every load is paired with unload before the next load.
             self.assertGreaterEqual(len(fake.events), 8)
             for i in range(0, len(fake.events), 2):
@@ -315,18 +416,50 @@ class TestEndToEndMockedPipeline(unittest.TestCase):
                 self.assertEqual(fake.events[i + 1][0], "unload")
                 self.assertEqual(fake.events[i][1], fake.events[i + 1][1])
 
-            # Verify DOCX content & structure
+            # Verify DOCX content, Heading 1, TOC, Glossary Appendix, italics, and scene break
             d = docx.Document(str(out_docx))
             all_paras = [p.text for p in d.paragraphs if p.text.strip()]
+            heads = [p.text for p in d.paragraphs if p.style.name == "Heading 1"]
             self.assertIn("Dawn of the Kingdom", all_paras)
-            self.assertIn("* * *", all_paras)
+            self.assertIn("Contents", all_paras)
+            self.assertTrue(any("Chapter 1" in h for h in heads))
+            self.assertIn("Glossary", heads)
+            self.assertTrue(any("*   *   *" in p for p in all_paras))
             self.assertTrue(any("polished" in p for p in all_paras))
+            self.assertTrue(any(r.italic for p in d.paragraphs for r in p.runs))
 
             # Verify resume does zero redundant Ollama calls!
             calls_before = fake.chat_calls
             with patch("jlt.pipeline.OllamaClient.from_config", return_value=fake):
                 run_project(cfg=cfg, proj_dir=proj, book=None, out_path=out_docx)
             self.assertEqual(fake.chat_calls, calls_before)
+
+    def test_adjacent_stage_model_reuse_and_bench(self):
+        cfg = load_config("config.yaml")
+        # Configure Translator 2 and Judge to share the exact same model alias so VRAM is reused!
+        cfg.translators[-1].model = cfg.model(cfg.section("judge")["model"])
+        sample_jp = "第一章　朝\n\nエミリアは静かに窓の外を見つめていた。"
+        book = load_text(sample_jp, title="再利用テスト")
+
+        with tempfile.TemporaryDirectory() as td:
+            proj = Path(td) / "work" / "reuse_test"
+            out_docx = Path(td) / "out" / "reuse_test.docx"
+            fake = FakeOllama()
+            with patch("jlt.pipeline.OllamaClient.from_config", return_value=fake):
+                run_project(cfg=cfg, proj_dir=proj, book=book, out_path=out_docx)
+
+            # Because Translator 2 and Judge shared judge14b, judge14b should NOT be reloaded between them!
+            judge_tag = cfg.model(cfg.section("judge")["model"]).tag
+            loads_of_judge = [ev for ev in fake.events if ev == ("load", judge_tag)]
+            # Once for Glossary, once for T2+Judge combined = 2 loads (not 3!)
+            self.assertEqual(len(loads_of_judge), 2)
+
+            # Verify Stage 0 GPU hardware validation (`bench`)
+            fake_bench = FakeOllama()
+            with patch("jlt.pipeline.OllamaClient.from_config", return_value=fake_bench):
+                rc = run_bench(cfg)
+            self.assertEqual(rc, 0)
+            self.assertGreaterEqual(fake_bench.chat_calls, 3)
 
     def test_detailed_ui_logs_and_total_eta_events(self):
         import io
