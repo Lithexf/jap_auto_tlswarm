@@ -63,6 +63,299 @@ internal sealed class SimpleBar : Control
     }
 }
 
+internal sealed class PipelineStrip : Control
+{
+    private sealed class StepNode
+    {
+        public required string Key { get; init; }
+        public required int Index { get; init; }
+        public required string Title { get; init; }
+        public required string IdleSub { get; init; }
+        public required string Description { get; init; }
+        public string State { get; set; } = "waiting"; // waiting | running | done | skipped
+        public string? Note { get; set; }
+        public double ProgressPct { get; set; }
+    }
+
+    private readonly List<StepNode> _steps = new();
+    private readonly List<Rectangle> _nodeRects = new();
+    private readonly Font _fontTitle = new("Segoe UI", 8.25f, FontStyle.Bold);
+    private readonly Font _fontSub = new("Segoe UI", 7.25f, FontStyle.Bold);
+    private readonly Font _fontSubMuted = new("Segoe UI", 7.25f, FontStyle.Regular);
+    private ToolTip? _toolTip;
+    private int _hoverIdx = -1;
+
+    public PipelineStrip()
+    {
+        SetStyle(ControlStyles.AllPaintingInWmPaint | ControlStyles.UserPaint | ControlStyles.OptimizedDoubleBuffer | ControlStyles.ResizeRedraw, true);
+        Height = 44;
+        MinimumSize = new Size(200, 36);
+        BackColor = SystemColors.Control;
+    }
+
+    public void AttachToolTip(ToolTip tip) => _toolTip = tip;
+
+    public void SetStages(IEnumerable<string> stageKeys)
+    {
+        _steps.Clear();
+        int idx = 1;
+        foreach (var key in stageKeys)
+        {
+            var (title, idleSub, desc) = StageMeta(key);
+            _steps.Add(new StepNode
+            {
+                Key = key,
+                Index = idx++,
+                Title = title,
+                IdleSub = idleSub,
+                Description = desc
+            });
+        }
+        _hoverIdx = -1;
+        Invalidate();
+    }
+
+    public void SetStepState(string stageKey, string state, string? note = null)
+    {
+        foreach (var st in _steps)
+        {
+            if (!string.Equals(st.Key, stageKey, StringComparison.OrdinalIgnoreCase)) continue;
+            st.State = state;
+            st.Note = note;
+            if (state == "done") st.ProgressPct = 100.0;
+            else if (state is "waiting" or "skipped") st.ProgressPct = 0.0;
+        }
+        Invalidate();
+    }
+
+    public void SetStepProgress(string stageKey, double pct)
+    {
+        foreach (var st in _steps)
+        {
+            if (!string.Equals(st.Key, stageKey, StringComparison.OrdinalIgnoreCase)) continue;
+            var clamped = Math.Clamp(pct, 0.0, 100.0);
+            if (Math.Abs(clamped - st.ProgressPct) >= 0.5)
+            {
+                st.ProgressPct = clamped;
+                Invalidate();
+            }
+        }
+    }
+
+    private static (string Title, string IdleSub, string Description) StageMeta(string key) => key switch
+    {
+        "Glossary Mining" => ("Glossary", "WAITING", "Extracts character names, readings & series terms (Qwen 3.5 9B + offline JP dict + KB)"),
+        "Translate (fidelity)" => ("T1 · Fidelity", "WAITING", "Translator 1 (TranslateGemma 12B) — strict semantic fidelity draft"),
+        "Translate (literary)" => ("T2 · Literary", "WAITING", "Translator 2 (Shisa Qwen3 8B) — natural literary prose draft"),
+        "Translate (balanced)" => ("T3 · Balanced", "AUTO STANDBY", "Translator 3 (Qwen 3.5 9B) — selective tiebreaker; engages only when T1 & T2 disagree or QA flags fire"),
+        "Judge & Synthesize" => ("Judge · Merge", "WAITING", "Judge (Shisa Phi-4 14B) — deterministic QA + blind candidate synthesis & repair"),
+        "Editorial Pass" => ("Editor · Polish", "WAITING", "Editor (Gemma 4 12B) — chapter-window diff-only polish for natural rhythm & flow"),
+        "GPU Bench" => ("GPU Bench", "WAITING", "Validates VRAM residency and token speed across all configured models"),
+        _ => (key, "WAITING", key)
+    };
+
+    protected override void OnMouseMove(MouseEventArgs e)
+    {
+        base.OnMouseMove(e);
+        int found = -1;
+        for (int i = 0; i < _nodeRects.Count; i++)
+        {
+            if (_nodeRects[i].Contains(e.Location))
+            {
+                found = i;
+                break;
+            }
+        }
+        if (found != _hoverIdx)
+        {
+            _hoverIdx = found;
+            if (_toolTip != null)
+            {
+                if (found >= 0 && found < _steps.Count)
+                {
+                    var st = _steps[found];
+                    string stateText = st.State switch
+                    {
+                        "running" => string.IsNullOrWhiteSpace(st.Note) ? $"Engaged ({st.ProgressPct:F0}%)" : $"Engaged — {st.Note}",
+                        "done" => "Completed",
+                        "skipped" => string.IsNullOrWhiteSpace(st.Note) ? "Skipped" : $"Skipped — {st.Note}",
+                        _ => st.IdleSub == "AUTO STANDBY" ? "Auto Standby (engages if T1 & T2 disagree)" : "Waiting"
+                    };
+                    _toolTip.SetToolTip(this, $"{st.Index}. {st.Title}  |  {stateText}\n{st.Description}");
+                }
+                else
+                {
+                    _toolTip.SetToolTip(this, "");
+                }
+            }
+        }
+    }
+
+    protected override void OnMouseLeave(EventArgs e)
+    {
+        base.OnMouseLeave(e);
+        _hoverIdx = -1;
+    }
+
+    protected override void OnPaint(PaintEventArgs e)
+    {
+        var g = e.Graphics;
+        g.SmoothingMode = SmoothingMode.AntiAlias;
+        g.Clear(BackColor);
+
+        int n = _steps.Count;
+        _nodeRects.Clear();
+        if (n == 0 || Width < 60 || Height < 24) return;
+
+        int padX = 4;
+        int padY = 2;
+        int availW = Math.Max(60, Width - padX * 2);
+        int nodeH = Math.Max(30, Height - padY * 2);
+
+        // Scale connector gaps & node widths cleanly with window width, centered horizontally.
+        int gap = n > 1 ? Math.Clamp(availW / (n * 7), 16, 34) : 0;
+        int maxNodeW = n == 1 ? 260 : 196;
+        int nodeW = Math.Clamp((availW - gap * Math.Max(0, n - 1)) / n, 72, maxNodeW);
+        int totalW = nodeW * n + gap * Math.Max(0, n - 1);
+        int startX = Math.Max(padX, (Width - totalW) / 2);
+        int y = (Height - nodeH) / 2;
+
+        for (int i = 0; i < n; i++)
+        {
+            int x = startX + i * (nodeW + gap);
+            _nodeRects.Add(new Rectangle(x, y, nodeW, nodeH));
+        }
+
+        // Draw crisp horizontal arrow connectors between steps.
+        int midY = y + nodeH / 2;
+        for (int i = 0; i < n - 1; i++)
+        {
+            var prev = _steps[i];
+            Color connColor = prev.State switch
+            {
+                "done" => Color.FromArgb(46, 152, 76),
+                "skipped" => Color.FromArgb(198, 140, 28),
+                "running" => Color.FromArgb(30, 114, 214),
+                _ => Color.FromArgb(178, 186, 196)
+            };
+
+            int x1 = _nodeRects[i].Right + 2;
+            int x2 = _nodeRects[i + 1].Left - 2;
+            int arrowTip = x2;
+            int arrowW = Math.Min(6, Math.Max(4, (x2 - x1) / 3));
+            int lineEnd = Math.Max(x1, arrowTip - arrowW);
+
+            using var pen = new Pen(connColor, prev.State == "waiting" ? 1.5f : 2f);
+            g.DrawLine(pen, x1, midY, lineEnd, midY);
+
+            using var br = new SolidBrush(connColor);
+            var tri = new[]
+            {
+                new Point(arrowTip, midY),
+                new Point(arrowTip - arrowW, midY - 4),
+                new Point(arrowTip - arrowW, midY + 4)
+            };
+            g.FillPolygon(br, tri);
+        }
+
+        // Draw each step card (classic crisp 1px border + 3px colored top bar + centered title & status).
+        for (int i = 0; i < n; i++)
+        {
+            var st = _steps[i];
+            var rect = _nodeRects[i];
+
+            (Color bg, Color border, Color accent, Color titleFg, Color subFg, string subText, bool boldSub) = st.State switch
+            {
+                "running" => (
+                    Color.FromArgb(236, 245, 255),
+                    Color.FromArgb(24, 110, 212),
+                    Color.FromArgb(24, 110, 212),
+                    Color.FromArgb(14, 66, 138),
+                    Color.FromArgb(20, 94, 192),
+                    st.ProgressPct > 0.5 ? $"● ENGAGED · {st.ProgressPct:F0}%" : "● ENGAGED",
+                    true
+                ),
+                "done" => (
+                    Color.FromArgb(235, 248, 239),
+                    Color.FromArgb(72, 166, 98),
+                    Color.FromArgb(34, 158, 72),
+                    Color.FromArgb(20, 92, 42),
+                    Color.FromArgb(28, 118, 52),
+                    "✓ DONE",
+                    true
+                ),
+                "skipped" => (
+                    Color.FromArgb(253, 246, 228),
+                    Color.FromArgb(212, 160, 56),
+                    Color.FromArgb(204, 138, 24),
+                    Color.FromArgb(124, 78, 10),
+                    Color.FromArgb(148, 92, 14),
+                    "↷ SKIPPED",
+                    true
+                ),
+                _ => (
+                    Color.FromArgb(246, 247, 249),
+                    Color.FromArgb(190, 197, 206),
+                    st.IdleSub == "AUTO STANDBY" ? Color.FromArgb(160, 172, 188) : Color.FromArgb(196, 203, 212),
+                    Color.FromArgb(52, 58, 68),
+                    Color.FromArgb(110, 118, 128),
+                    st.IdleSub,
+                    false
+                )
+            };
+
+            g.SmoothingMode = SmoothingMode.None;
+            using (var bgBrush = new SolidBrush(bg))
+                g.FillRectangle(bgBrush, rect);
+
+            // Top 3px status accent bar
+            var accentRect = new Rectangle(rect.X + 1, rect.Y + 1, Math.Max(1, rect.Width - 2), 3);
+            using (var accBrush = new SolidBrush(accent))
+                g.FillRectangle(accBrush, accentRect);
+
+            // Subtle bottom 2px live progress fill on the actively engaged step
+            if (st.State == "running" && st.ProgressPct > 0)
+            {
+                int fillW = (int)Math.Round(Math.Max(0, rect.Width - 2) * (st.ProgressPct / 100.0));
+                if (fillW > 0)
+                {
+                    using var progBrush = new SolidBrush(Color.FromArgb(40, 128, 224));
+                    g.FillRectangle(progBrush, rect.X + 1, rect.Bottom - 3, fillW, 2);
+                }
+            }
+
+            // Crisp border (slightly thicker on active step)
+            using (var borderPen = new Pen(border, st.State == "running" ? 1.5f : 1f))
+                g.DrawRectangle(borderPen, rect.X, rect.Y, rect.Width - 1, rect.Height - 1);
+
+            // Centered 2-line text layout
+            int innerTop = rect.Y + 4;
+            int innerH = Math.Max(20, rect.Height - 6);
+            int titleH = (int)(innerH * 0.56);
+            var titleRect = new Rectangle(rect.X + 3, innerTop, Math.Max(10, rect.Width - 6), titleH);
+            var subRect = new Rectangle(rect.X + 3, innerTop + titleH - 1, Math.Max(10, rect.Width - 6), innerH - titleH);
+
+            string titleText = n > 1 ? $"{st.Index}. {st.Title}" : st.Title;
+            TextRenderer.DrawText(g, titleText, _fontTitle, titleRect, titleFg,
+                TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.SingleLine | TextFormatFlags.EndEllipsis);
+
+            TextRenderer.DrawText(g, subText, boldSub ? _fontSub : _fontSubMuted, subRect, subFg,
+                TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.SingleLine | TextFormatFlags.EndEllipsis);
+        }
+    }
+
+    protected override void Dispose(bool disposing)
+    {
+        if (disposing)
+        {
+            _fontTitle.Dispose();
+            _fontSub.Dispose();
+            _fontSubMuted.Dispose();
+        }
+        base.Dispose(disposing);
+    }
+}
+
 public sealed class MainForm : Form
 {
     private static readonly string[] SupportedExts = [".epub", ".pdf", ".txt", ".md"];
@@ -96,10 +389,14 @@ public sealed class MainForm : Form
     private Panel _topHost = null!;
     private Panel _pnlTopBar = null!;
     private FlowLayoutPanel _topRightFlow = null!;
-    private GroupBox _grpTelemetry = null!;
-    private GroupBox _grpInput = null!;
-    private FlowLayoutPanel _inputBarFlow = null!;
+    private GroupBox _grpLoad = null!;
+    private GroupBox _grpSettings = null!;
+    private FlowLayoutPanel _settingsFlow = null!;
+    private FlowLayoutPanel _actionFlow = null!;
     private GroupBox _grpProgress = null!;
+    private GroupBox _grpInstruments = null!;
+    private TableLayoutPanel _instrumentGrid = null!;
+    private TableLayoutPanel _hwGrid = null!;
     private readonly SplitContainer _splitMain = new();
     private GroupBox _grpOutputs = null!;
     private GroupBox _grpLogs = null!;
@@ -115,6 +412,9 @@ public sealed class MainForm : Form
     private readonly Font _fontSmallBold = new("Segoe UI", 8.5f, FontStyle.Bold);
     private readonly Font _fontDropTitle = new("Segoe UI", 9.5f, FontStyle.Bold);
     private readonly Font _fontStartBtn = new("Segoe UI", 9.5f, FontStyle.Bold);
+    private readonly Font _fontGaugeTitle = new("Segoe UI", 7.25f, FontStyle.Bold);
+    private readonly Font _fontGaugeValue = new("Consolas", 10.5f, FontStyle.Bold);
+    private readonly Font _fontGaugeSub = new("Segoe UI", 7.5f);
     private readonly Font _fontMonoBold = new("Consolas", 8.75f, FontStyle.Bold);
     private readonly Font _fontMono = new("Consolas", 8.5f);
 
@@ -177,14 +477,25 @@ public sealed class MainForm : Form
     private readonly ComboBox _cmbTimeLimit = new();
 
     // Progress & Active Step Indicator
-    private readonly FlowLayoutPanel _stepStrip = new();
-    private readonly List<(string StageKey, Label Pill)> _stepLabels = new();
+    private readonly PipelineStrip _stepStrip = new();
     private readonly Label _lblStage = new();
     private readonly Label _lblModel = new();
     private readonly SimpleBar _barOverall = new();
     private readonly SimpleBar _barStage = new();
-    private readonly Label _lblTotalTime = new();
-    private readonly Label _lblMetrics = new();
+
+    // Instruments Panel Readouts
+    private readonly Label _lblValTotalElapsed = new();
+    private readonly Label _lblSubTotalElapsed = new();
+    private readonly Label _lblValEtr = new();
+    private readonly Label _lblSubEtr = new();
+    private readonly Label _lblValStageElapsed = new();
+    private readonly Label _lblSubStageElapsed = new();
+    private readonly Label _lblValStageEta = new();
+    private readonly Label _lblSubStageEta = new();
+    private readonly Label _lblValChunks = new();
+    private readonly Label _lblSubChunks = new();
+    private readonly Label _lblValSpeed = new();
+    private readonly Label _lblSubSpeed = new();
     private readonly Label _lblLearned = new();
 
     // Logs
@@ -272,6 +583,9 @@ public sealed class MainForm : Form
             _fontSmallBold.Dispose();
             _fontDropTitle.Dispose();
             _fontStartBtn.Dispose();
+            _fontGaugeTitle.Dispose();
+            _fontGaugeValue.Dispose();
+            _fontGaugeSub.Dispose();
             _fontMonoBold.Dispose();
             _fontMono.Dispose();
         };
@@ -380,43 +694,53 @@ public sealed class MainForm : Form
         int availTotalH = Math.Max(200, _container.ClientSize.Height - _container.Padding.Vertical);
         int contentW = Math.Max(300, _container.ClientSize.Width - _container.Padding.Horizontal);
         int groupInnerW = Math.Max(260, contentW - S(18));
-        int gbHeader = TextRenderer.MeasureText("Ag", _fontNormal).Height + S(6);
+        int gbHeader = TextRenderer.MeasureText("Ag", _fontNormal).Height + S(5);
         int lineH = TextRenderer.MeasureText("Ag", _fontNormal).Height;
         int monoH = TextRenderer.MeasureText("Ag", _fontMono).Height;
-        bool tightH = ClientSize.Height < S(650);
-        int barH = Math.Max(tightH ? S(16) : S(18), lineH + 2);
+        bool tightH = ClientSize.Height < S(660);
+        int barH = Math.Max(tightH ? S(16) : S(18), lineH + 1);
 
-        // 1. Top Bar (Ollama status on left + wrapping action bar on right)
+        // Top utility strip (Ollama status + Check / Bench / config.yaml)
         int statusW = _lblOllamaStatus.PreferredWidth + S(10);
-        int rightAvail = Math.Max(220, contentW - statusW);
+        int rightAvail = Math.Max(180, contentW - statusW);
         int topFlowH = MeasureFlowHeight(_topRightFlow, rightAvail);
-        _pnlTopBar.Height = Math.Max(S(28), topFlowH + S(2));
+        _pnlTopBar.Height = Math.Max(S(26), topFlowH + S(2));
 
-        // 2. System Usage
+        // 1. Load Book (Drag & Drop at the very top)
+        int dropH = tightH ? S(34) : S(40);
+        _dropPanel.Height = dropH;
+        _grpLoad.Height = gbHeader + dropH + S(8);
+
+        // 2. Settings & Actions (all settings grouped together + Start/Glossary/Stop row)
+        int settingsFlowH = MeasureFlowHeight(_settingsFlow, groupInnerW);
+        _settingsFlow.Height = settingsFlowH;
+        int actionFlowH = MeasureFlowHeight(_actionFlow, groupInnerW);
+        _actionFlow.Height = actionFlowH;
+        _grpSettings.Height = gbHeader + settingsFlowH + actionFlowH + S(12);
+
+        // 3. Pipeline Progress (always-visible centered 6-stage strip + status + 2 progress bars)
+        int stepH = tightH ? S(40) : S(44);
+        _stepStrip.Height = stepH;
+        _barOverall.Height = barH;
+        _barStage.Height = barH;
+        _grpProgress.Height = gbHeader + stepH + (lineH + S(2)) + (barH + S(4)) * 2 + S(6);
+
+        // 4. Instruments & System Monitor (6-tile gauges + Learned strip + CPU/RAM/GPU/VRAM)
+        int gaugeH = tightH ? S(44) : S(50);
+        _instrumentGrid.Height = gaugeH;
+        _lblLearned.Height = monoH + S(4);
         _barCpu.Height = barH;
         _barRam.Height = barH;
         _barGpu.Height = barH;
         _barVram.Height = barH;
-        _grpTelemetry.Height = gbHeader + lineH + barH + S(10);
-
-        // 3. Input File (compact drop zone + wrapping options bar)
-        int dropH = tightH ? S(34) : S(46);
-        _dropPanel.Height = dropH;
-        int inputFlowH = MeasureFlowHeight(_inputBarFlow, groupInnerW);
-        _inputBarFlow.Height = inputFlowH;
-        _grpInput.Height = gbHeader + dropH + inputFlowH + S(10);
-
-        // 4. Translation Progress
-        int stepH = MeasureFlowHeight(_stepStrip, groupInnerW);
-        _stepStrip.Height = stepH;
-        _barOverall.Height = barH;
-        _barStage.Height = barH;
-        _grpProgress.Height = gbHeader + stepH + (lineH + S(2)) + (barH + S(4)) * 2 + (monoH + S(2)) * 3 + S(8);
+        int hwH = lineH + barH + S(4);
+        _hwGrid.Height = hwH;
+        _grpInstruments.Height = gbHeader + gaugeH + _lblLearned.Height + hwH + S(10);
 
         // Always reserve generous space for Live Logs + Output Files so Outputs is NEVER cut off.
-        int naturalTopH = _pnlTopBar.Height + _grpTelemetry.Height + _grpInput.Height + _grpProgress.Height;
-        int minSplitH = Math.Min(S(240), Math.Max(S(215), (int)(availTotalH * 0.42)));
-        int maxTopH = Math.Max(S(160), availTotalH - minSplitH);
+        int naturalTopH = _pnlTopBar.Height + _grpLoad.Height + _grpSettings.Height + _grpProgress.Height + _grpInstruments.Height;
+        int minSplitH = Math.Min(S(235), Math.Max(S(210), (int)(availTotalH * 0.38)));
+        int maxTopH = Math.Max(S(180), availTotalH - minSplitH);
         bool needScroll = naturalTopH > maxTopH;
         _topHost.AutoScroll = needScroll;
         _topHost.Height = Math.Min(naturalTopH, maxTopH);
@@ -510,16 +834,35 @@ public sealed class MainForm : Form
                 issues.Add($"{name} clipped outside form {client.Width}x{client.Height}: rect=({r.Left},{r.Top},{r.Right},{r.Bottom})");
         }
 
-        CheckControlInside("TopBar/TimeLimit", _cmbTimeLimit, 50, 18);
-        CheckControlInside("TopBar/GpuCap", _cmbGpuCap, 80, 18);
-        CheckControlInside("Telemetry/CpuBar", _barCpu, 40, 14);
-        CheckControlInside("Telemetry/RamBar", _barRam, 40, 14);
-        CheckControlInside("Telemetry/GpuBar", _barGpu, 40, 14);
-        CheckControlInside("Telemetry/VramBar", _barVram, 40, 14);
-        CheckControlInside("Input/StartBtn", _btnStart, 110, 24);
-        CheckControlInside("Input/StopBtn", _btnStop, 40, 20);
-        if (_lblLearned.Width < 150 || _lblLearned.Height < 12)
-            issues.Add($"Progress/LearnedLabel too small: {_lblLearned.Width}x{_lblLearned.Height}");
+        void CheckSize(string name, Control c, int minW = 20, int minH = 14)
+        {
+            if (c.Width < minW || c.Height < minH)
+                issues.Add($"{name} too small: {c.Width}x{c.Height} (min {minW}x{minH})");
+        }
+
+        CheckControlInside("Load/DropPanel", _dropPanel, 200, 30);
+        CheckControlInside("Settings/TimeLimit", _cmbTimeLimit, 50, 18);
+        CheckControlInside("Settings/GpuCap", _cmbGpuCap, 80, 18);
+        CheckControlInside("Settings/StartBtn", _btnStart, 110, 24);
+        CheckControlInside("Settings/StopBtn", _btnStop, 60, 24);
+        CheckSize("Progress/PipelineStrip", _stepStrip, 300, 36);
+        CheckSize("Instruments/TotalElapsed", _lblValTotalElapsed, 45, 14);
+        CheckSize("Instruments/Etr", _lblValEtr, 45, 14);
+        CheckSize("Instruments/StageElapsed", _lblValStageElapsed, 45, 14);
+        CheckSize("Instruments/StageEta", _lblValStageEta, 45, 14);
+        CheckSize("Instruments/Chunks", _lblValChunks, 45, 14);
+        CheckSize("Instruments/Speed", _lblValSpeed, 45, 14);
+        CheckSize("Instruments/LearnedLabel", _lblLearned, 150, 12);
+        CheckSize("Instruments/CpuBar", _barCpu, 40, 14);
+        CheckSize("Instruments/RamBar", _barRam, 40, 14);
+        CheckSize("Instruments/GpuBar", _barGpu, 40, 14);
+        CheckSize("Instruments/VramBar", _barVram, 40, 14);
+        if (!_topHost.AutoScroll)
+        {
+            CheckControlInside("Instruments/Group", _grpInstruments, 200, 80);
+            CheckControlInside("Instruments/CpuBar", _barCpu, 40, 14);
+            CheckControlInside("Instruments/VramBar", _barVram, 40, 14);
+        }
         CheckControlInside("LogsGroup", _grpLogs, 200, 75);
         CheckControlInside("LogsBox", _rtbLogs, 200, 36);
         CheckControlInside("OutputsGroup", _grpOutputs, 200, 90);
@@ -599,24 +942,28 @@ public sealed class MainForm : Form
         _splitMain.Panel2.Controls.Add(_grpOutputs);
 
         _pnlTopBar = (Panel)BuildTopBar();
-        _grpTelemetry = (GroupBox)BuildTelemetryGroup();
-        _grpInput = (GroupBox)BuildInputGroup();
+        _grpLoad = (GroupBox)BuildLoadGroup();
+        _grpSettings = (GroupBox)BuildSettingsGroup();
         _grpProgress = (GroupBox)BuildProgressGroup();
+        _grpInstruments = (GroupBox)BuildInstrumentsGroup();
 
         _pnlTopBar.Dock = DockStyle.Top;
-        _grpTelemetry.Dock = DockStyle.Top;
-        _grpInput.Dock = DockStyle.Top;
+        _grpLoad.Dock = DockStyle.Top;
+        _grpSettings.Dock = DockStyle.Top;
         _grpProgress.Dock = DockStyle.Top;
+        _grpInstruments.Dock = DockStyle.Top;
 
         _topHost = new Panel
         {
             Dock = DockStyle.Top,
             AutoScroll = false
         };
-        // Top-most docked control added last in WinForms z-order.
+        // Top-most docked control added last in WinForms z-order:
+        // Visual order: TopBar -> 1. Load Book -> 2. Settings & Actions -> 3. Pipeline Progress -> 4. Instruments & System Monitor
+        _topHost.Controls.Add(_grpInstruments);
         _topHost.Controls.Add(_grpProgress);
-        _topHost.Controls.Add(_grpInput);
-        _topHost.Controls.Add(_grpTelemetry);
+        _topHost.Controls.Add(_grpSettings);
+        _topHost.Controls.Add(_grpLoad);
         _topHost.Controls.Add(_pnlTopBar);
 
         _container.Controls.Add(_splitMain);
@@ -627,7 +974,7 @@ public sealed class MainForm : Form
 
     private Control BuildTopBar()
     {
-        var panel = new Panel { Height = 32, Padding = new Padding(0, 0, 0, 2) };
+        var panel = new Panel { Height = 28, Padding = new Padding(0, 0, 0, 2) };
 
         _lblOllamaStatus.Text = "Ollama: checking...";
         _lblOllamaStatus.AutoSize = true;
@@ -644,130 +991,34 @@ public sealed class MainForm : Form
             Padding = new Padding(0)
         };
 
-        var lblLimit = new Label { Text = "Time:", AutoSize = true, Margin = new Padding(3, 6, 2, 2) };
-        _cmbTimeLimit.DropDownStyle = ComboBoxStyle.DropDown;
-        _cmbTimeLimit.Width = 78;
-        _cmbTimeLimit.Margin = new Padding(1, 2, 5, 2);
-        _cmbTimeLimit.Items.AddRange(new object[]
-        {
-            "Unlimited",
-            "0.5h (30m)",
-            "1h",
-            "2h",
-            "3h",
-            "4h",
-            "6h",
-            "8h"
-        });
-        _cmbTimeLimit.SelectedIndex = 0;
-
-        var lblCap = new Label { Text = "GPU:", AutoSize = true, Margin = new Padding(3, 6, 2, 2) };
-        _cmbGpuCap.DropDownStyle = ComboBoxStyle.DropDownList;
-        _cmbGpuCap.Width = 118;
-        _cmbGpuCap.Margin = new Padding(1, 2, 5, 2);
-        _cmbGpuCap.Items.AddRange(new object[]
-        {
-            new GpuCapChoice("65% (Ultra Smooth)", 65),
-            new GpuCapChoice("80% (Balanced)", 80),
-            new GpuCapChoice("90% (Fast)", 90),
-            new GpuCapChoice("100% (Max Speed)", 100)
-        });
-        _cmbGpuCap.SelectedIndex = 1; // Default: 80% (leaves display & browser headroom)
-
-        var btnCheck = new Button { Text = "Check Ollama", AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink, Padding = new Padding(5, 1, 5, 1), Margin = new Padding(3, 1, 3, 2) };
+        var btnCheck = new Button { Text = "Check Ollama", AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink, Padding = new Padding(6, 1, 6, 1), Margin = new Padding(3, 1, 3, 1) };
         btnCheck.Click += async (_, _) => await RefreshOllamaStatusAsync();
 
         _btnBench.Text = "GPU Bench";
         _btnBench.AutoSize = true;
         _btnBench.AutoSizeMode = AutoSizeMode.GrowAndShrink;
-        _btnBench.Padding = new Padding(5, 1, 5, 1);
-        _btnBench.Margin = new Padding(3, 1, 3, 2);
+        _btnBench.Padding = new Padding(6, 1, 6, 1);
+        _btnBench.Margin = new Padding(3, 1, 3, 1);
         _btnBench.Click += (_, _) => LaunchBench();
 
-        var btnConfig = new Button { Text = "config.yaml", AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink, Padding = new Padding(5, 1, 5, 1), Margin = new Padding(3, 1, 0, 2) };
+        var btnConfig = new Button { Text = "config.yaml", AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink, Padding = new Padding(6, 1, 6, 1), Margin = new Padding(3, 1, 0, 1) };
         btnConfig.Click += (_, _) => OpenPath(Path.Combine(_bridge.RepoRoot, "config.yaml"));
 
-        // RightToLeft flow: rightmost controls first -> visual order: Time Limit | GPU Cap | Check Ollama | GPU Bench | config.yaml
+        // RightToLeft flow: rightmost controls first -> visual order: Check Ollama | GPU Bench | config.yaml
         _topRightFlow.Controls.Add(btnConfig);
         _topRightFlow.Controls.Add(_btnBench);
         _topRightFlow.Controls.Add(btnCheck);
-        _topRightFlow.Controls.Add(_cmbGpuCap);
-        _topRightFlow.Controls.Add(lblCap);
-        _topRightFlow.Controls.Add(_cmbTimeLimit);
-        _topRightFlow.Controls.Add(lblLimit);
 
-        // Fill first, then Left so Left claims its width cleanly.
         panel.Controls.Add(_topRightFlow);
         panel.Controls.Add(_lblOllamaStatus);
         return panel;
     }
 
-    private Control BuildTelemetryGroup()
+    private Control BuildLoadGroup()
     {
-        var box = new GroupBox { Text = "System Usage", Height = 64, Padding = new Padding(8, 2, 8, 5) };
-        var grid = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 5, RowCount = 2 };
-        grid.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 16)); // CPU
-        grid.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 23)); // RAM
-        grid.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 16)); // GPU
-        grid.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 26)); // VRAM
-        grid.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 19)); // GPU Name
-        grid.RowStyles.Add(new RowStyle(SizeType.Percent, 48));
-        grid.RowStyles.Add(new RowStyle(SizeType.Percent, 52));
+        var box = new GroupBox { Text = "1. Load Book", Height = 64, Padding = new Padding(8, 2, 8, 5) };
 
-        _lblCpuText.Text = "CPU: -";
-        _lblCpuText.Dock = DockStyle.Fill;
-        _lblCpuText.AutoEllipsis = true;
-        _lblRamText.Text = "RAM: -";
-        _lblRamText.Dock = DockStyle.Fill;
-        _lblRamText.AutoEllipsis = true;
-        _lblGpuText.Text = "GPU: -";
-        _lblGpuText.Dock = DockStyle.Fill;
-        _lblGpuText.AutoEllipsis = true;
-        _lblVramText.Text = "VRAM: -";
-        _lblVramText.Dock = DockStyle.Fill;
-        _lblVramText.AutoEllipsis = true;
-
-        _lblGpuName.Text = "";
-        _lblGpuName.Dock = DockStyle.Fill;
-        _lblGpuName.ForeColor = SystemColors.GrayText;
-        _lblGpuName.TextAlign = ContentAlignment.MiddleRight;
-        _lblGpuName.AutoEllipsis = true;
-
-        _barCpu.Dock = DockStyle.Fill;
-        _barCpu.Font = _fontSmall;
-        _barCpu.Margin = new Padding(0, 1, 8, 1);
-        _barRam.Dock = DockStyle.Fill;
-        _barRam.Font = _fontSmall;
-        _barRam.Margin = new Padding(0, 1, 8, 1);
-        _barGpu.Dock = DockStyle.Fill;
-        _barGpu.Font = _fontSmall;
-        _barGpu.Margin = new Padding(0, 1, 8, 1);
-        _barVram.Dock = DockStyle.Fill;
-        _barVram.Font = _fontSmall;
-        _barVram.Margin = new Padding(0, 1, 8, 1);
-
-        grid.Controls.Add(_lblCpuText, 0, 0);
-        grid.Controls.Add(_lblRamText, 1, 0);
-        grid.Controls.Add(_lblGpuText, 2, 0);
-        grid.Controls.Add(_lblVramText, 3, 0);
-        grid.Controls.Add(_lblGpuName, 4, 0);
-        grid.SetRowSpan(_lblGpuName, 2);
-
-        grid.Controls.Add(_barCpu, 0, 1);
-        grid.Controls.Add(_barRam, 1, 1);
-        grid.Controls.Add(_barGpu, 2, 1);
-        grid.Controls.Add(_barVram, 3, 1);
-
-        box.Controls.Add(grid);
-        return box;
-    }
-
-    private Control BuildInputGroup()
-    {
-        var box = new GroupBox { Text = "Input File", Height = 112, Padding = new Padding(8, 2, 8, 5) };
-
-        _dropPanel.Dock = DockStyle.Top;
-        _dropPanel.Height = 50;
+        _dropPanel.Dock = DockStyle.Fill;
         _dropPanel.AllowDrop = true;
         _dropPanel.Cursor = Cursors.Hand;
         _dropPanel.BackColor = Color.White;
@@ -783,11 +1034,11 @@ public sealed class MainForm : Form
             ColumnCount = 1,
             RowCount = 2,
             BackColor = Color.Transparent,
-            Padding = new Padding(8, 3, 8, 3)
+            Padding = new Padding(8, 2, 8, 2)
         };
         dropLayout.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
-        dropLayout.RowStyles.Add(new RowStyle(SizeType.Percent, 55));
-        dropLayout.RowStyles.Add(new RowStyle(SizeType.Percent, 45));
+        dropLayout.RowStyles.Add(new RowStyle(SizeType.Percent, 54));
+        dropLayout.RowStyles.Add(new RowStyle(SizeType.Percent, 46));
         dropLayout.Click += (_, _) => BrowseForInputFile();
 
         _lblDropTitle.Text = "Drop a Japanese .epub, .pdf, or .txt file here (or click to browse)";
@@ -808,7 +1059,93 @@ public sealed class MainForm : Form
         dropLayout.Controls.Add(_lblDropSub, 0, 1);
         _dropPanel.Controls.Add(dropLayout);
 
-        _inputBarFlow = new FlowLayoutPanel
+        box.Controls.Add(_dropPanel);
+        return box;
+    }
+
+    private Control BuildSettingsGroup()
+    {
+        var box = new GroupBox { Text = "2. Settings & Actions", Height = 92, Padding = new Padding(8, 2, 8, 5) };
+
+        _settingsFlow = new FlowLayoutPanel
+        {
+            Dock = DockStyle.Top,
+            Height = 28,
+            FlowDirection = FlowDirection.LeftToRight,
+            WrapContents = true,
+            Padding = new Padding(0, 1, 0, 2)
+        };
+
+        var lblCh = new Label { Text = "Chapters:", AutoSize = true, Margin = new Padding(0, 5, 3, 2) };
+        _txtChapters.Width = 48;
+        _txtChapters.PlaceholderText = "all";
+        _txtChapters.Margin = new Padding(0, 2, 8, 2);
+
+        var lblSkip = new Label { Text = "Skip:", AutoSize = true, Margin = new Padding(0, 5, 3, 2) };
+        _txtSkip.Width = 44;
+        _txtSkip.PlaceholderText = "1,2";
+        _txtSkip.Margin = new Padding(0, 2, 8, 2);
+
+        var lblGl = new Label { Text = "Glossary:", AutoSize = true, Margin = new Padding(0, 5, 3, 2) };
+        _cmbGlossary.Width = 128;
+        _cmbGlossary.DropDownStyle = ComboBoxStyle.DropDownList;
+        _cmbGlossary.Margin = new Padding(0, 2, 8, 2);
+
+        var lblCap = new Label { Text = "GPU Cap:", AutoSize = true, Margin = new Padding(0, 5, 3, 2) };
+        _cmbGpuCap.DropDownStyle = ComboBoxStyle.DropDownList;
+        _cmbGpuCap.Width = 122;
+        _cmbGpuCap.Margin = new Padding(0, 2, 8, 2);
+        _cmbGpuCap.Items.AddRange(new object[]
+        {
+            new GpuCapChoice("65% (Ultra Smooth)", 65),
+            new GpuCapChoice("80% (Balanced)", 80),
+            new GpuCapChoice("90% (Fast)", 90),
+            new GpuCapChoice("100% (Max Speed)", 100)
+        });
+        _cmbGpuCap.SelectedIndex = 1;
+
+        var lblLimit = new Label { Text = "Time Limit:", AutoSize = true, Margin = new Padding(0, 5, 3, 2) };
+        _cmbTimeLimit.DropDownStyle = ComboBoxStyle.DropDown;
+        _cmbTimeLimit.Width = 82;
+        _cmbTimeLimit.Margin = new Padding(0, 2, 8, 2);
+        _cmbTimeLimit.Items.AddRange(new object[]
+        {
+            "Unlimited",
+            "0.5h (30m)",
+            "1h",
+            "2h",
+            "3h",
+            "4h",
+            "6h",
+            "8h"
+        });
+        _cmbTimeLimit.SelectedIndex = 0;
+
+        _chkBilingual.Text = "Review YAML";
+        _chkBilingual.AutoSize = true;
+        _chkBilingual.Checked = true;
+        _chkBilingual.Margin = new Padding(0, 4, 8, 2);
+
+        _chkFresh.Text = "Fresh";
+        _chkFresh.AutoSize = true;
+        _chkFresh.Margin = new Padding(0, 4, 0, 2);
+
+        _settingsFlow.Controls.AddRange(new Control[]
+        {
+            lblCh, _txtChapters, lblSkip, _txtSkip, lblGl, _cmbGlossary,
+            lblCap, _cmbGpuCap, lblLimit, _cmbTimeLimit,
+            _chkBilingual, _chkFresh
+        });
+
+        var divider = new Panel
+        {
+            Dock = DockStyle.Top,
+            Height = 1,
+            BackColor = Color.FromArgb(215, 219, 226),
+            Margin = new Padding(0, 2, 0, 2)
+        };
+
+        _actionFlow = new FlowLayoutPanel
         {
             Dock = DockStyle.Fill,
             FlowDirection = FlowDirection.LeftToRight,
@@ -816,41 +1153,17 @@ public sealed class MainForm : Form
             Padding = new Padding(0, 4, 0, 0)
         };
 
-        var lblCh = new Label { Text = "Ch:", AutoSize = true, Margin = new Padding(0, 6, 3, 2) };
-        _txtChapters.Width = 44;
-        _txtChapters.PlaceholderText = "all";
-        _txtChapters.Margin = new Padding(0, 2, 6, 2);
-
-        var lblSkip = new Label { Text = "Skip:", AutoSize = true, Margin = new Padding(0, 6, 3, 2) };
-        _txtSkip.Width = 42;
-        _txtSkip.PlaceholderText = "1,2";
-        _txtSkip.Margin = new Padding(0, 2, 6, 2);
-
-        var lblGl = new Label { Text = "Glossary:", AutoSize = true, Margin = new Padding(0, 6, 3, 2) };
-        _cmbGlossary.Width = 116;
-        _cmbGlossary.DropDownStyle = ComboBoxStyle.DropDownList;
-        _cmbGlossary.Margin = new Padding(0, 2, 5, 2);
-
-        _chkBilingual.Text = "Review YAML";
-        _chkBilingual.AutoSize = true;
-        _chkBilingual.Checked = true;
-        _chkBilingual.Margin = new Padding(0, 5, 5, 2);
-
-        _chkFresh.Text = "Fresh";
-        _chkFresh.AutoSize = true;
-        _chkFresh.Margin = new Padding(0, 5, 8, 2);
-
         _btnStart.Text = "▶  Start Translation";
         _btnStart.Font = _fontStartBtn;
         _btnStart.AutoSize = true;
         _btnStart.AutoSizeMode = AutoSizeMode.GrowAndShrink;
-        _btnStart.MinimumSize = new Size(146, 28);
+        _btnStart.MinimumSize = new Size(150, 28);
         _btnStart.FlatStyle = FlatStyle.Flat;
         _btnStart.FlatAppearance.BorderSize = 1;
         _btnStart.FlatAppearance.MouseOverBackColor = Color.FromArgb(44, 214, 90);
         _btnStart.FlatAppearance.MouseDownBackColor = Color.FromArgb(22, 162, 62);
-        _btnStart.Padding = new Padding(11, 2, 11, 2);
-        _btnStart.Margin = new Padding(4, 0, 6, 2);
+        _btnStart.Padding = new Padding(12, 2, 12, 2);
+        _btnStart.Margin = new Padding(0, 0, 8, 2);
         _btnStart.Cursor = Cursors.Hand;
         _btnStart.Enabled = false;
         _btnStart.Click += (_, _) => LaunchJob(glossaryOnly: false);
@@ -858,8 +1171,9 @@ public sealed class MainForm : Form
         _btnGlossaryOnly.Text = "Mine Glossary";
         _btnGlossaryOnly.AutoSize = true;
         _btnGlossaryOnly.AutoSizeMode = AutoSizeMode.GrowAndShrink;
-        _btnGlossaryOnly.Padding = new Padding(6, 2, 6, 2);
-        _btnGlossaryOnly.Margin = new Padding(0, 2, 6, 2);
+        _btnGlossaryOnly.MinimumSize = new Size(96, 28);
+        _btnGlossaryOnly.Padding = new Padding(8, 2, 8, 2);
+        _btnGlossaryOnly.Margin = new Padding(0, 0, 8, 2);
         _btnGlossaryOnly.Enabled = false;
         _btnGlossaryOnly.Click += (_, _) => LaunchJob(glossaryOnly: true);
 
@@ -867,7 +1181,7 @@ public sealed class MainForm : Form
         _btnStop.Font = _fontStartBtn;
         _btnStop.AutoSize = true;
         _btnStop.AutoSizeMode = AutoSizeMode.GrowAndShrink;
-        _btnStop.MinimumSize = new Size(80, 28);
+        _btnStop.MinimumSize = new Size(84, 28);
         _btnStop.FlatStyle = FlatStyle.Flat;
         _btnStop.FlatAppearance.BorderSize = 1;
         _btnStop.FlatAppearance.MouseOverBackColor = Color.FromArgb(242, 62, 62);
@@ -878,38 +1192,30 @@ public sealed class MainForm : Form
         _btnStop.Enabled = false;
         _btnStop.Click += async (_, _) => await _bridge.StopAsync();
 
-        _inputBarFlow.Controls.AddRange(new Control[]
-        {
-            lblCh, _txtChapters, lblSkip, _txtSkip, lblGl, _cmbGlossary, _chkBilingual, _chkFresh,
-            _btnStart, _btnGlossaryOnly, _btnStop
-        });
+        _actionFlow.Controls.AddRange(new Control[] { _btnStart, _btnGlossaryOnly, _btnStop });
 
-        // Fill first, then Top so DropPanel takes exact top height and Flow fills below it.
-        box.Controls.Add(_inputBarFlow);
-        box.Controls.Add(_dropPanel);
+        // WinForms dock z-order: Fill first, then divider, then top settings flow.
+        box.Controls.Add(_actionFlow);
+        box.Controls.Add(divider);
+        box.Controls.Add(_settingsFlow);
         return box;
     }
 
     private Control BuildProgressGroup()
     {
-        var box = new GroupBox { Text = "Translation Progress", Height = 154, Padding = new Padding(8, 2, 8, 5) };
+        var box = new GroupBox { Text = "3. Pipeline Progress", Height = 128, Padding = new Padding(8, 2, 8, 5) };
 
         _stepStrip.Dock = DockStyle.Top;
-        _stepStrip.Height = 26;
-        _stepStrip.AutoSize = false;
-        _stepStrip.WrapContents = true;
-        _stepStrip.FlowDirection = FlowDirection.LeftToRight;
+        _stepStrip.Height = 44;
+        _stepStrip.AttachToolTip(_toolTip);
         BuildStepLabels(DefaultPipelineStages);
 
-        var grid = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 2, RowCount = 6 };
+        var grid = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 2, RowCount = 3 };
         grid.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
         grid.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
-        grid.RowStyles.Add(new RowStyle(SizeType.Percent, 16)); // Status + Model
-        grid.RowStyles.Add(new RowStyle(SizeType.Percent, 19)); // Overall bar
-        grid.RowStyles.Add(new RowStyle(SizeType.Percent, 19)); // Stage bar
-        grid.RowStyles.Add(new RowStyle(SizeType.Percent, 16)); // Total Elapsed & ETA / Budget
-        grid.RowStyles.Add(new RowStyle(SizeType.Percent, 15)); // Stage metrics
-        grid.RowStyles.Add(new RowStyle(SizeType.Percent, 15)); // Learned this pass + KB total
+        grid.RowStyles.Add(new RowStyle(SizeType.Percent, 30)); // Status + Model
+        grid.RowStyles.Add(new RowStyle(SizeType.Percent, 35)); // Overall bar
+        grid.RowStyles.Add(new RowStyle(SizeType.Percent, 35)); // Stage bar
 
         var infoRow = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 2, RowCount = 1, Margin = new Padding(0) };
         infoRow.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 58));
@@ -946,42 +1252,182 @@ public sealed class MainForm : Form
         _barStage.Margin = new Padding(0, 2, 0, 2);
         grid.Controls.Add(_barStage, 1, 2);
 
-        _lblTotalTime.Text = "Total Elapsed: 00:00  |  Expected Until Done: -";
-        _lblTotalTime.Font = _fontMonoBold;
-        _lblTotalTime.ForeColor = Color.FromArgb(20, 75, 145);
-        _lblTotalTime.Dock = DockStyle.Fill;
-        _lblTotalTime.TextAlign = ContentAlignment.MiddleLeft;
-        _lblTotalTime.AutoEllipsis = true;
-        grid.Controls.Add(_lblTotalTime, 0, 3);
-        grid.SetColumnSpan(_lblTotalTime, 2);
-
-        _lblMetrics.Text = "Stage Chunks: 0 / 0  |  Speed: -  |  Stage Elapsed: 00:00  |  Stage ETA: -";
-        _lblMetrics.Font = _fontMono;
-        _lblMetrics.ForeColor = Color.FromArgb(65, 65, 70);
-        _lblMetrics.Dock = DockStyle.Fill;
-        _lblMetrics.TextAlign = ContentAlignment.MiddleLeft;
-        _lblMetrics.AutoEllipsis = true;
-        grid.Controls.Add(_lblMetrics, 0, 4);
-        grid.SetColumnSpan(_lblMetrics, 2);
-
-        _lblLearned.Text = "Learned This Pass: 0 terms, 0 phrases  |  KB Total: 0 terms, 0 phrases";
-        _lblLearned.Font = _fontMono;
-        _lblLearned.ForeColor = Color.FromArgb(30, 95, 60);
-        _lblLearned.Dock = DockStyle.Fill;
-        _lblLearned.TextAlign = ContentAlignment.MiddleLeft;
-        _lblLearned.AutoEllipsis = true;
-        grid.Controls.Add(_lblLearned, 0, 5);
-        grid.SetColumnSpan(_lblLearned, 2);
-
-        // Fill first, then Top so stepStrip stays cleanly at top.
         box.Controls.Add(grid);
         box.Controls.Add(_stepStrip);
         return box;
     }
 
+    private Panel CreateGaugeBox(string caption, Label valLabel, Label subLabel, Color valColor, bool isLast = false)
+    {
+        var card = new Panel
+        {
+            Dock = DockStyle.Fill,
+            BorderStyle = BorderStyle.FixedSingle,
+            BackColor = Color.FromArgb(248, 249, 251),
+            Padding = new Padding(5, 2, 5, 2),
+            Margin = new Padding(0, 1, isLast ? 0 : 5, 2)
+        };
+
+        var inner = new TableLayoutPanel
+        {
+            Dock = DockStyle.Fill,
+            ColumnCount = 1,
+            RowCount = 3,
+            BackColor = Color.Transparent,
+            Margin = new Padding(0)
+        };
+        inner.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
+        inner.RowStyles.Add(new RowStyle(SizeType.Percent, 28));
+        inner.RowStyles.Add(new RowStyle(SizeType.Percent, 44));
+        inner.RowStyles.Add(new RowStyle(SizeType.Percent, 28));
+
+        var lblCap = new Label
+        {
+            Text = caption,
+            Font = _fontGaugeTitle,
+            ForeColor = Color.FromArgb(95, 102, 112),
+            Dock = DockStyle.Fill,
+            TextAlign = ContentAlignment.BottomLeft,
+            AutoEllipsis = true,
+            Margin = new Padding(0)
+        };
+
+        valLabel.Font = _fontGaugeValue;
+        valLabel.ForeColor = valColor;
+        valLabel.Dock = DockStyle.Fill;
+        valLabel.TextAlign = ContentAlignment.MiddleLeft;
+        valLabel.AutoEllipsis = true;
+        valLabel.Margin = new Padding(0);
+
+        subLabel.Font = _fontGaugeSub;
+        subLabel.ForeColor = Color.FromArgb(110, 116, 125);
+        subLabel.Dock = DockStyle.Fill;
+        subLabel.TextAlign = ContentAlignment.TopLeft;
+        subLabel.AutoEllipsis = true;
+        subLabel.Margin = new Padding(0);
+
+        inner.Controls.Add(lblCap, 0, 0);
+        inner.Controls.Add(valLabel, 0, 1);
+        inner.Controls.Add(subLabel, 0, 2);
+        card.Controls.Add(inner);
+        return card;
+    }
+
+    private Control BuildInstrumentsGroup()
+    {
+        var box = new GroupBox { Text = "4. Instruments & System Monitor", Height = 128, Padding = new Padding(8, 2, 8, 5) };
+
+        // Row 1: 6-column classic readout instrument panel
+        _instrumentGrid = new TableLayoutPanel
+        {
+            Dock = DockStyle.Top,
+            Height = 50,
+            ColumnCount = 6,
+            RowCount = 1,
+            Margin = new Padding(0)
+        };
+        _instrumentGrid.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 16.5f)); // Total Elapsed
+        _instrumentGrid.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 18.5f)); // ETR
+        _instrumentGrid.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 16.5f)); // Stage Elapsed
+        _instrumentGrid.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 16.5f)); // Stage ETA
+        _instrumentGrid.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 16.0f)); // Chunks
+        _instrumentGrid.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 16.0f)); // Speed
+        _instrumentGrid.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
+
+        _lblValTotalElapsed.Text = "00:00";
+        _lblSubTotalElapsed.Text = "session run time";
+        _lblValEtr.Text = "-";
+        _lblSubEtr.Text = "est. finish";
+        _lblValStageElapsed.Text = "00:00";
+        _lblSubStageElapsed.Text = "active stage";
+        _lblValStageEta.Text = "-";
+        _lblSubStageEta.Text = "stage left";
+        _lblValChunks.Text = "0 / 0";
+        _lblSubChunks.Text = "stage chunks";
+        _lblValSpeed.Text = "-";
+        _lblSubSpeed.Text = "tokens / sec";
+
+        _instrumentGrid.Controls.Add(CreateGaugeBox("TOTAL ELAPSED", _lblValTotalElapsed, _lblSubTotalElapsed, Color.FromArgb(20, 70, 140)), 0, 0);
+        _instrumentGrid.Controls.Add(CreateGaugeBox("ETR (REMAINING)", _lblValEtr, _lblSubEtr, Color.FromArgb(20, 70, 140)), 1, 0);
+        _instrumentGrid.Controls.Add(CreateGaugeBox("STAGE ELAPSED", _lblValStageElapsed, _lblSubStageElapsed, Color.FromArgb(40, 45, 52)), 2, 0);
+        _instrumentGrid.Controls.Add(CreateGaugeBox("STAGE ETA", _lblValStageEta, _lblSubStageEta, Color.FromArgb(40, 45, 52)), 3, 0);
+        _instrumentGrid.Controls.Add(CreateGaugeBox("STAGE CHUNKS", _lblValChunks, _lblSubChunks, Color.FromArgb(30, 85, 60)), 4, 0);
+        _instrumentGrid.Controls.Add(CreateGaugeBox("SPEED", _lblValSpeed, _lblSubSpeed, Color.FromArgb(30, 85, 60), isLast: true), 5, 0);
+
+        // Row 2: Learned This Pass + KB Total readout
+        _lblLearned.Text = "Learned This Pass: 0 terms, 0 phrases  |  KB Total: 0 terms, 0 phrases";
+        _lblLearned.Font = _fontMono;
+        _lblLearned.ForeColor = Color.FromArgb(30, 95, 60);
+        _lblLearned.Dock = DockStyle.Top;
+        _lblLearned.Height = 19;
+        _lblLearned.TextAlign = ContentAlignment.MiddleLeft;
+        _lblLearned.AutoEllipsis = true;
+        _lblLearned.Padding = new Padding(1, 2, 0, 0);
+
+        // Row 3: Hardware Telemetry (CPU, RAM, GPU, VRAM, GPU Name)
+        _hwGrid = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 5, RowCount = 2, Margin = new Padding(0) };
+        _hwGrid.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 16)); // CPU
+        _hwGrid.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 23)); // RAM
+        _hwGrid.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 16)); // GPU
+        _hwGrid.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 26)); // VRAM
+        _hwGrid.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 19)); // GPU Name
+        _hwGrid.RowStyles.Add(new RowStyle(SizeType.Percent, 46));
+        _hwGrid.RowStyles.Add(new RowStyle(SizeType.Percent, 54));
+
+        _lblCpuText.Text = "CPU: -";
+        _lblCpuText.Dock = DockStyle.Fill;
+        _lblCpuText.AutoEllipsis = true;
+        _lblRamText.Text = "RAM: -";
+        _lblRamText.Dock = DockStyle.Fill;
+        _lblRamText.AutoEllipsis = true;
+        _lblGpuText.Text = "GPU: -";
+        _lblGpuText.Dock = DockStyle.Fill;
+        _lblGpuText.AutoEllipsis = true;
+        _lblVramText.Text = "VRAM: -";
+        _lblVramText.Dock = DockStyle.Fill;
+        _lblVramText.AutoEllipsis = true;
+
+        _lblGpuName.Text = "";
+        _lblGpuName.Dock = DockStyle.Fill;
+        _lblGpuName.ForeColor = SystemColors.GrayText;
+        _lblGpuName.TextAlign = ContentAlignment.MiddleRight;
+        _lblGpuName.AutoEllipsis = true;
+
+        _barCpu.Dock = DockStyle.Fill;
+        _barCpu.Font = _fontSmall;
+        _barCpu.Margin = new Padding(0, 1, 8, 1);
+        _barRam.Dock = DockStyle.Fill;
+        _barRam.Font = _fontSmall;
+        _barRam.Margin = new Padding(0, 1, 8, 1);
+        _barGpu.Dock = DockStyle.Fill;
+        _barGpu.Font = _fontSmall;
+        _barGpu.Margin = new Padding(0, 1, 8, 1);
+        _barVram.Dock = DockStyle.Fill;
+        _barVram.Font = _fontSmall;
+        _barVram.Margin = new Padding(0, 1, 8, 1);
+
+        _hwGrid.Controls.Add(_lblCpuText, 0, 0);
+        _hwGrid.Controls.Add(_lblRamText, 1, 0);
+        _hwGrid.Controls.Add(_lblGpuText, 2, 0);
+        _hwGrid.Controls.Add(_lblVramText, 3, 0);
+        _hwGrid.Controls.Add(_lblGpuName, 4, 0);
+        _hwGrid.SetRowSpan(_lblGpuName, 2);
+
+        _hwGrid.Controls.Add(_barCpu, 0, 1);
+        _hwGrid.Controls.Add(_barRam, 1, 1);
+        _hwGrid.Controls.Add(_barGpu, 2, 1);
+        _hwGrid.Controls.Add(_barVram, 3, 1);
+
+        // WinForms dock z-order: Fill first (hwGrid), then learned strip, then top instrumentGrid.
+        box.Controls.Add(_hwGrid);
+        box.Controls.Add(_lblLearned);
+        box.Controls.Add(_instrumentGrid);
+        return box;
+    }
+
     private Control BuildLogsGroup()
     {
-        var box = new GroupBox { Text = "Live Logs (Translations, Cross-Check, Merges, Edits & QA)", Dock = DockStyle.Fill, Padding = new Padding(8, 2, 8, 5) };
+        var box = new GroupBox { Text = "5. Live Logs (Translations, Cross-Check, Merges, Edits & QA)", Dock = DockStyle.Fill, Padding = new Padding(8, 2, 8, 5) };
 
         var bar = new FlowLayoutPanel
         {
@@ -1043,7 +1489,7 @@ public sealed class MainForm : Form
 
     private Control BuildOutputsGroup()
     {
-        var box = new GroupBox { Text = "Output Files (Drag divider above to resize)", Dock = DockStyle.Fill, Padding = new Padding(8, 2, 8, 5) };
+        var box = new GroupBox { Text = "6. Output Files (Drag divider above to resize)", Dock = DockStyle.Fill, Padding = new Padding(8, 2, 8, 5) };
 
         var bar = new FlowLayoutPanel
         {
@@ -1125,80 +1571,12 @@ public sealed class MainForm : Form
 
     private void BuildStepLabels(IEnumerable<string> stageKeys)
     {
-        _stepStrip.SuspendLayout();
-        _stepStrip.Controls.Clear();
-        _stepLabels.Clear();
-
-        int idx = 0;
-        foreach (var key in stageKeys)
-        {
-            if (idx > 0)
-            {
-                _stepStrip.Controls.Add(new Label
-                {
-                    Text = ">",
-                    AutoSize = true,
-                    ForeColor = SystemColors.GrayText,
-                    Margin = new Padding(3, 5, 3, 0)
-                });
-            }
-            var lbl = new Label
-            {
-                Text = StageDisplayName(key),
-                Font = _fontSmall,
-                AutoSize = true,
-                Padding = new Padding(5, 2, 5, 2),
-                Margin = new Padding(0, 1, 0, 2),
-                BackColor = Color.FromArgb(236, 238, 242),
-                ForeColor = Color.FromArgb(90, 95, 105),
-                BorderStyle = BorderStyle.FixedSingle
-            };
-            _stepStrip.Controls.Add(lbl);
-            _stepLabels.Add((key, lbl));
-            idx++;
-        }
-        _stepStrip.ResumeLayout();
+        _stepStrip.SetStages(stageKeys);
     }
 
     private void SetStepState(string stageKey, string state, string? note = null)
     {
-        foreach (var (key, lbl) in _stepLabels)
-        {
-            if (!string.Equals(key, stageKey, StringComparison.OrdinalIgnoreCase)) continue;
-            var name = StageDisplayName(key);
-            switch (state)
-            {
-                case "running":
-                    lbl.Text = $"[ENGAGED] {name}";
-                    lbl.BackColor = Color.FromArgb(26, 112, 212);
-                    lbl.ForeColor = Color.White;
-                    lbl.Font = _fontSmallBold;
-                    _toolTip.SetToolTip(lbl, string.IsNullOrWhiteSpace(note) ? $"Engaging {name}" : $"Engaged: {note}");
-                    break;
-                case "done":
-                    lbl.Text = $"[DONE] {name}";
-                    lbl.BackColor = Color.FromArgb(212, 240, 218);
-                    lbl.ForeColor = Color.FromArgb(22, 108, 44);
-                    lbl.Font = _fontSmall;
-                    _toolTip.SetToolTip(lbl, $"Completed {name}");
-                    break;
-                case "skipped":
-                    lbl.Text = $"[SKIPPED] {name}";
-                    lbl.BackColor = Color.FromArgb(250, 238, 205);
-                    lbl.ForeColor = Color.FromArgb(145, 90, 12);
-                    lbl.Font = _fontSmall;
-                    _toolTip.SetToolTip(lbl, string.IsNullOrWhiteSpace(note) ? $"Skipped {name}" : $"Skipped: {note}");
-                    break;
-                default:
-                    lbl.Text = name;
-                    lbl.BackColor = Color.FromArgb(236, 238, 242);
-                    lbl.ForeColor = Color.FromArgb(90, 95, 105);
-                    lbl.Font = _fontSmall;
-                    _toolTip.SetToolTip(lbl, $"Waiting: {name}");
-                    break;
-            }
-        }
-        OnFormResized();
+        _stepStrip.SetStepState(stageKey, state, note);
     }
 
     // Live hardware telemetry loop
@@ -1447,10 +1825,30 @@ public sealed class MainForm : Form
             ? Math.Max(0, (now - _jobStartedUtc.Value).TotalSeconds)
             : _finalTotalElapsedSec;
 
-        string totalEtaDisplay;
+        // 1. TOTAL ELAPSED
+        _lblValTotalElapsed.Text = FormatDuration(totalElapsed);
         if (_jobPausedByBudget && !_jobActive)
         {
-            _lblTotalTime.Text = $"Total Elapsed: {FormatDuration(totalElapsed)}  |  Session Paused (Time Limit Reached — Ready to Resume)";
+            _lblSubTotalElapsed.Text = "paused (limit)";
+            _lblValTotalElapsed.ForeColor = Color.FromArgb(150, 90, 12);
+        }
+        else if (_jobCompletedOk && !_jobActive)
+        {
+            _lblSubTotalElapsed.Text = "completed";
+            _lblValTotalElapsed.ForeColor = Color.FromArgb(22, 118, 48);
+        }
+        else
+        {
+            _lblSubTotalElapsed.Text = _jobActive ? "running" : "session run time";
+            _lblValTotalElapsed.ForeColor = Color.FromArgb(20, 70, 140);
+        }
+
+        // 2. ETR (REMAINING)
+        if (_jobPausedByBudget && !_jobActive)
+        {
+            _lblValEtr.Text = "PAUSED";
+            _lblSubEtr.Text = "ready to resume";
+            _lblValEtr.ForeColor = Color.FromArgb(150, 90, 12);
         }
         else if (_jobActive && _sessionBudgetSec.HasValue && _sessionBudgetSec.Value > 0)
         {
@@ -1463,50 +1861,74 @@ public sealed class MainForm : Form
                 var rem = Math.Max(1.0, _lastTotalEtaSec.Value - Math.Max(0.0, since));
                 bookEta = FormatDuration(rem);
             }
-            _lblTotalTime.Text = $"Total Elapsed: {FormatDuration(totalElapsed)}  |  Session Left: {FormatDuration(sessionRem)} (stops ~{stopLocal:HH:mm})  |  Full Book ETA: {bookEta}";
+            _lblValEtr.Text = FormatDuration(sessionRem);
+            _lblSubEtr.Text = $"stops ~{stopLocal:HH:mm} (book {bookEta})";
+            _lblValEtr.ForeColor = Color.FromArgb(20, 70, 140);
+            _toolTip.SetToolTip(_lblValEtr, $"Session budget remaining: {FormatDuration(sessionRem)} (stops ~{stopLocal:HH:mm}) | Full Book ETR: {bookEta}");
+        }
+        else if (_jobCompletedOk && !_jobActive)
+        {
+            _lblValEtr.Text = "00:00";
+            _lblSubEtr.Text = "done";
+            _lblValEtr.ForeColor = Color.FromArgb(22, 118, 48);
+        }
+        else if (_jobActive && _lastTotalEtaSec.HasValue)
+        {
+            var since = (now - _lastTotalEtaAtUtc).TotalSeconds;
+            var rem = Math.Max(1.0, _lastTotalEtaSec.Value - Math.Max(0.0, since));
+            var finishLocal = DateTime.Now.AddSeconds(rem);
+            _lblValEtr.Text = FormatDuration(rem);
+            _lblSubEtr.Text = $"est. done ~{finishLocal:HH:mm}";
+            _lblValEtr.ForeColor = Color.FromArgb(20, 70, 140);
         }
         else
         {
-            if (_jobCompletedOk && !_jobActive)
-            {
-                totalEtaDisplay = "00:00 (Done)";
-            }
-            else if (_jobActive && _lastTotalEtaSec.HasValue)
-            {
-                var since = (now - _lastTotalEtaAtUtc).TotalSeconds;
-                var rem = Math.Max(1.0, _lastTotalEtaSec.Value - Math.Max(0.0, since));
-                var finishLocal = DateTime.Now.AddSeconds(rem);
-                totalEtaDisplay = $"{FormatDuration(rem)} (est. done ~{finishLocal:HH:mm})";
-            }
-            else
-            {
-                totalEtaDisplay = "-";
-            }
-
-            _lblTotalTime.Text = $"Total Elapsed: {FormatDuration(totalElapsed)}  |  Expected Until Done: {totalEtaDisplay}";
+            _lblValEtr.Text = "-";
+            _lblSubEtr.Text = "est. finish";
+            _lblValEtr.ForeColor = Color.FromArgb(20, 70, 140);
         }
 
+        // 3. STAGE ELAPSED
         double stageElapsed = _jobActive && _stageStartedUtc.HasValue
             ? Math.Max(0, (now - _stageStartedUtc.Value).TotalSeconds)
             : 0;
-        string stageEtaStr;
+        _lblValStageElapsed.Text = FormatDuration(stageElapsed);
+        _lblSubStageElapsed.Text = _jobActive ? "active stage" : "idle";
+
+        // 4. STAGE ETA
         if (_jobCompletedOk && !_jobActive)
         {
-            stageEtaStr = "00:00";
+            _lblValStageEta.Text = "00:00";
+            _lblSubStageEta.Text = "stage done";
         }
         else if (_jobActive && _lastStageEtaSec.HasValue)
         {
             var since = (now - _lastStageEtaAtUtc).TotalSeconds;
             var rem = Math.Max(0.0, _lastStageEtaSec.Value - Math.Max(0.0, since));
-            stageEtaStr = FormatDuration(rem);
+            _lblValStageEta.Text = FormatDuration(rem);
+            _lblSubStageEta.Text = "stage left";
         }
         else
         {
-            stageEtaStr = "-";
+            _lblValStageEta.Text = "-";
+            _lblSubStageEta.Text = "stage left";
         }
 
-        var speedStr = _lastTps > 0 ? $"{_lastTps:F1} tok/s" : "-";
-        _lblMetrics.Text = $"Stage Chunks: {_lastStageDone} / {_lastStageTotal}  |  Speed: {speedStr}  |  Stage Elapsed: {FormatDuration(stageElapsed)}  |  Stage ETA: {stageEtaStr}";
+        // 5. STAGE CHUNKS
+        _lblValChunks.Text = $"{_lastStageDone} / {_lastStageTotal}";
+        if (_lastStageTotal > 0)
+        {
+            double pct = Math.Min(100.0, _lastStageDone * 100.0 / _lastStageTotal);
+            _lblSubChunks.Text = $"{pct:F0}% of stage";
+        }
+        else
+        {
+            _lblSubChunks.Text = "stage chunks";
+        }
+
+        // 6. SPEED
+        _lblValSpeed.Text = _lastTps > 0 ? $"{_lastTps:F1} t/s" : "-";
+        _lblSubSpeed.Text = "tokens / sec";
     }
 
     private void HandleEvent(PipelineEvent evt)
@@ -1619,6 +2041,7 @@ public sealed class MainForm : Form
             }
             case "progress":
             {
+                var label = GetStr(d, "label");
                 var done = GetInt(d, "done");
                 var total = GetInt(d, "total");
                 var stagePct = GetDbl(d, "stage_pct");
@@ -1628,6 +2051,7 @@ public sealed class MainForm : Form
                 var stageEta = GetNullableDbl(d, "eta_s");
                 var totalEta = GetNullableDbl(d, "total_eta_s");
 
+                _stepStrip.SetStepProgress(label, stagePct);
                 _barStage.Value = stagePct;
                 _barOverall.Value = overallPct;
                 _lastStageDone = done;
