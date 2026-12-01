@@ -554,6 +554,7 @@ def run_judge(
     tm_series: str = "",
     tm_exclude_ids: set[int] | None = None,
     budget=None,
+    trust_checkpoints: bool = False,
 ) -> None:
     """Run Stage 3 across all unfinished chunks with automatic fallback model on VRAM spill / OOM."""
     jcfg = cfg.section("judge")
@@ -626,7 +627,7 @@ def run_judge(
         c_cands = [[cmap.get(bid, "") for bid in c.block_ids] for _, _, _, cmap in candidate_maps]
         c_hash = _judge_chunk_hash(base_hash, c_jp, c_terms, c_cands, c_phrases, c_tm, c_sc)
         chunk_meta[c.id] = (c_hash, c_terms, c_phrases, c_tm, c_la)
-        if force or done_map.get(c.id) != c_hash:
+        if force or (done_map.get(c.id) != c_hash and not (trust_checkpoints and c.id in done_map)):
             pending.append(c)
 
     if not pending:

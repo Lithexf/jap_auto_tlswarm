@@ -1229,6 +1229,137 @@ class TestEndToEndMockedPipeline(unittest.TestCase):
         self.assertAlmostEqual(client._compute_cooldown_s(4.0, idle_seconds=10.0), 1.0, places=2)
         self.assertEqual(client._compute_cooldown_s(4.0, idle_seconds=360.0), 0.0)
 
+    def test_graceful_stop_partial_docx_snapshot_and_midphase_resume(self):
+        import io
+        import os
+        from contextlib import redirect_stdout
+        from docx import Document
+        from jlt import events
+        from jlt.pipeline import list_snapshots, load_snapshot, resolve_project_dir
+
+        cfg = load_config("config.yaml")
+        cfg.section("glossary")["web_lookup"] = False
+        cfg.section("glossary")["enabled"] = False
+        cfg.section("chunking")["max_chars"] = 55  # split into multiple chunks across 2 chapters
+        sample_jp = (
+            "第一章　静かな広間\n\n"
+            "エミリアは静かに窓の外を見つめていた。夜明けが近かった。\n\n"
+            "「もうすぐ夜が明けるわね」とエミリアは呟いた。\n\n"
+            "風がカーテンを揺らし、エミリアの銀髪が光を受けた。\n\n"
+            "第二章　出発\n\n"
+            "重い扉が開き、新しい朝が始まった。エミリアは深く息を吸い込んだ。"
+        )
+        book = load_text(sample_jp, title="Snapshot Test Book")
+
+        with tempfile.TemporaryDirectory() as td:
+            proj = Path(td) / "work" / "snap_book"
+            out_root = Path(td) / "out"
+            cfg.section("paths")["work_dir"] = str(Path(td) / "work")
+            cfg.section("paths")["output_dir"] = str(out_root)
+            cfg.section("knowledge")["dir"] = str(Path(td) / "kb")
+            stop_flag = Path(td) / "stop.flag"
+
+            t1_calls = [0]
+
+            class StoppingFakeOllama(FakeOllama):
+                def chat(self, spec, *a, **kw):
+                    res = super().chat(spec, *a, **kw)
+                    if spec.prompt_style == "translategemma":
+                        t1_calls[0] += 1
+                        if t1_calls[0] == 1:
+                            # Trigger graceful Stop & Save mid-T1 right after chunk 1 completes!
+                            stop_flag.write_text("stop", encoding="utf-8")
+                    return res
+
+            fake = StoppingFakeOllama()
+            buf = io.StringIO()
+            events.enable(True)
+            prev_env = os.environ.get("JLT_STOP_FILE")
+            os.environ["JLT_STOP_FILE"] = str(stop_flag)
+            try:
+                with redirect_stdout(buf):
+                    with patch("jlt.pipeline.OllamaClient.from_config", return_value=fake):
+                        res = run_project(cfg=cfg, proj_dir=proj, book=book, out_path=None, bilingual=True)
+            finally:
+                events.enable(False)
+                if prev_env is None:
+                    os.environ.pop("JLT_STOP_FILE", None)
+                else:
+                    os.environ["JLT_STOP_FILE"] = prev_env
+
+            self.assertIsNone(res)
+            self.assertEqual(t1_calls[0], 1, "Should stop right after the active T1 chunk finished")
+
+            # Verify VRAM unloaded cleanly
+            loads = [ev for ev in fake.events if ev[0] == "load"]
+            unloads = [ev for ev in fake.events if ev[0] == "unload"]
+            self.assertEqual(len(loads), len(unloads))
+
+            evts = [
+                json.loads(ln[len(events.PREFIX):])
+                for ln in buf.getvalue().splitlines()
+                if ln.startswith(events.PREFIX)
+            ]
+            self.assertTrue(any(e["type"] == "run_context" for e in evts))
+            done_evts = [e for e in evts if e["type"] == "done"]
+            self.assertEqual(len(done_evts), 1)
+            self.assertTrue(done_evts[0]["ok"])
+            self.assertEqual(done_evts[0].get("paused"), "user_stop")
+
+            snap_path = Path(done_evts[0]["snapshot_path"])
+            partial_docx = Path(done_evts[0]["partial_docx"])
+            self.assertTrue(snap_path.exists())
+            self.assertTrue(partial_docx.exists())
+
+            # Partial DOCX must contain translated Ch.1 lines + partial note, and omit untranslated Ch.2
+            doc = Document(str(partial_docx))
+            body_text = "\n".join(p.text for p in doc.paragraphs if p.text.strip())
+            self.assertIn("Partial Draft", body_text)
+            self.assertIn("Literal English translation", body_text)
+            self.assertNotIn("第二章", body_text)
+
+            # Verify snapshot manifest & list_snapshots discovery (both snapshot manifest and live checkpoint)
+            snap = load_snapshot(snap_path)
+            self.assertEqual(snap["stop_reason"], "user_stop")
+            self.assertEqual(snap["stage_chunks"].get("translate:fidelity"), 1)
+            self.assertTrue(Path(snap["snapshot_db_path"]).exists())
+
+            discovered = list_snapshots(cfg)
+            self.assertEqual(len(discovered), 1)
+            self.assertEqual(discovered[0]["kind"], "snapshot")
+            self.assertFalse(discovered[0]["completed"])
+            self.assertEqual(Path(discovered[0]["target"]), snap_path.resolve())
+            self.assertGreater(discovered[0]["overall_pct"], 0.0)
+
+            # Delete project.db to prove resolve_project_dir restores from snapshot.db cleanly
+            (proj / "project.db").unlink()
+            restored_dir = resolve_project_dir(cfg, snap_path)
+            self.assertEqual(restored_dir, proj.resolve())
+            self.assertTrue((proj / "project.db").exists())
+
+            # Resume from snapshot: chunk 1 must NOT be re-translated, full book finishes, stale _partial.docx cleaned!
+            stop_flag.unlink(missing_ok=True)
+            t1_calls_before_resume = t1_calls[0]
+            total_chunks = snap["total_chunks"]
+            self.assertGreater(total_chunks, 1)
+
+            with patch("jlt.pipeline.OllamaClient.from_config", return_value=fake):
+                final_docx = run_project(
+                    cfg=cfg,
+                    proj_dir=restored_dir,
+                    book=None,
+                    out_path=None,
+                    bilingual=True,
+                    trust_checkpoints=True,
+                )
+
+            self.assertIsNotNone(final_docx)
+            self.assertTrue(final_docx.exists())
+            # Exact mid-phase resume: T1 only ran the remaining (total_chunks - 1) chunks!
+            self.assertEqual(t1_calls[0] - t1_calls_before_resume, total_chunks - 1)
+            # Superseded _partial.docx is removed once full .docx completes
+            self.assertFalse(partial_docx.exists())
+
 
 if __name__ == "__main__":
     unittest.main()

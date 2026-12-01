@@ -75,6 +75,29 @@ class Store:
     def close(self) -> None:
         self.conn.close()
 
+    def checkpoint_wal(self) -> None:
+        """Flush WAL frames into project.db so the file is clean and self-contained for snapshots."""
+        try:
+            self.conn.commit()
+            self.conn.execute("PRAGMA wal_checkpoint(TRUNCATE)")
+        except Exception:
+            pass
+
+    def backup_to(self, dest: str | Path) -> Path:
+        """Create a consistent SQLite backup copy of this checkpoint store."""
+        dest_path = Path(dest)
+        dest_path.parent.mkdir(parents=True, exist_ok=True)
+        self.checkpoint_wal()
+        tmp = dest_path.with_suffix(dest_path.suffix + ".tmp")
+        dst = sqlite3.connect(str(tmp))
+        try:
+            self.conn.backup(dst)
+            dst.commit()
+        finally:
+            dst.close()
+        tmp.replace(dest_path)
+        return dest_path
+
     # ── meta ──────────────────────────────────────────────────────────────
     def get_meta(self, key: str, default: str | None = None) -> str | None:
         row = self.conn.execute("SELECT value FROM meta WHERE key=?", (key,)).fetchone()

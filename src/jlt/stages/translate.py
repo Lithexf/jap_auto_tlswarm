@@ -383,6 +383,7 @@ def run_translator(
     tm_series: str = "",
     tm_exclude_ids: set[int] | None = None,
     budget=None,
+    trust_checkpoints: bool = False,
 ) -> None:
     """Run one translator across every unfinished chunk in the book (supports selective tiebreaker mode)."""
     chunks = store.chunks()
@@ -441,7 +442,7 @@ def run_translator(
         c_sc = ch_cards.get(c.chapter, "")
         c_hash = _chunk_prompt_hash(base_hash, c_jp, c_terms, c_phrases, c_tm, c_sc, c_la)
         chunk_hashes[c.id] = (c_hash, c_terms, c_phrases, c_tm, c_la)
-        if not force and done_map.get(c.id) == c_hash:
+        if not force and (done_map.get(c.id) == c_hash or (trust_checkpoints and c.id in done_map)):
             continue
         if translator.selective and len(prior_maps) >= 2:
             needs, _msim, _fcnt = _chunk_needs_tiebreaker(
@@ -641,10 +642,13 @@ def run_ensemble(
     tm_series: str = "",
     tm_exclude_ids: set[int] | None = None,
     budget=None,
+    trust_checkpoints: bool = False,
 ) -> None:
     """Run all enabled translators sequentially (stage-major; supports selective tiebreaker & zero-reload VRAM reuse)."""
     translators = cfg.translators
     for idx, translator in enumerate(translators, 1):
+        if budget is not None:
+            budget.check(f"Translate ({translator.name})")
         if idx < len(translators):
             nxt = translators[idx].model
             keep = (translator.model.tag, translator.model.num_ctx) == (nxt.tag, nxt.num_ctx)
@@ -664,4 +668,5 @@ def run_ensemble(
             tm_series=tm_series,
             tm_exclude_ids=tm_exclude_ids,
             budget=budget,
+            trust_checkpoints=trust_checkpoints,
         )

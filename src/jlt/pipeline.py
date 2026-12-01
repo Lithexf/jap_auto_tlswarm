@@ -1,20 +1,33 @@
 """High-level pipeline orchestration: ingest, glossary, ensemble, judge, editor, export, status, doctor."""
 from __future__ import annotations
 
+import json
 import logging
 import re
+import shutil
 import time
 from pathlib import Path
 
 from . import events
 from .chunker import build_chunks, flatten
 from .config import Config
-from .export_docx import export_bilingual_docx, export_docx, export_review_trace, write_review_report
+from .export_docx import count_translated_blocks, export_bilingual_docx, export_docx, export_review_trace, write_review_report
 from .glossary import Glossary, GlossaryTerm, build_glossary
 from .ingest import Book, load_document, load_text, select_chapters
 from .knowledge import KnowledgeBase
 from .ollama_client import OllamaClient, OllamaError, OllamaUnavailable
-from .progress import InterruptedRun, RunBudget, StageTracker, TimeBudgetReached, close_logging, console, print_summary_table, setup_logging, shutdown_guard
+from .progress import (
+    GracefulStopRequested,
+    InterruptedRun,
+    RunBudget,
+    StageTracker,
+    TimeBudgetReached,
+    close_logging,
+    console,
+    print_summary_table,
+    setup_logging,
+    shutdown_guard,
+)
 from .prompts import translategemma_messages, translator_messages
 from .stages.common import ensure_chapter_scene_cards, model_session, unload_resident
 from .stages.edit import run_editor
@@ -38,8 +51,42 @@ def project_dir(cfg: Config, name: str) -> Path:
     return work_root / slugify(name)
 
 
+SNAPSHOT_SUFFIX = ".jlt_snapshot.json"
+
+
+def load_snapshot(snapshot_path: str | Path) -> dict:
+    """Load and validate a portable .jlt_snapshot.json resume manifest."""
+    p = Path(snapshot_path)
+    if not p.is_file():
+        raise FileNotFoundError(f"Snapshot file not found: {p}")
+    data = json.loads(p.read_text(encoding="utf-8"))
+    if not isinstance(data, dict) or not (data.get("proj_dir") or data.get("project_name")):
+        raise ValueError(f"Invalid JLT snapshot file: {p}")
+    return data
+
+
 def resolve_project_dir(cfg: Config, target: str | Path) -> Path:
     p = Path(target)
+    if p.is_file() and p.name.lower().endswith(SNAPSHOT_SUFFIX):
+        snap = load_snapshot(p)
+        raw_pdir = snap.get("proj_dir")
+        cand = Path(raw_pdir) if raw_pdir else project_dir(cfg, str(snap["project_name"]))
+        if not (cand / "project.db").exists():
+            # Fallback to work/<project_name> if snapshot was moved, or restore from snapshot.db backup.
+            alt = project_dir(cfg, str(snap.get("project_name") or cand.name))
+            if (alt / "project.db").exists():
+                cand = alt
+            else:
+                snap_db = Path(snap["snapshot_db_path"]) if snap.get("snapshot_db_path") else (cand / "snapshot.db")
+                if not snap_db.exists() and (alt / "snapshot.db").exists():
+                    snap_db = alt / "snapshot.db"
+                    cand = alt
+                if snap_db.exists():
+                    cand.mkdir(parents=True, exist_ok=True)
+                    shutil.copy2(snap_db, cand / "project.db")
+        if (cand / "project.db").exists():
+            return cand.resolve()
+        raise FileNotFoundError(f"Snapshot '{p.name}' references missing project checkpoint at '{cand}'.")
     if p.is_dir() and (p / "project.db").exists():
         return p.resolve()
     if p.is_file() and p.name == "project.db":
@@ -340,6 +387,7 @@ def run_project(
     no_pause: bool = False,
     max_runtime_hours: float | None = None,
     tm_exclude_ids: set[int] | None = None,
+    trust_checkpoints: bool = False,
     verbose: bool = False,
 ) -> Path | None:
     """Execute or resume the full 5-stage literary translation pipeline for one project."""
@@ -357,6 +405,25 @@ def run_project(
     tm: OfficialTM | None = None
     tm_series = ""
     glossary: Glossary | None = None
+    seen_out_dirs: set[str] = set()
+
+    def _announce_run_context() -> None:
+        out_root = cfg.resolve_path(cfg.section("paths").get("output_dir", "output"))
+        book_out = Path(out_path).parent if out_path else (out_root / resolve_output_stem(store, proj_dir))
+        key = str(book_out.resolve())
+        if key in seen_out_dirs:
+            return
+        seen_out_dirs.add(key)
+        existed = book_out.exists()
+        preexisting = sorted(f.name for f in book_out.iterdir() if f.is_file()) if existed else []
+        events.emit(
+            "run_context",
+            proj_dir=str(proj_dir.resolve()),
+            output_dir=key,
+            output_dir_existed=existed,
+            preexisting_output_files=preexisting,
+        )
+
     try:
         if book is not None:
             stats = ingest_into_store(
@@ -384,6 +451,7 @@ def run_project(
 
         if not store.get_meta("project_name"):
             store.set_meta("project_name", proj_dir.name)
+        _announce_run_context()
 
         if stop_after == "ingest":
             return None
@@ -569,6 +637,7 @@ def run_project(
         )
 
         # Stage 2: Ensemble ("Translator Army")
+        budget.check("Translate")
         run_ensemble(
             cfg=cfg,
             store=store,
@@ -581,11 +650,14 @@ def run_project(
             tm_series=tm_series,
             tm_exclude_ids=tm_exclude_ids,
             budget=budget,
+            trust_checkpoints=trust_checkpoints,
         )
+        _announce_run_context()
         if stop_after == "translate":
             return None
 
         # Stage 3: Cross-Checking & Synthesis (The Judge)
+        budget.check("Judge & Synthesize")
         run_judge(
             cfg=cfg,
             store=store,
@@ -598,11 +670,13 @@ def run_project(
             tm_series=tm_series,
             tm_exclude_ids=tm_exclude_ids,
             budget=budget,
+            trust_checkpoints=trust_checkpoints,
         )
         if stop_after == "judge":
             return None
 
         # Stage 4: Editorial & Localization Pass
+        budget.check("Editorial Pass")
         run_editor(
             cfg=cfg,
             store=store,
@@ -613,67 +687,75 @@ def run_project(
             tm_series=tm_series,
             tm_exclude_ids=tm_exclude_ids,
             budget=budget,
+            trust_checkpoints=trust_checkpoints,
         )
+        _announce_run_context()
         if stop_after == "edit":
             return None
 
         # Stage 5: DOCX Export, Readable YAML Review Trace & Knowledge Base Learning
+        budget.check("Export")
         return export_project(cfg=cfg, store=store, proj_dir=proj_dir, out_path=out_path, bilingual=bilingual, kb=kb, glossary=glossary)
 
+    except GracefulStopRequested as gs:
+        _announce_run_context()
+        snap_info = save_stop_snapshot(
+            cfg=cfg,
+            store=store,
+            proj_dir=proj_dir,
+            out_path=out_path,
+            reason="user_stop",
+            stage=gs.stage,
+            elapsed_s=gs.elapsed_s,
+            bilingual=bilingual,
+        )
+        events.emit(
+            "done",
+            ok=True,
+            paused="user_stop",
+            stage=gs.stage,
+            snapshot_path=str(snap_info["snapshot_path"]),
+            partial_docx=str(snap_info["partial_docx"]) if snap_info.get("partial_docx") else "",
+            translated_blocks=snap_info["translated_blocks"],
+            total_blocks=snap_info["total_blocks"],
+            total_elapsed_s=round(gs.elapsed_s, 1),
+        )
+        return None
     except TimeBudgetReached as tb:
-        # Cleanly harvest anything verified so far into the Knowledge Base before pausing.
-        kcfg = cfg.section("knowledge")
-        if kb is not None and kcfg.get("enabled", True) and kcfg.get("auto_learn", True):
-            try:
-                lstats = kb.learn_from_store(
-                    store,
-                    book_name=proj_dir.name,
-                    glossary=glossary,
-                    max_phrase_jp_chars=int(kcfg.get("max_phrase_jp_chars", 52)),
-                )
-                if lstats.terms_added or lstats.phrases_added or lstats.terms_refined or lstats.phrases_refined:
-                    events.log_ui(
-                        log,
-                        "KB",
-                        "Saved partial session knowledge: +%d term(s), +%d phrase(s) -> total %d terms, %d phrases.",
-                        lstats.terms_added,
-                        lstats.phrases_added,
-                        lstats.total_terms,
-                        lstats.total_phrases,
-                    )
-                events.emit(
-                    "learning",
-                    stage="kb",
-                    terms_added=lstats.terms_added,
-                    terms_refined=lstats.terms_refined,
-                    terms_verified=lstats.terms_verified,
-                    phrases_added=lstats.phrases_added,
-                    phrases_refined=lstats.phrases_refined,
-                    phrases_verified=lstats.phrases_verified,
-                    kb_terms_total=lstats.total_terms,
-                    kb_phrases_total=lstats.total_phrases,
-                )
-            except Exception as exc:
-                log.warning("Partial KB harvest skipped: %s", exc)
+        _announce_run_context()
+        snap_info = save_stop_snapshot(
+            cfg=cfg,
+            store=store,
+            proj_dir=proj_dir,
+            out_path=out_path,
+            reason="time_budget",
+            stage=tb.stage,
+            elapsed_s=tb.elapsed_s,
+            bilingual=bilingual,
+        )
         msg = (
             f"Scheduled time limit reached ({tb.elapsed_s / 60:.1f} min during {tb.stage}). "
-            f"All completed chunks are safely checkpointed in {proj_dir / 'project.db'}. "
-            f"Start again anytime to resume right where you left off."
+            f"Snapshot saved to {snap_info['snapshot_path'].name} — resume anytime right where you left off."
         )
         events.log_ui(log, "STAGE", "%s", msg)
         if not events.is_enabled():
             console.print(f"\n[cyan]⏱ {msg}[/cyan]")
-            console.print(f"  Resume: python translate.py resume {proj_dir.name}")
+            console.print(f"  Resume: python translate.py resume \"{snap_info['snapshot_path']}\"")
         events.emit(
             "done",
             ok=True,
             paused="time_budget",
             stage=tb.stage,
+            snapshot_path=str(snap_info["snapshot_path"]),
+            partial_docx=str(snap_info["partial_docx"]) if snap_info.get("partial_docx") else "",
+            translated_blocks=snap_info["translated_blocks"],
+            total_blocks=snap_info["total_blocks"],
             total_elapsed_s=round(tb.elapsed_s, 1),
             limit_s=round(tb.limit_s, 1),
         )
         return None
     except InterruptedRun:
+        store.checkpoint_wal()
         console.print(f"[yellow]Progress safely checkpointed in {proj_dir / 'project.db'}. Resume anytime with:[/yellow]")
         console.print(f"  python translate.py resume {proj_dir.name}")
         return None
@@ -762,6 +844,377 @@ def resolve_output_stem(store: Store, proj_dir: Path) -> str:
     return sanitize_filename(raw, fallback=proj_dir.name)
 
 
+def save_stop_snapshot(
+    *,
+    cfg: Config,
+    store: Store,
+    proj_dir: Path,
+    out_path: Path | None = None,
+    reason: str = "user_stop",
+    stage: str = "",
+    elapsed_s: float = 0.0,
+    bilingual: bool | None = None,
+) -> dict:
+    """Flush SQLite checkpoint, export any ready translated sections as a partial .docx, and write a resume snapshot."""
+    store.checkpoint_wal()
+
+    out_dir = cfg.resolve_path(cfg.section("paths").get("output_dir", "output"))
+    if out_path:
+        p = Path(out_path)
+        book_out_dir = p.parent
+        out_stem = p.stem
+    else:
+        out_stem = resolve_output_stem(store, proj_dir)
+        book_out_dir = out_dir / out_stem
+    book_out_dir.mkdir(parents=True, exist_ok=True)
+
+    chunks = store.chunks()
+    total_chunks = len(chunks)
+    prog_rows = store.progress_summary()
+    stage_counts: dict[str, int] = {}
+    for r in prog_rows:
+        st = r["stage"]
+        var = r["variant"] or ""
+        key = f"{st}:{var}" if var else st
+        stage_counts[key] = int(r["n"] or 0)
+
+    translated_blocks, total_blocks, highest_stage = count_translated_blocks(store, cfg)
+
+    # Human-readable progress summary for title page & snapshot UI card
+    stage_bits: list[str] = []
+    if stage_counts.get("edit", 0) > 0:
+        stage_bits.append(f"Editor {stage_counts['edit']}/{total_chunks}")
+    if stage_counts.get("judge", 0) > 0:
+        stage_bits.append(f"Judge {stage_counts['judge']}/{total_chunks}")
+    for t in cfg.translators:
+        k = f"translate:{t.name}"
+        if stage_counts.get(k, 0) > 0:
+            stage_bits.append(f"{t.name} {stage_counts[k]}/{total_chunks}")
+    progress_summary = ", ".join(stage_bits) if stage_bits else ("Glossary built" if store.get_meta("glossary_built") == "1" else "Early stage")
+
+    # 1. Export partial .docx if any translated sections exist
+    partial_docx_path: Path | None = None
+    if translated_blocks > 0:
+        partial_docx_path = book_out_dir / f"{out_stem}_partial.docx"
+        stop_label = stage or highest_stage or "translation"
+        pct_lines = (translated_blocks * 100.0 / max(1, total_blocks))
+        partial_note = (
+            f"Partial Draft ({pct_lines:.0f}% translated: {translated_blocks:,}/{total_blocks:,} lines) — "
+            f"Stopped during {stop_label} ({progress_summary})"
+        )
+        export_docx(
+            store=store,
+            cfg=cfg,
+            out_path=partial_docx_path,
+            only_translated=True,
+            partial_note=partial_note,
+        )
+        events.log_ui(
+            log,
+            "SUCCESS",
+            "Exported partial manuscript (%d/%d translated lines, %s) -> %s",
+            translated_blocks,
+            total_blocks,
+            progress_summary,
+            partial_docx_path,
+        )
+        if not events.is_enabled():
+            console.print(f"[green]✓ Exported partial DOCX ({translated_blocks:,}/{total_blocks:,} lines):[/green] {partial_docx_path}")
+        events.emit(
+            "output",
+            kind="partial_docx",
+            path=str(partial_docx_path),
+            label=f"Partial Manuscript ({translated_blocks}/{total_blocks} lines)",
+        )
+    else:
+        events.log_ui(log, "INFO", "No translated sections ready yet — skipping partial DOCX (resume snapshot still saved).")
+
+    # Copy project glossary alongside partial output if available
+    proj_glossary = proj_dir / "glossary.yaml"
+    if proj_glossary.exists():
+        gl_out = book_out_dir / f"{out_stem}_glossary.yaml"
+        if proj_glossary.resolve() != gl_out.resolve():
+            shutil.copy2(proj_glossary, gl_out)
+        events.emit("output", kind="glossary", path=str(gl_out), label=f"Book Glossary YAML ({gl_out.name})")
+
+    # 2. Save consistent SQLite snapshot backup + portable .jlt_snapshot.json manifest
+    snapshot_db_path = store.backup_to(proj_dir / "snapshot.db")
+
+    title_jp = store.get_meta("title") or proj_dir.name
+    title_en = store.get_meta("title_en") or ""
+    manifest = {
+        "schema_version": 1,
+        "created_at": time.strftime("%Y-%m-%d %H:%M:%S"),
+        "stop_reason": reason,
+        "stopped_stage": stage or highest_stage or "unknown",
+        "elapsed_s": round(float(elapsed_s), 1),
+        "project_name": proj_dir.name,
+        "proj_dir": str(proj_dir.resolve()),
+        "db_path": str((proj_dir / "project.db").resolve()),
+        "snapshot_db_path": str(snapshot_db_path.resolve()),
+        "glossary_path": str(proj_glossary.resolve()) if proj_glossary.exists() else "",
+        "source_file": store.get_meta("source") or "",
+        "title": title_jp,
+        "title_en": title_en,
+        "chapters": len(store.chapters()),
+        "chapters_spec": store.get_meta("chapters_spec") or "",
+        "skip_spec": store.get_meta("skip_spec") or "",
+        "bilingual": bool(cfg.section("export").get("bilingual_review", True) if bilingual is None else bilingual),
+        "total_chunks": total_chunks,
+        "total_blocks": total_blocks,
+        "translated_blocks": translated_blocks,
+        "highest_stage": highest_stage,
+        "glossary_built": store.get_meta("glossary_built") == "1",
+        "stage_chunks": stage_counts,
+        "progress_summary": progress_summary,
+        "partial_docx": str(partial_docx_path.resolve()) if partial_docx_path else "",
+    }
+
+    out_snapshot_path = book_out_dir / f"{out_stem}{SNAPSHOT_SUFFIX}"
+    work_snapshot_path = proj_dir / f"latest{SNAPSHOT_SUFFIX}"
+    payload = json.dumps(manifest, ensure_ascii=False, indent=2)
+    out_snapshot_path.write_text(payload, encoding="utf-8")
+    work_snapshot_path.write_text(payload, encoding="utf-8")
+
+    events.log_ui(
+        log,
+        "STAGE",
+        "Saved resume snapshot (%s) -> %s. Load this snapshot anytime to continue mid-phase from where you left off.",
+        progress_summary,
+        out_snapshot_path,
+    )
+    if not events.is_enabled():
+        console.print(f"[cyan]✓ Resume snapshot saved:[/cyan] {out_snapshot_path}")
+        console.print(f"  Continue anytime: python translate.py resume \"{out_snapshot_path}\"")
+    events.emit(
+        "output",
+        kind="snapshot",
+        path=str(out_snapshot_path),
+        label=f"Resume Snapshot ({progress_summary})",
+    )
+    return {
+        "snapshot_path": out_snapshot_path,
+        "work_snapshot_path": work_snapshot_path,
+        "snapshot_db_path": snapshot_db_path,
+        "partial_docx": partial_docx_path,
+        "translated_blocks": translated_blocks,
+        "total_blocks": total_blocks,
+        "progress_summary": progress_summary,
+    }
+
+
+def create_project_snapshot(cfg: Config, target: str | Path, out_path: Path | None = None) -> dict:
+    """Create a partial .docx + portable .jlt_snapshot.json for any existing project on disk (no Ollama calls)."""
+    pdir = resolve_project_dir(cfg, target)
+    store = Store(pdir / "project.db")
+    try:
+        return save_stop_snapshot(
+            cfg=cfg,
+            store=store,
+            proj_dir=pdir,
+            out_path=out_path,
+            reason="manual_snapshot",
+            stage="",
+            elapsed_s=0.0,
+        )
+    finally:
+        store.close()
+
+
+def _estimate_snapshot_pct(cfg: Config, total_chunks: int, glossary_built: bool, stage_chunks: dict[str, int]) -> float:
+    """Compute a clean 0..100 overall completion estimate across all configured stages."""
+    if total_chunks <= 0:
+        return 0.0
+    weights: list[tuple[str, float]] = []
+    if cfg.section("glossary").get("enabled", True):
+        weights.append(("glossary", 0.06))
+    for t in cfg.translators:
+        weights.append((f"translate:{t.name}", 0.08 if t.selective else 0.25))
+    if cfg.section("judge").get("enabled", True):
+        weights.append(("judge", 0.27))
+    if cfg.section("editor").get("enabled", True):
+        weights.append(("edit", 0.14))
+    total_w = sum(w for _, w in weights) or 1.0
+    done_w = 0.0
+    for key, w in weights:
+        if key == "glossary":
+            frac = 1.0 if glossary_built else 0.0
+        else:
+            frac = min(1.0, float(stage_chunks.get(key, 0)) / total_chunks)
+        done_w += w * frac
+    return round(min(100.0, done_w * 100.0 / total_w), 1)
+
+
+def _infer_active_stage(cfg: Config, total_chunks: int, glossary_built: bool, stage_chunks: dict[str, int]) -> tuple[str, bool]:
+    """Return (current_or_stopped_stage_label, is_completed)."""
+    if total_chunks <= 0:
+        return "Glossary Mining", False
+    if cfg.section("glossary").get("enabled", True) and not glossary_built:
+        return "Glossary Mining", False
+    for t in cfg.translators:
+        if stage_chunks.get(f"translate:{t.name}", 0) < total_chunks:
+            return f"Translate ({t.name})", False
+    if cfg.section("judge").get("enabled", True) and stage_chunks.get("judge", 0) < total_chunks:
+        return "Judge & Synthesize", False
+    if cfg.section("editor").get("enabled", True) and stage_chunks.get("edit", 0) < total_chunks:
+        return "Editorial Pass", False
+    return "Completed", True
+
+
+def list_snapshots(cfg: Config) -> list[dict]:
+    """Discover all saved .jlt_snapshot.json files and live work/*/project.db checkpoints (newest first)."""
+    out_root = cfg.resolve_path(cfg.section("paths").get("output_dir", "output"))
+    work_root = cfg.resolve_path(cfg.section("paths").get("work_dir", "work"))
+
+    by_proj: dict[str, dict] = {}
+
+    def _register_manifest(snap_file: Path, prefer: bool) -> None:
+        try:
+            data = load_snapshot(snap_file)
+        except Exception:
+            return
+        proj_key = str(Path(data.get("proj_dir") or (work_root / str(data.get("project_name") or snap_file.stem))).resolve()).lower()
+        mtime = snap_file.stat().st_mtime
+        prev = by_proj.get(proj_key)
+        if prev is not None and not prefer and prev.get("_mtime", 0) >= mtime:
+            return
+        if prev is not None and prev.get("_prefer") and not prefer and prev.get("_mtime", 0) >= mtime - 2:
+            return
+
+        total_chunks = int(data.get("total_chunks") or 0)
+        sc = data.get("stage_chunks") if isinstance(data.get("stage_chunks"), dict) else {}
+        sc_int = {str(k): int(v or 0) for k, v in sc.items()}
+        gl_built = bool(data.get("glossary_built", False))
+        inferred_stage, completed = _infer_active_stage(cfg, total_chunks, gl_built, sc_int)
+        overall_pct = _estimate_snapshot_pct(cfg, total_chunks, gl_built, sc_int)
+        pdocx = str(data.get("partial_docx") or "")
+        if pdocx and not Path(pdocx).exists():
+            pdocx = ""
+
+        by_proj[proj_key] = {
+            "kind": "snapshot",
+            "target": str(snap_file.resolve()),
+            "snapshot_path": str(snap_file.resolve()),
+            "proj_dir": str(Path(data.get("proj_dir") or snap_file.parent).resolve()),
+            "project_name": str(data.get("project_name") or snap_file.stem),
+            "title": str(data.get("title") or data.get("project_name") or snap_file.stem),
+            "title_en": str(data.get("title_en") or ""),
+            "saved_at": str(data.get("created_at") or time.strftime("%Y-%m-%d %H:%M:%S", time.localtime(mtime))),
+            "stop_reason": str(data.get("stop_reason") or "user_stop"),
+            "stopped_stage": str(data.get("stopped_stage") or inferred_stage),
+            "completed": completed,
+            "overall_pct": overall_pct,
+            "chapters": int(data.get("chapters") or 0),
+            "chapters_spec": str(data.get("chapters_spec") or ""),
+            "skip_spec": str(data.get("skip_spec") or ""),
+            "bilingual": bool(data.get("bilingual", True)),
+            "total_chunks": total_chunks,
+            "total_blocks": int(data.get("total_blocks") or 0),
+            "translated_blocks": int(data.get("translated_blocks") or 0),
+            "glossary_built": gl_built,
+            "stage_chunks": sc_int,
+            "progress_summary": str(data.get("progress_summary") or ""),
+            "partial_docx": pdocx,
+            "_mtime": mtime,
+            "_prefer": prefer,
+        }
+
+    # 1. Scan output/ snapshots first (preferred user-facing location), then work/ snapshots
+    if out_root and out_root.exists():
+        for sf in sorted(out_root.rglob(f"*{SNAPSHOT_SUFFIX}")):
+            _register_manifest(sf, prefer=True)
+    if work_root and work_root.exists():
+        for sf in sorted(work_root.rglob(f"*{SNAPSHOT_SUFFIX}")):
+            _register_manifest(sf, prefer=False)
+
+    # 2. Scan live work/*/project.db checkpoints (catches runs interrupted before snapshot existed or newer progress!)
+    if work_root and work_root.exists():
+        for db in sorted(work_root.glob("*/project.db")):
+            pdir = db.parent.resolve()
+            proj_key = str(pdir).lower()
+            wal = pdir / "project.db-wal"
+            db_mtime = max(db.stat().st_mtime, wal.stat().st_mtime if wal.exists() else 0.0)
+            existing = by_proj.get(proj_key)
+            if existing is not None and existing.get("_mtime", 0) >= db_mtime - 2.0:
+                continue
+            try:
+                st = Store(db)
+                try:
+                    if not st.is_ingested():
+                        continue
+                    total_chunks = len(st.chunks())
+                    if total_chunks <= 0:
+                        continue
+                    prog_rows = st.progress_summary()
+                    sc_int: dict[str, int] = {}
+                    for r in prog_rows:
+                        key = f"{r['stage']}:{r['variant']}" if r["variant"] else r["stage"]
+                        sc_int[key] = int(r["n"] or 0)
+                    gl_built = st.get_meta("glossary_built") == "1"
+                    tr_blocks, tot_blocks, _ = count_translated_blocks(st, cfg)
+                    stopped_stage, completed = _infer_active_stage(cfg, total_chunks, gl_built, sc_int)
+                    overall_pct = _estimate_snapshot_pct(cfg, total_chunks, gl_built, sc_int)
+
+                    stage_bits: list[str] = []
+                    if sc_int.get("edit", 0) > 0:
+                        stage_bits.append(f"Editor {sc_int['edit']}/{total_chunks}")
+                    if sc_int.get("judge", 0) > 0:
+                        stage_bits.append(f"Judge {sc_int['judge']}/{total_chunks}")
+                    for t in cfg.translators:
+                        tk = f"translate:{t.name}"
+                        if sc_int.get(tk, 0) > 0:
+                            stage_bits.append(f"{t.name} {sc_int[tk]}/{total_chunks}")
+                    prog_summary = ", ".join(stage_bits) if stage_bits else ("Glossary built" if gl_built else "Ingested")
+
+                    title_jp = st.get_meta("title") or pdir.name
+                    title_en = st.get_meta("title_en") or st.get_meta("output_name_en") or ""
+                    out_stem = resolve_output_stem(st, pdir)
+                    pdocx = ""
+                    if out_root:
+                        cand_p = out_root / out_stem / f"{out_stem}_partial.docx"
+                        if cand_p.exists():
+                            pdocx = str(cand_p.resolve())
+
+                    by_proj[proj_key] = {
+                        "kind": "checkpoint",
+                        "target": str(pdir),
+                        "snapshot_path": existing.get("snapshot_path", "") if existing else "",
+                        "proj_dir": str(pdir),
+                        "project_name": pdir.name,
+                        "title": title_jp,
+                        "title_en": title_en,
+                        "saved_at": time.strftime("%Y-%m-%d %H:%M:%S", time.localtime(db_mtime)),
+                        "stop_reason": "checkpoint",
+                        "stopped_stage": stopped_stage,
+                        "completed": completed,
+                        "overall_pct": overall_pct,
+                        "chapters": len(st.chapters()),
+                        "chapters_spec": st.get_meta("chapters_spec") or "",
+                        "skip_spec": st.get_meta("skip_spec") or "",
+                        "bilingual": bool(cfg.section("export").get("bilingual_review", True)),
+                        "total_chunks": total_chunks,
+                        "total_blocks": tot_blocks,
+                        "translated_blocks": tr_blocks,
+                        "glossary_built": gl_built,
+                        "stage_chunks": sc_int,
+                        "progress_summary": prog_summary,
+                        "partial_docx": pdocx,
+                        "_mtime": db_mtime,
+                        "_prefer": False,
+                    }
+                finally:
+                    st.close()
+            except Exception as exc:
+                log.debug("Skipping unreadable checkpoint %s: %s", db, exc)
+
+    # Sort: unfinished/paused projects FIRST (newest first), then completed projects (newest first).
+    items = sorted(by_proj.values(), key=lambda x: (bool(x.get("completed")), -float(x.get("_mtime", 0.0))))
+    for it in items:
+        it.pop("_mtime", None)
+        it.pop("_prefer", None)
+    return items
+
+
 def export_project(
     *,
     cfg: Config,
@@ -785,6 +1238,13 @@ def export_project(
     book_out_dir.mkdir(parents=True, exist_ok=True)
 
     export_docx(store=store, cfg=cfg, out_path=final_path, preferred_stage=preferred_stage)
+    # Remove any superseded partial draft from an earlier Stop & Save now that the full manuscript is ready.
+    stale_partial = final_path.with_name(f"{final_path.stem}_partial.docx")
+    if stale_partial.exists() and stale_partial.resolve() != final_path.resolve():
+        try:
+            stale_partial.unlink()
+        except OSError:
+            pass
     console.print(f"[bold green]✓ Exported DOCX:[/bold green] {final_path}")
     events.emit("output", kind="docx", path=str(final_path), label=f"Translated Manuscript ({final_path.name})")
 

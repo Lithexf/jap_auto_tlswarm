@@ -63,6 +63,14 @@ def resolve_texts(store: Store, cfg: Config, preferred_stage: str | None = None)
     return merged, used_stage
 
 
+def count_translated_blocks(store: Store, cfg: Config, preferred_stage: str | None = None) -> tuple[int, int, str]:
+    """Return (translated_count, total_non_break_blocks, highest_stage_used)."""
+    texts, used_stage = resolve_texts(store, cfg, preferred_stage)
+    blocks = [b for b in store.blocks() if b.kind != "scene_break"]
+    translated = sum(1 for b in blocks if (texts.get(b.id) or "").strip())
+    return translated, len(blocks), used_stage
+
+
 def merge_split_blocks(blocks: list[SBlock], texts: dict[int, str], use_smart_typo: bool) -> list[MergedBlock]:
     """Rejoin sentence-level blocks (join_prev=True) into whole paragraphs."""
     out: list[MergedBlock] = []
@@ -160,8 +168,14 @@ def export_docx(
     cfg: Config,
     out_path: Path,
     preferred_stage: str | None = None,
+    only_translated: bool = False,
+    partial_note: str = "",
 ) -> Path:
-    """Export the translated book to a cleanly typeset .docx manuscript (named styles, TOC, page numbers)."""
+    """Export the translated book to a cleanly typeset .docx manuscript (named styles, TOC, page numbers).
+
+    When `only_translated=True`, skips untranslated tail paragraphs and empty chapters so a mid-run
+    Stop & Save exports only the ready translated pages cleanly.
+    """
     ecfg = cfg.section("export")
     font_name = str(ecfg.get("font", "Georgia"))
     heading_font = str(ecfg.get("heading_font", font_name))
@@ -246,6 +260,15 @@ def export_docx(
             ar.font.name = font_name
             ar.font.size = Pt(13)
             ar.font.italic = True
+        if partial_note:
+            np = doc.add_paragraph()
+            np.alignment = WD_ALIGN_PARAGRAPH.CENTER
+            np.paragraph_format.space_before = Pt(22)
+            nr = np.add_run(partial_note)
+            nr.font.name = font_name
+            nr.font.size = Pt(10.5)
+            nr.font.italic = True
+            nr.font.color.rgb = RGBColor(0x8A, 0x56, 0x10)
 
     if include_toc:
         if title_page:
@@ -277,6 +300,23 @@ def export_docx(
     for ch in store.chapters_full():
         ch_idx = ch["idx"]
         ch_blocks = by_chapter.get(ch_idx, [])
+        if only_translated:
+            # Keep only translated body paragraphs & headings, plus interior scene breaks between them.
+            filtered: list[MergedBlock] = []
+            for mb in ch_blocks:
+                if mb.kind == "scene_break":
+                    if filtered and filtered[-1].kind != "scene_break":
+                        filtered.append(mb)
+                elif mb.kind == "heading":
+                    if mb.en.strip():
+                        filtered.append(mb)
+                elif mb.en.strip():
+                    filtered.append(mb)
+            while filtered and filtered[-1].kind == "scene_break":
+                filtered.pop()
+            if not any(mb.kind == "para" and mb.en.strip() for mb in filtered):
+                continue
+            ch_blocks = filtered
         if not ch_blocks:
             continue
         ch_title_en = ch.get("title_en")

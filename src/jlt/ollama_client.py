@@ -273,6 +273,7 @@ class OllamaClient:
             result.total_seconds or result.eval_seconds,
             idle_seconds=self._windows_idle_seconds(),
         )
-        if cooldown > 0:
+        stop_file = os.environ.get("JLT_STOP_FILE")
+        if cooldown > 0 and not (stop_file and os.path.exists(stop_file)):
             time.sleep(cooldown)
         return result

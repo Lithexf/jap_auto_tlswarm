@@ -359,6 +359,7 @@ internal sealed class PipelineStrip : Control
 public sealed class MainForm : Form
 {
     private static readonly string[] SupportedExts = [".epub", ".pdf", ".txt", ".md"];
+    private const string SnapshotSuffix = ".jlt_snapshot.json";
     private static readonly string[] DefaultPipelineStages =
     [
         "Glossary Mining",
@@ -382,7 +383,14 @@ public sealed class MainForm : Form
     private StreamWriter? _latestLogWriter;
     private readonly object _logFileLock = new();
     private string? _selectedFile;
+    private string? _selectedSnapshotPath;
+    private List<SnapshotItem> _discoveredSnapshots = new();
+    private bool _updatingSnapshotCombo;
     private bool _isDraggingOver;
+    private bool _stoppingGracefully;
+    private bool _terminatingRun;
+    private readonly HashSet<string> _runEmittedOutputs = new(StringComparer.OrdinalIgnoreCase);
+    private readonly Dictionary<string, (bool ExistedBefore, HashSet<string> PreexistingFiles)> _runTrackedOutputDirs = new(StringComparer.OrdinalIgnoreCase);
 
     // Responsive layout state
     private Panel _container = null!;
@@ -464,6 +472,10 @@ public sealed class MainForm : Form
     private readonly Panel _dropPanel = new();
     private readonly Label _lblDropTitle = new();
     private readonly Label _lblDropSub = new();
+    private Panel _snapshotBar = null!;
+    private readonly ComboBox _cmbSnapshots = new();
+    private readonly Button _btnBrowseSnapshots = new();
+    private readonly Button _btnRefreshSnapshots = new();
     private readonly TextBox _txtChapters = new();
     private readonly TextBox _txtSkip = new();
     private readonly ComboBox _cmbGlossary = new();
@@ -472,6 +484,7 @@ public sealed class MainForm : Form
     private readonly Button _btnStart = new();
     private readonly Button _btnGlossaryOnly = new();
     private readonly Button _btnStop = new();
+    private readonly Button _btnTerminate = new();
     private readonly Button _btnBench = new();
     private readonly ComboBox _cmbGpuCap = new();
     private readonly ComboBox _cmbTimeLimit = new();
@@ -555,18 +568,28 @@ public sealed class MainForm : Form
         Shown += async (_, _) =>
         {
             OnFormResized();
-            await RefreshOllamaStatusAsync();
-            StartTelemetryLoop();
+            if (enableFileLogging)
+            {
+                await RefreshOllamaStatusAsync();
+                _ = RefreshSnapshotsAsync();
+                StartTelemetryLoop();
+            }
         };
         FormClosing += async (_, e) =>
         {
             if (_bridge.IsRunning)
             {
                 var ans = MessageBox.Show(
-                    "A translation is currently running. Stop it and save completed chunks before closing?",
-                    "Translation Running", MessageBoxButtons.YesNo, MessageBoxIcon.Warning);
-                if (ans == DialogResult.No) { e.Cancel = true; return; }
-                await _bridge.StopAsync();
+                    "A translation is currently running.\n\n" +
+                    "• Yes = Stop & Save (finish active chunk, export partial DOCX + resume snapshot)\n" +
+                    "• No = Force stop immediately without exporting\n" +
+                    "• Cancel = Keep running",
+                    "Translation Running", MessageBoxButtons.YesNoCancel, MessageBoxIcon.Warning);
+                if (ans == DialogResult.Cancel) { e.Cancel = true; return; }
+                if (ans == DialogResult.Yes)
+                    await _bridge.StopGracefulAsync();
+                else
+                    await _bridge.StopAsync();
             }
             _clockTimer.Stop();
             _telemetryTimer.Stop();
@@ -706,10 +729,12 @@ public sealed class MainForm : Form
         int topFlowH = MeasureFlowHeight(_topRightFlow, rightAvail);
         _pnlTopBar.Height = Math.Max(S(26), topFlowH + S(2));
 
-        // 1. Load Book (Drag & Drop at the very top)
-        int dropH = tightH ? S(34) : S(40);
+        // 1. Load Book or Resume Snapshot (Drag & Drop + Snapshot Selector bar at the very top)
+        int dropH = tightH ? S(32) : S(38);
+        int snapBarH = S(26);
         _dropPanel.Height = dropH;
-        _grpLoad.Height = gbHeader + dropH + S(8);
+        _snapshotBar.Height = snapBarH;
+        _grpLoad.Height = gbHeader + dropH + snapBarH + S(10);
 
         // 2. Settings & Actions (all settings grouped together + Start/Glossary/Stop row)
         int settingsFlowH = MeasureFlowHeight(_settingsFlow, groupInnerW);
@@ -840,11 +865,14 @@ public sealed class MainForm : Form
                 issues.Add($"{name} too small: {c.Width}x{c.Height} (min {minW}x{minH})");
         }
 
-        CheckControlInside("Load/DropPanel", _dropPanel, 200, 30);
+        CheckControlInside("Load/DropPanel", _dropPanel, 200, 28);
+        CheckControlInside("Load/SnapshotsCombo", _cmbSnapshots, 120, 18);
+        CheckControlInside("Load/BrowseSnapshotsBtn", _btnBrowseSnapshots, 80, 20);
         CheckControlInside("Settings/TimeLimit", _cmbTimeLimit, 50, 18);
         CheckControlInside("Settings/GpuCap", _cmbGpuCap, 80, 18);
         CheckControlInside("Settings/StartBtn", _btnStart, 110, 24);
-        CheckControlInside("Settings/StopBtn", _btnStop, 60, 24);
+        CheckControlInside("Settings/StopBtn", _btnStop, 80, 24);
+        CheckControlInside("Settings/TerminateBtn", _btnTerminate, 80, 24);
         CheckSize("Progress/PipelineStrip", _stepStrip, 300, 36);
         CheckSize("Instruments/TotalElapsed", _lblValTotalElapsed, 45, 14);
         CheckSize("Instruments/Etr", _lblValEtr, 45, 14);
@@ -1016,7 +1044,7 @@ public sealed class MainForm : Form
 
     private Control BuildLoadGroup()
     {
-        var box = new GroupBox { Text = "1. Load Book", Height = 64, Padding = new Padding(8, 2, 8, 5) };
+        var box = new GroupBox { Text = "1. Load Book or Resume Snapshot", Height = 92, Padding = new Padding(8, 2, 8, 5) };
 
         _dropPanel.Dock = DockStyle.Fill;
         _dropPanel.AllowDrop = true;
@@ -1041,7 +1069,7 @@ public sealed class MainForm : Form
         dropLayout.RowStyles.Add(new RowStyle(SizeType.Percent, 46));
         dropLayout.Click += (_, _) => BrowseForInputFile();
 
-        _lblDropTitle.Text = "Drop a Japanese .epub, .pdf, or .txt file here (or click to browse)";
+        _lblDropTitle.Text = "Drop a Japanese .epub, .pdf, .txt, or .jlt_snapshot.json here (or click to browse)";
         _lblDropTitle.Font = _fontDropTitle;
         _lblDropTitle.Dock = DockStyle.Fill;
         _lblDropTitle.TextAlign = ContentAlignment.BottomCenter;
@@ -1059,7 +1087,57 @@ public sealed class MainForm : Form
         dropLayout.Controls.Add(_lblDropSub, 0, 1);
         _dropPanel.Controls.Add(dropLayout);
 
+        // Quick Snapshot Selector & Browser bar directly below the drop zone
+        _snapshotBar = new Panel { Dock = DockStyle.Bottom, Height = 26, Padding = new Padding(0, 4, 0, 0) };
+        var snapGrid = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 4, RowCount = 1, Margin = new Padding(0) };
+        snapGrid.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
+        snapGrid.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
+        snapGrid.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
+        snapGrid.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
+        snapGrid.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
+
+        var lblSnap = new Label
+        {
+            Text = "Resume Snapshot:",
+            AutoSize = true,
+            Dock = DockStyle.Fill,
+            TextAlign = ContentAlignment.MiddleLeft,
+            Margin = new Padding(0, 0, 6, 0)
+        };
+
+        _cmbSnapshots.Dock = DockStyle.Fill;
+        _cmbSnapshots.DropDownStyle = ComboBoxStyle.DropDownList;
+        _cmbSnapshots.Margin = new Padding(0, 0, 6, 0);
+        _cmbSnapshots.Items.Add(new SnapshotChoice("(None — drop or browse a book above)", null));
+        _cmbSnapshots.SelectedIndex = 0;
+        _cmbSnapshots.SelectedIndexChanged += (_, _) => OnSnapshotComboChanged();
+        _toolTip.SetToolTip(_cmbSnapshots, "Pick any saved snapshot or paused checkpoint to resume mid-phase right where you left off.");
+
+        _btnBrowseSnapshots.Text = "Browse Snapshots...";
+        _btnBrowseSnapshots.AutoSize = true;
+        _btnBrowseSnapshots.AutoSizeMode = AutoSizeMode.GrowAndShrink;
+        _btnBrowseSnapshots.Padding = new Padding(7, 0, 7, 0);
+        _btnBrowseSnapshots.Margin = new Padding(0, 0, 4, 0);
+        _btnBrowseSnapshots.Click += async (_, _) => await OpenSnapshotBrowserAsync();
+        _toolTip.SetToolTip(_btnBrowseSnapshots, "Open the Snapshot Browser to inspect stage progress, export a partial DOCX, browse external snapshot files, or resume immediately.");
+
+        _btnRefreshSnapshots.Text = "↻";
+        _btnRefreshSnapshots.AutoSize = true;
+        _btnRefreshSnapshots.AutoSizeMode = AutoSizeMode.GrowAndShrink;
+        _btnRefreshSnapshots.Padding = new Padding(5, 0, 5, 0);
+        _btnRefreshSnapshots.Margin = new Padding(0);
+        _btnRefreshSnapshots.Click += async (_, _) => await RefreshSnapshotsAsync();
+        _toolTip.SetToolTip(_btnRefreshSnapshots, "Refresh list of saved snapshots and resumable checkpoints.");
+
+        snapGrid.Controls.Add(lblSnap, 0, 0);
+        snapGrid.Controls.Add(_cmbSnapshots, 1, 0);
+        snapGrid.Controls.Add(_btnBrowseSnapshots, 2, 0);
+        snapGrid.Controls.Add(_btnRefreshSnapshots, 3, 0);
+        _snapshotBar.Controls.Add(snapGrid);
+
+        // WinForms dock z-order: Fill first (_dropPanel), then Bottom (_snapshotBar).
         box.Controls.Add(_dropPanel);
+        box.Controls.Add(_snapshotBar);
         return box;
     }
 
@@ -1157,42 +1235,61 @@ public sealed class MainForm : Form
         _btnStart.Font = _fontStartBtn;
         _btnStart.AutoSize = true;
         _btnStart.AutoSizeMode = AutoSizeMode.GrowAndShrink;
-        _btnStart.MinimumSize = new Size(150, 28);
+        _btnStart.MinimumSize = new Size(148, 28);
         _btnStart.FlatStyle = FlatStyle.Flat;
         _btnStart.FlatAppearance.BorderSize = 1;
         _btnStart.FlatAppearance.MouseOverBackColor = Color.FromArgb(44, 214, 90);
         _btnStart.FlatAppearance.MouseDownBackColor = Color.FromArgb(22, 162, 62);
-        _btnStart.Padding = new Padding(12, 2, 12, 2);
-        _btnStart.Margin = new Padding(0, 0, 8, 2);
+        _btnStart.Padding = new Padding(11, 2, 11, 2);
+        _btnStart.Margin = new Padding(0, 0, 6, 2);
         _btnStart.Cursor = Cursors.Hand;
         _btnStart.Enabled = false;
         _btnStart.Click += (_, _) => LaunchJob(glossaryOnly: false);
+        _toolTip.SetToolTip(_btnStart, "Start translating the selected book, or resume the loaded snapshot from the exact chunk where you stopped.");
 
         _btnGlossaryOnly.Text = "Mine Glossary";
         _btnGlossaryOnly.AutoSize = true;
         _btnGlossaryOnly.AutoSizeMode = AutoSizeMode.GrowAndShrink;
-        _btnGlossaryOnly.MinimumSize = new Size(96, 28);
-        _btnGlossaryOnly.Padding = new Padding(8, 2, 8, 2);
-        _btnGlossaryOnly.Margin = new Padding(0, 0, 8, 2);
+        _btnGlossaryOnly.MinimumSize = new Size(92, 28);
+        _btnGlossaryOnly.Padding = new Padding(7, 2, 7, 2);
+        _btnGlossaryOnly.Margin = new Padding(0, 0, 10, 2);
         _btnGlossaryOnly.Enabled = false;
         _btnGlossaryOnly.Click += (_, _) => LaunchJob(glossaryOnly: true);
+        _toolTip.SetToolTip(_btnGlossaryOnly, "Extract and inspect glossary.yaml without translating the book yet.");
 
-        _btnStop.Text = "■  Stop";
+        _btnStop.Text = "■  Stop & Save";
         _btnStop.Font = _fontStartBtn;
         _btnStop.AutoSize = true;
         _btnStop.AutoSizeMode = AutoSizeMode.GrowAndShrink;
-        _btnStop.MinimumSize = new Size(84, 28);
+        _btnStop.MinimumSize = new Size(114, 28);
         _btnStop.FlatStyle = FlatStyle.Flat;
         _btnStop.FlatAppearance.BorderSize = 1;
-        _btnStop.FlatAppearance.MouseOverBackColor = Color.FromArgb(242, 62, 62);
-        _btnStop.FlatAppearance.MouseDownBackColor = Color.FromArgb(182, 28, 28);
-        _btnStop.Padding = new Padding(10, 2, 10, 2);
-        _btnStop.Margin = new Padding(0, 0, 0, 2);
+        _btnStop.FlatAppearance.MouseOverBackColor = Color.FromArgb(234, 138, 18);
+        _btnStop.FlatAppearance.MouseDownBackColor = Color.FromArgb(180, 96, 8);
+        _btnStop.Padding = new Padding(9, 2, 9, 2);
+        _btnStop.Margin = new Padding(0, 0, 6, 2);
         _btnStop.Cursor = Cursors.Hand;
         _btnStop.Enabled = false;
-        _btnStop.Click += async (_, _) => await _bridge.StopAsync();
+        _btnStop.Click += async (_, _) => await HandleGracefulStopClickAsync();
+        _toolTip.SetToolTip(_btnStop, "Finish active chunk, export ready translated pages as _partial.docx, and save a .jlt_snapshot.json so you can resume mid-phase later.");
 
-        _actionFlow.Controls.AddRange(new Control[] { _btnStart, _btnGlossaryOnly, _btnStop });
+        _btnTerminate.Text = "✕  Terminate";
+        _btnTerminate.Font = _fontStartBtn;
+        _btnTerminate.AutoSize = true;
+        _btnTerminate.AutoSizeMode = AutoSizeMode.GrowAndShrink;
+        _btnTerminate.MinimumSize = new Size(104, 28);
+        _btnTerminate.FlatStyle = FlatStyle.Flat;
+        _btnTerminate.FlatAppearance.BorderSize = 1;
+        _btnTerminate.FlatAppearance.MouseOverBackColor = Color.FromArgb(242, 62, 62);
+        _btnTerminate.FlatAppearance.MouseDownBackColor = Color.FromArgb(182, 28, 28);
+        _btnTerminate.Padding = new Padding(9, 2, 9, 2);
+        _btnTerminate.Margin = new Padding(0, 0, 0, 2);
+        _btnTerminate.Cursor = Cursors.Hand;
+        _btnTerminate.Enabled = false;
+        _btnTerminate.Click += async (_, _) => await HandleTerminateClickAsync();
+        _toolTip.SetToolTip(_btnTerminate, "Immediately abort an accidental run, unload VRAM, and delete any output files created by this run.");
+
+        _actionFlow.Controls.AddRange(new Control[] { _btnStart, _btnGlossaryOnly, _btnStop, _btnTerminate });
 
         // WinForms dock z-order: Fill first, then divider, then top settings flow.
         box.Controls.Add(_actionFlow);
@@ -1626,7 +1723,12 @@ public sealed class MainForm : Form
     // Drag and drop + file selection
     private void DropPanel_Paint(object? sender, PaintEventArgs e)
     {
-        var borderColor = _isDraggingOver ? Color.FromArgb(40, 120, 210) : (_selectedFile != null ? Color.FromArgb(46, 145, 72) : Color.FromArgb(165, 170, 178));
+        bool loaded = !string.IsNullOrEmpty(_selectedFile) || !string.IsNullOrEmpty(_selectedSnapshotPath);
+        var borderColor = _isDraggingOver
+            ? Color.FromArgb(40, 120, 210)
+            : (!string.IsNullOrEmpty(_selectedSnapshotPath)
+                ? Color.FromArgb(204, 138, 24)
+                : (loaded ? Color.FromArgb(46, 145, 72) : Color.FromArgb(165, 170, 178)));
         using var pen = new Pen(borderColor, _isDraggingOver ? 2f : 1.5f) { DashStyle = DashStyle.Dash };
         e.Graphics.DrawRectangle(pen, 2, 2, _dropPanel.Width - 5, _dropPanel.Height - 5);
     }
@@ -1660,8 +1762,8 @@ public sealed class MainForm : Form
         if (_bridge.IsRunning) return;
         using var dlg = new OpenFileDialog
         {
-            Title = "Select a Japanese Book or Document",
-            Filter = "Supported Files (*.epub;*.pdf;*.txt;*.md)|*.epub;*.pdf;*.txt;*.md|All Files (*.*)|*.*"
+            Title = "Select a Japanese Book or Resume Snapshot",
+            Filter = "Books & Snapshots (*.epub;*.pdf;*.txt;*.md;*.jlt_snapshot.json)|*.epub;*.pdf;*.txt;*.md;*.jlt_snapshot.json|Resume Snapshots (*.jlt_snapshot.json)|*.jlt_snapshot.json|All Files (*.*)|*.*"
         };
         var booksDir = Path.Combine(_bridge.RepoRoot, "books");
         if (Directory.Exists(booksDir)) dlg.InitialDirectory = booksDir;
@@ -1669,9 +1771,253 @@ public sealed class MainForm : Form
             await SelectInputFileAsync(dlg.FileName);
     }
 
+    private sealed record SnapshotChoice(string Label, SnapshotItem? Item)
+    {
+        public override string ToString() => Label;
+    }
+
+    private async Task RefreshSnapshotsAsync(string? selectTarget = null)
+    {
+        if (IsDisposed) return;
+        try
+        {
+            var found = await _bridge.ListSnapshotsAsync();
+            if (IsDisposed) return;
+            _discoveredSnapshots = found;
+
+            _updatingSnapshotCombo = true;
+            try
+            {
+                var keepTarget = selectTarget ?? _selectedSnapshotPath;
+                _cmbSnapshots.Items.Clear();
+                _cmbSnapshots.Items.Add(new SnapshotChoice("(None — drop or browse a book above)", null));
+                int selIdx = 0;
+
+                foreach (var it in found)
+                {
+                    var kindTag = it.Completed
+                        ? "Done"
+                        : (it.Kind.Equals("snapshot", StringComparison.OrdinalIgnoreCase) ? "Snapshot" : "Checkpoint");
+                    var stageShort = StageDisplayName(it.StoppedStage);
+                    var label = $"[{it.OverallPct:F0}% · {stageShort}] {it.DisplayTitle}  ({kindTag} · {it.SavedAt})";
+                    int idx = _cmbSnapshots.Items.Add(new SnapshotChoice(label, it));
+                    if (!string.IsNullOrWhiteSpace(keepTarget) &&
+                        (string.Equals(it.Target, keepTarget, StringComparison.OrdinalIgnoreCase) ||
+                         string.Equals(it.SnapshotPath, keepTarget, StringComparison.OrdinalIgnoreCase)))
+                    {
+                        selIdx = idx;
+                    }
+                }
+                _cmbSnapshots.SelectedIndex = selIdx;
+            }
+            finally
+            {
+                _updatingSnapshotCombo = false;
+            }
+        }
+        catch { }
+    }
+
+    private void OnSnapshotComboChanged()
+    {
+        if (_updatingSnapshotCombo || _bridge.IsRunning) return;
+        if (_cmbSnapshots.SelectedItem is SnapshotChoice sc)
+        {
+            if (sc.Item != null)
+            {
+                ApplySnapshotItem(sc.Item, syncCombo: false);
+            }
+            else if (!string.IsNullOrEmpty(_selectedSnapshotPath))
+            {
+                _selectedSnapshotPath = null;
+                if (string.IsNullOrEmpty(_selectedFile))
+                {
+                    _lblDropTitle.Text = "Drop a Japanese .epub, .pdf, .txt, or .jlt_snapshot.json here (or click to browse)";
+                    _lblDropSub.Text = "No file selected.";
+                    BuildStepLabels(DefaultPipelineStages);
+                    _lblStage.Text = "Status: Idle";
+                    _lblStage.ForeColor = SystemColors.ControlText;
+                }
+                _dropPanel.Invalidate();
+                UpdateRunButtons();
+            }
+        }
+    }
+
+    private async Task OpenSnapshotBrowserAsync()
+    {
+        if (_bridge.IsRunning) return;
+        using var dlg = new SnapshotBrowserDialog(_bridge, _discoveredSnapshots);
+        var res = dlg.ShowDialog(this);
+        await RefreshSnapshotsAsync(dlg.SelectedSnapshot?.Target ?? dlg.BrowsedExternalFile);
+        if (res != DialogResult.OK) return;
+
+        if (dlg.SelectedSnapshot != null)
+        {
+            ApplySnapshotItem(dlg.SelectedSnapshot, syncCombo: true);
+            if (dlg.StartImmediately)
+                LaunchJob(glossaryOnly: false);
+        }
+        else if (!string.IsNullOrWhiteSpace(dlg.BrowsedExternalFile))
+        {
+            SelectSnapshotFile(dlg.BrowsedExternalFile);
+        }
+    }
+
+    private void ApplySnapshotItem(SnapshotItem it, bool syncCombo)
+    {
+        _selectedSnapshotPath = it.Target;
+        _selectedFile = null;
+        _lastInspectEstSec = null;
+        _txtChapters.Text = it.ChaptersSpec;
+        _txtSkip.Text = it.SkipSpec;
+        _chkBilingual.Checked = it.Bilingual;
+        _chkFresh.Checked = false;
+
+        var kindTag = it.Kind.Equals("snapshot", StringComparison.OrdinalIgnoreCase) ? "SNAPSHOT" : "CHECKPOINT";
+        _lblDropTitle.Text = $"{kindTag}: {it.DisplayTitle}  ({it.OverallPct:F0}%)";
+        _lblDropSub.Text = $"Stage: {StageDisplayName(it.StoppedStage)} | {it.ProgressSummary} | {it.TranslatedBlocks:N0}/{it.TotalBlocks:N0} lines ready — click 'Resume Snapshot' to continue";
+        _dropPanel.Invalidate();
+
+        // Reflect saved stage completion directly on PipelineStrip
+        BuildStepLabels(DefaultPipelineStages);
+        if (it.GlossaryBuilt)
+            SetStepState("Glossary Mining", "done");
+        if (it.TotalChunks > 0)
+        {
+            void MarkStage(string dictKey, string stageKey)
+            {
+                if (it.StageChunks.TryGetValue(dictKey, out int n))
+                {
+                    if (n >= it.TotalChunks) SetStepState(stageKey, "done");
+                    else if (n > 0)
+                    {
+                        SetStepState(stageKey, "running", $"Resuming at {n}/{it.TotalChunks}");
+                        _stepStrip.SetStepProgress(stageKey, n * 100.0 / it.TotalChunks);
+                    }
+                }
+            }
+            MarkStage("translate:fidelity", "Translate (fidelity)");
+            MarkStage("translate:literary", "Translate (literary)");
+            MarkStage("translate:balanced", "Translate (balanced)");
+            MarkStage("judge", "Judge & Synthesize");
+            MarkStage("edit", "Editorial Pass");
+        }
+
+        if (syncCombo)
+        {
+            _updatingSnapshotCombo = true;
+            try
+            {
+                for (int i = 0; i < _cmbSnapshots.Items.Count; i++)
+                {
+                    if (_cmbSnapshots.Items[i] is SnapshotChoice sc && sc.Item != null &&
+                        (string.Equals(sc.Item.Target, it.Target, StringComparison.OrdinalIgnoreCase) ||
+                         string.Equals(sc.Item.ProjDir, it.ProjDir, StringComparison.OrdinalIgnoreCase)))
+                    {
+                        _cmbSnapshots.SelectedIndex = i;
+                        break;
+                    }
+                }
+            }
+            finally
+            {
+                _updatingSnapshotCombo = false;
+            }
+        }
+
+        _lblStage.Text = $"Ready to resume '{it.DisplayTitle}' — {it.ProgressSummary}";
+        _lblStage.ForeColor = Color.FromArgb(145, 90, 12);
+        AppendLog("STAGE", $"Selected {kindTag.ToLowerInvariant()} for '{it.DisplayTitle}' ({it.ProgressSummary}).");
+        UpdateRunButtons();
+    }
+
+    private void SelectSnapshotFile(string path)
+    {
+        try
+        {
+            var json = File.ReadAllText(path);
+            using var doc = JsonDocument.Parse(json);
+            var root = doc.RootElement;
+
+            var titleEn = GetStr(root, "title_en");
+            var titleJp = GetStr(root, "title", Path.GetFileNameWithoutExtension(path));
+            var displayTitle = !string.IsNullOrWhiteSpace(titleEn) ? titleEn : titleJp;
+            var progSummary = GetStr(root, "progress_summary", "checkpoint saved");
+            var stoppedStage = GetStr(root, "stopped_stage", "paused");
+            var totalChunks = GetInt(root, "total_chunks");
+            var totalBlocks = GetInt(root, "total_blocks");
+            var transBlocks = GetInt(root, "translated_blocks");
+            var chSpec = GetStr(root, "chapters_spec");
+            var skipSpec = GetStr(root, "skip_spec");
+            bool biling = !root.TryGetProperty("bilingual", out var bEl) || bEl.ValueKind != JsonValueKind.False;
+
+            _selectedSnapshotPath = path;
+            _selectedFile = null;
+            _lastInspectEstSec = null;
+            _txtChapters.Text = chSpec;
+            _txtSkip.Text = skipSpec;
+            _chkBilingual.Checked = biling;
+            _chkFresh.Checked = false;
+
+            _lblDropTitle.Text = $"SNAPSHOT: {displayTitle}  ({Path.GetFileName(path)})";
+            _lblDropSub.Text = $"Stopped at {StageDisplayName(stoppedStage)} | {progSummary} | {transBlocks:N0}/{totalBlocks:N0} lines ready — click 'Resume Snapshot' to continue";
+            _dropPanel.Invalidate();
+
+            // Reflect already-completed stages in PipelineStrip right away
+            BuildStepLabels(DefaultPipelineStages);
+            if (root.TryGetProperty("glossary_built", out var gbEl) && gbEl.ValueKind == JsonValueKind.True)
+                SetStepState("Glossary Mining", "done");
+            if (totalChunks > 0 && root.TryGetProperty("stage_chunks", out var scEl) && scEl.ValueKind == JsonValueKind.Object)
+            {
+                void MarkStage(string jsonKey, string stageKey)
+                {
+                    if (scEl.TryGetProperty(jsonKey, out var valEl) && valEl.ValueKind == JsonValueKind.Number)
+                    {
+                        int n = valEl.GetInt32();
+                        if (n >= totalChunks) SetStepState(stageKey, "done");
+                        else if (n > 0)
+                        {
+                            SetStepState(stageKey, "running", $"Resuming at {n}/{totalChunks}");
+                            _stepStrip.SetStepProgress(stageKey, n * 100.0 / totalChunks);
+                        }
+                    }
+                }
+                MarkStage("translate:fidelity", "Translate (fidelity)");
+                MarkStage("translate:literary", "Translate (literary)");
+                MarkStage("translate:balanced", "Translate (balanced)");
+                MarkStage("judge", "Judge & Synthesize");
+                MarkStage("edit", "Editorial Pass");
+            }
+
+            _lblStage.Text = $"Snapshot Loaded — Ready to resume ({progSummary})";
+            _lblStage.ForeColor = Color.FromArgb(145, 90, 12);
+            AppendLog("STAGE", $"Loaded resume snapshot '{Path.GetFileName(path)}' for '{displayTitle}' ({progSummary}).");
+            UpdateRunButtons();
+        }
+        catch (Exception ex)
+        {
+            AppendLog("ERROR", $"Could not read snapshot '{path}': {ex.Message}");
+            MessageBox.Show($"Could not read snapshot file:\n{ex.Message}", "Invalid Snapshot", MessageBoxButtons.OK, MessageBoxIcon.Error);
+        }
+    }
+
     private async Task SelectInputFileAsync(string path)
     {
+        if (IsSnapshotFile(path))
+        {
+            SelectSnapshotFile(path);
+            return;
+        }
+
+        _selectedSnapshotPath = null;
         _selectedFile = path;
+        if (_cmbSnapshots.Items.Count > 0)
+        {
+            _updatingSnapshotCombo = true;
+            try { _cmbSnapshots.SelectedIndex = 0; }
+            finally { _updatingSnapshotCombo = false; }
+        }
         _lblDropTitle.Text = Path.GetFileName(path);
         _lblDropSub.Text = "Inspecting document...";
         _dropPanel.Invalidate();
@@ -1705,8 +2051,11 @@ public sealed class MainForm : Form
         }
     }
 
+    private static bool IsSnapshotFile(string path)
+        => File.Exists(path) && path.EndsWith(SnapshotSuffix, StringComparison.OrdinalIgnoreCase);
+
     private static bool IsSupportedFile(string path)
-        => File.Exists(path) && SupportedExts.Contains(Path.GetExtension(path).ToLowerInvariant());
+        => File.Exists(path) && (IsSnapshotFile(path) || SupportedExts.Contains(Path.GetExtension(path).ToLowerInvariant()));
 
     private void LaunchBench()
     {
@@ -1745,17 +2094,27 @@ public sealed class MainForm : Form
         }
     }
 
-    // Job launch & IPC events
+    // Job launch, Stop & Save, Terminate & IPC events
     private void LaunchJob(bool glossaryOnly)
     {
-        if (string.IsNullOrEmpty(_selectedFile)) return;
+        bool resumingSnap = !glossaryOnly && !string.IsNullOrEmpty(_selectedSnapshotPath);
+        if (!resumingSnap && string.IsNullOrEmpty(_selectedFile)) return;
+
         _lvOutputs.Items.Clear();
         UpdateOutputButtons();
+        _runEmittedOutputs.Clear();
+        _runTrackedOutputDirs.Clear();
+        _stoppingGracefully = false;
+        _terminatingRun = false;
+
         _barOverall.Value = 0;
         _barStage.Value = 0;
         BuildStepLabels(DefaultPipelineStages);
         OnFormResized();
-        _lblStage.Text = glossaryOnly ? "Starting glossary mining..." : "Starting translation...";
+        _lblStage.Text = resumingSnap
+            ? "Resuming from snapshot (skipping completed chunks)..."
+            : (glossaryOnly ? "Starting glossary mining..." : "Starting translation...");
+        _lblStage.ForeColor = Color.FromArgb(20, 85, 175);
         _lblModel.Text = "";
 
         var now = DateTime.UtcNow;
@@ -1771,7 +2130,7 @@ public sealed class MainForm : Form
         _lastStageTotal = 0;
         _lastTps = 0;
         _lastStageEtaSec = null;
-        _lastTotalEtaSec = glossaryOnly ? null : _lastInspectEstSec;
+        _lastTotalEtaSec = (glossaryOnly || resumingSnap) ? null : _lastInspectEstSec;
         _lastTotalEtaAtUtc = now;
         _passBookTerms = 0;
         _passMinedTerms = 0;
@@ -1795,17 +2154,30 @@ public sealed class MainForm : Form
 
         try
         {
-            _bridge.StartTranslation(
-                _selectedFile,
-                _txtChapters.Text,
-                _txtSkip.Text,
-                glossaryArg,
-                _chkBilingual.Checked,
-                glossaryOnly,
-                _chkFresh.Checked,
-                maxGpuPct,
-                maxHours
-            );
+            if (resumingSnap)
+            {
+                _bridge.StartResumeSnapshot(
+                    _selectedSnapshotPath!,
+                    glossaryArg,
+                    _chkBilingual.Checked,
+                    maxGpuPct,
+                    maxHours
+                );
+            }
+            else
+            {
+                _bridge.StartTranslation(
+                    _selectedFile!,
+                    _txtChapters.Text,
+                    _txtSkip.Text,
+                    glossaryArg,
+                    _chkBilingual.Checked,
+                    glossaryOnly,
+                    _chkFresh.Checked,
+                    maxGpuPct,
+                    maxHours
+                );
+            }
             UpdateRunButtons();
         }
         catch (Exception ex)
@@ -1814,6 +2186,83 @@ public sealed class MainForm : Form
             _clockTimer.Stop();
             AppendLog("ERROR", ex.Message);
         }
+    }
+
+    private async Task HandleGracefulStopClickAsync()
+    {
+        if (!_bridge.IsRunning || _stoppingGracefully) return;
+        _stoppingGracefully = true;
+        _lblStage.Text = "Stopping after current chunk — exporting partial DOCX & resume snapshot...";
+        _lblStage.ForeColor = Color.FromArgb(180, 96, 8);
+        UpdateRunButtons();
+        try
+        {
+            await _bridge.StopGracefulAsync();
+        }
+        finally
+        {
+            _stoppingGracefully = false;
+            UpdateRunButtons();
+        }
+    }
+
+    private async Task HandleTerminateClickAsync()
+    {
+        if (!_bridge.IsRunning) return;
+        var ans = MessageBox.Show(
+            "Terminate this run immediately and delete all output files created during this run?\n\n" +
+            "• Immediately aborts the active translation and unloads VRAM.\n" +
+            "• Deletes newly created files in output/ from this run (does NOT delete your global Knowledge Base).",
+            "Confirm Terminate",
+            MessageBoxButtons.YesNo,
+            MessageBoxIcon.Warning,
+            MessageBoxDefaultButton.Button2);
+        if (ans != DialogResult.Yes) return;
+
+        _terminatingRun = true;
+        _stoppingGracefully = false;
+        _lblStage.Text = "Terminating run and deleting output files...";
+        _lblStage.ForeColor = Color.FromArgb(190, 35, 35);
+        UpdateRunButtons();
+
+        var deleted = await _bridge.TerminateAndCleanupAsync(_runEmittedOutputs, _runTrackedOutputDirs);
+
+        // Remove any deleted output paths from the Output Files list view
+        var deletedSet = new HashSet<string>(deleted, StringComparer.OrdinalIgnoreCase);
+        for (int i = _lvOutputs.Items.Count - 1; i >= 0; i--)
+        {
+            if (_lvOutputs.Items[i].Tag is string p &&
+                (deletedSet.Contains(p) || !File.Exists(p)))
+            {
+                _lvOutputs.Items.RemoveAt(i);
+            }
+        }
+        UpdateOutputButtons();
+
+        if (deleted.Count > 0)
+        {
+            AppendLog("WARNING", $"Terminated run — deleted {deleted.Count} output item(s):");
+            foreach (var dpath in deleted)
+                AppendLog("INFO", $"  Deleted: {dpath}");
+        }
+        else
+        {
+            AppendLog("WARNING", "Terminated run — no new output files had been created yet.");
+        }
+
+        _runEmittedOutputs.Clear();
+        _runTrackedOutputDirs.Clear();
+        _jobActive = false;
+        _jobCompletedOk = false;
+        _jobPausedByBudget = false;
+        _clockTimer.Stop();
+        _lblModel.Text = "";
+        _lblStage.Text = deleted.Count > 0
+            ? $"Terminated — aborted run & deleted {deleted.Count} output item(s)"
+            : "Terminated — run aborted (no output files to delete)";
+        _lblStage.ForeColor = Color.FromArgb(190, 35, 35);
+        UpdateTimingLabels();
+        UpdateRunButtons();
     }
 
     private void UpdateTimingLabels()
@@ -1982,6 +2431,25 @@ public sealed class MainForm : Form
                 AppendLog("STAGE", $"Project '{GetStr(d, "name")}': {GetInt(d, "chapters")} chapters, {GetInt(d, "chunks")} chunks, {GetInt(d, "chars"):N0} JP chars.");
                 break;
             }
+            case "run_context":
+            {
+                var outDir = GetStr(d, "output_dir");
+                if (!string.IsNullOrWhiteSpace(outDir) && !_runTrackedOutputDirs.ContainsKey(outDir))
+                {
+                    bool existed = d.TryGetProperty("output_dir_existed", out var exEl) && exEl.ValueKind == JsonValueKind.True;
+                    var pre = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+                    if (d.TryGetProperty("preexisting_output_files", out var arr) && arr.ValueKind == JsonValueKind.Array)
+                    {
+                        foreach (var el in arr.EnumerateArray())
+                        {
+                            var fn = el.GetString();
+                            if (!string.IsNullOrEmpty(fn)) pre.Add(fn);
+                        }
+                    }
+                    _runTrackedOutputDirs[outDir] = (existed, pre);
+                }
+                break;
+            }
             case "budget":
             {
                 var lim = GetNullableDbl(d, "limit_s");
@@ -2132,6 +2600,8 @@ public sealed class MainForm : Form
                 var path = GetStr(d, "path");
                 var kind = GetStr(d, "kind");
                 var label = GetStr(d, "label");
+                if (!kind.StartsWith("kb_", StringComparison.OrdinalIgnoreCase) && !string.IsNullOrWhiteSpace(path))
+                    _runEmittedOutputs.Add(path);
                 AddOrUpdateOutputItem(kind, path);
                 AppendLog("SUCCESS", $"Output ready: {label} -> {path}");
                 break;
@@ -2154,23 +2624,53 @@ public sealed class MainForm : Form
                     _finalTotalElapsedSec = Math.Max(0, (now - _jobStartedUtc.Value).TotalSeconds);
                 _jobActive = false;
                 _clockTimer.Stop();
-                if (ok && paused == "time_budget")
+                if (ok && paused == "user_stop")
                 {
+                    var snapPath = GetStr(d, "snapshot_path");
+                    var partDocx = GetStr(d, "partial_docx");
+                    var trBlocks = GetInt(d, "translated_blocks");
+                    var totBlocks = GetInt(d, "total_blocks");
                     _jobCompletedOk = false;
                     _jobPausedByBudget = true;
-                    _lblStage.Text = "Paused (Time Limit Reached) — Progress Saved (Click Start to Resume)";
+                    _lblStage.Text = !string.IsNullOrWhiteSpace(partDocx)
+                        ? $"Stopped & Saved — Partial DOCX ({trBlocks:N0}/{totBlocks:N0} lines) + Resume Snapshot ready"
+                        : "Stopped & Saved — Resume Snapshot ready (continue anytime)";
+                    _lblStage.ForeColor = Color.FromArgb(165, 92, 10);
+                    AppendLog("SUCCESS", $"Stopped cleanly after {FormatDuration(_finalTotalElapsedSec)}. Resume snapshot saved -> {snapPath}");
+                    if (!string.IsNullOrWhiteSpace(snapPath) && File.Exists(snapPath))
+                    {
+                        _selectedSnapshotPath = snapPath;
+                        _lblDropSub.Text = $"Paused — snapshot ready ({Path.GetFileName(snapPath)}). Click 'Resume Snapshot' anytime to continue mid-phase.";
+                        _dropPanel.Invalidate();
+                        _ = RefreshSnapshotsAsync(snapPath);
+                    }
+                }
+                else if (ok && paused == "time_budget")
+                {
+                    var snapPath = GetStr(d, "snapshot_path");
+                    _jobCompletedOk = false;
+                    _jobPausedByBudget = true;
+                    _lblStage.Text = "Paused (Time Limit Reached) — Partial DOCX & Resume Snapshot Saved";
                     _lblStage.ForeColor = Color.FromArgb(145, 90, 12);
-                    AppendLog("SUCCESS", $"Time budget reached after {FormatDuration(_finalTotalElapsedSec)}. All completed chunks & learned knowledge are saved — click 'Start Translation' anytime to resume right where you left off.");
+                    AppendLog("SUCCESS", $"Time budget reached after {FormatDuration(_finalTotalElapsedSec)}. Partial DOCX & snapshot saved — click Resume Snapshot anytime to continue mid-phase.");
+                    if (!string.IsNullOrWhiteSpace(snapPath) && File.Exists(snapPath))
+                    {
+                        _selectedSnapshotPath = snapPath;
+                        _dropPanel.Invalidate();
+                        _ = RefreshSnapshotsAsync(snapPath);
+                    }
                 }
                 else if (ok)
                 {
                     _jobCompletedOk = true;
                     _jobPausedByBudget = false;
+                    _selectedSnapshotPath = null;
                     _barOverall.Value = 100;
                     _barStage.Value = 100;
                     _lblStage.Text = "Completed";
                     _lblStage.ForeColor = Color.FromArgb(22, 118, 48);
                     AppendLog("SUCCESS", $"Translation finished in {FormatDuration(_finalTotalElapsedSec)}.");
+                    _ = RefreshSnapshotsAsync();
                 }
                 else
                 {
@@ -2179,6 +2679,7 @@ public sealed class MainForm : Form
                     _lblStage.ForeColor = Color.FromArgb(190, 35, 35);
                 }
                 UpdateTimingLabels();
+                UpdateRunButtons();
                 break;
             }
         }
@@ -2189,10 +2690,16 @@ public sealed class MainForm : Form
         if (_jobActive && _jobStartedUtc.HasValue)
             _finalTotalElapsedSec = Math.Max(0, (DateTime.UtcNow - _jobStartedUtc.Value).TotalSeconds);
         _jobActive = false;
+        _stoppingGracefully = false;
         _clockTimer.Stop();
         UpdateTimingLabels();
         UpdateRunButtons();
         _lblModel.Text = "";
+        if (_terminatingRun)
+        {
+            _terminatingRun = false;
+            return;
+        }
         if (exitCode != 0)
         {
             _lblStage.Text = $"Stopped (exit code {exitCode}) - checkpoint saved";
@@ -2208,6 +2715,8 @@ public sealed class MainForm : Form
         var typeLabel = kind switch
         {
             "docx" => "DOCX Manuscript",
+            "partial_docx" => "Partial Manuscript (DOCX)",
+            "snapshot" => "Resume Snapshot (JSON)",
             "review_yaml" => "Review Trace (YAML)",
             "review_json" => "Review Trace (JSON)",
             "review_docx" => "Bilingual Review",
@@ -2463,8 +2972,11 @@ public sealed class MainForm : Form
     private void UpdateRunButtons()
     {
         bool busy = _bridge.IsRunning;
+        bool hasSnap = !string.IsNullOrEmpty(_selectedSnapshotPath);
         bool hasFile = !string.IsNullOrEmpty(_selectedFile);
-        bool canStart = hasFile && !busy;
+        bool canStart = (hasFile || hasSnap) && !busy;
+
+        _btnStart.Text = hasSnap ? "▶  Resume Snapshot" : "▶  Start Translation";
         _btnStart.Enabled = canStart;
         if (canStart)
         {
@@ -2478,28 +2990,51 @@ public sealed class MainForm : Form
             _btnStart.ForeColor = Color.FromArgb(55, 105, 68);
             _btnStart.FlatAppearance.BorderColor = Color.FromArgb(100, 178, 120);
         }
-        _btnGlossaryOnly.Enabled = canStart;
+
+        _cmbSnapshots.Enabled = !busy;
+        _btnBrowseSnapshots.Enabled = !busy;
+        _btnRefreshSnapshots.Enabled = !busy;
+        _btnGlossaryOnly.Enabled = hasFile && !busy;
         _btnBench.Enabled = !busy;
-        _btnStop.Enabled = busy;
-        if (busy)
+
+        bool canGracefulStop = busy && !_stoppingGracefully && !_terminatingRun;
+        _btnStop.Text = _stoppingGracefully ? "Saving..." : "■  Stop & Save";
+        _btnStop.Enabled = canGracefulStop;
+        if (canGracefulStop)
         {
-            _btnStop.BackColor = Color.FromArgb(224, 44, 44);
+            _btnStop.BackColor = Color.FromArgb(217, 119, 6);
             _btnStop.ForeColor = Color.White;
-            _btnStop.FlatAppearance.BorderColor = Color.FromArgb(165, 24, 24);
+            _btnStop.FlatAppearance.BorderColor = Color.FromArgb(164, 86, 4);
         }
         else
         {
-            _btnStop.BackColor = Color.FromArgb(238, 172, 172);
-            _btnStop.ForeColor = Color.FromArgb(135, 55, 55);
-            _btnStop.FlatAppearance.BorderColor = Color.FromArgb(196, 112, 112);
+            _btnStop.BackColor = Color.FromArgb(244, 212, 168);
+            _btnStop.ForeColor = Color.FromArgb(135, 86, 30);
+            _btnStop.FlatAppearance.BorderColor = Color.FromArgb(208, 162, 102);
         }
+
+        bool canTerminate = busy && !_terminatingRun;
+        _btnTerminate.Enabled = canTerminate;
+        if (canTerminate)
+        {
+            _btnTerminate.BackColor = Color.FromArgb(224, 44, 44);
+            _btnTerminate.ForeColor = Color.White;
+            _btnTerminate.FlatAppearance.BorderColor = Color.FromArgb(165, 24, 24);
+        }
+        else
+        {
+            _btnTerminate.BackColor = Color.FromArgb(238, 172, 172);
+            _btnTerminate.ForeColor = Color.FromArgb(135, 55, 55);
+            _btnTerminate.FlatAppearance.BorderColor = Color.FromArgb(196, 112, 112);
+        }
+
         _cmbTimeLimit.Enabled = !busy;
         _cmbGpuCap.Enabled = !busy;
-        _txtChapters.Enabled = !busy;
-        _txtSkip.Enabled = !busy;
+        _txtChapters.Enabled = !busy && !hasSnap;
+        _txtSkip.Enabled = !busy && !hasSnap;
         _cmbGlossary.Enabled = !busy;
         _chkBilingual.Enabled = !busy;
-        _chkFresh.Enabled = !busy;
+        _chkFresh.Enabled = !busy && !hasSnap;
     }
 
     private void UpdateOutputButtons()

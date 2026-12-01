@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import atexit
 import logging
+import os
 import signal
 import sys
 import time
@@ -30,6 +31,15 @@ class InterruptedRun(KeyboardInterrupt):
     """Raised on SIGINT/SIGTERM after marking the run for clean shutdown."""
 
 
+class GracefulStopRequested(Exception):
+    """Raised cleanly between chunks/batches when the user clicks Stop & Save."""
+
+    def __init__(self, elapsed_s: float, stage: str = ""):
+        self.elapsed_s = elapsed_s
+        self.stage = stage
+        super().__init__(f"Graceful stop requested ({elapsed_s / 60:.1f} min) during {stage or 'run'}")
+
+
 class TimeBudgetReached(Exception):
     """Raised cleanly between chunks when the configured session time limit expires."""
 
@@ -41,10 +51,12 @@ class TimeBudgetReached(Exception):
 
 
 class RunBudget:
-    """Tracks an optional wall-clock time limit for scheduled multi-session runs."""
+    """Tracks an optional wall-clock time limit and graceful stop signal file."""
 
-    def __init__(self, max_seconds: float | None = None):
+    def __init__(self, max_seconds: float | None = None, stop_file: str | Path | None = None):
         self.limit_s = float(max_seconds) if (max_seconds is not None and max_seconds > 0) else None
+        raw_sf = stop_file if stop_file is not None else os.environ.get("JLT_STOP_FILE")
+        self.stop_file: Path | None = Path(raw_sf) if raw_sf else None
         self.start = time.monotonic()
 
     @property
@@ -61,7 +73,19 @@ class RunBudget:
             return None
         return max(0.0, self.limit_s - self.elapsed_s)
 
+    def stop_signaled(self) -> bool:
+        if shutdown_guard.stop_requested:
+            return True
+        if self.stop_file is not None:
+            try:
+                return self.stop_file.exists()
+            except OSError:
+                return False
+        return False
+
     def check(self, stage: str = "") -> None:
+        if self.stop_signaled():
+            raise GracefulStopRequested(self.elapsed_s, stage=stage)
         if self.limit_s is not None and self.elapsed_s >= self.limit_s:
             raise TimeBudgetReached(self.elapsed_s, self.limit_s, stage=stage)
 

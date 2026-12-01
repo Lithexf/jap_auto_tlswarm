@@ -21,6 +21,42 @@ public sealed record InspectSummary(
     List<ChapterPreview> ChapterList
 );
 
+public sealed record SnapshotItem(
+    string Kind,            // "snapshot" | "checkpoint"
+    string Target,          // .jlt_snapshot.json path OR work/<proj> path
+    string SnapshotPath,    // .jlt_snapshot.json path if present
+    string ProjDir,
+    string ProjectName,
+    string Title,
+    string TitleEn,
+    string SavedAt,
+    string StoppedStage,
+    bool Completed,
+    double OverallPct,
+    int Chapters,
+    string ChaptersSpec,
+    string SkipSpec,
+    bool Bilingual,
+    int TotalChunks,
+    int TotalBlocks,
+    int TranslatedBlocks,
+    bool GlossaryBuilt,
+    Dictionary<string, int> StageChunks,
+    string ProgressSummary,
+    string PartialDocx
+)
+{
+    public string DisplayTitle => !string.IsNullOrWhiteSpace(TitleEn) ? TitleEn : (!string.IsNullOrWhiteSpace(Title) ? Title : ProjectName);
+}
+
+public sealed record SnapshotCreatedResult(
+    string SnapshotPath,
+    string PartialDocx,
+    int TranslatedBlocks,
+    int TotalBlocks,
+    string ProgressSummary
+);
+
 /// <summary>
 /// Clean subprocess bridge to the Python CLI via structured @@JLT@@ NDJSON events.
 /// </summary>
@@ -36,6 +72,8 @@ public sealed class PythonBridge : IDisposable
 
     private Process? _activeProc;
     private string? _activeModelTag;
+    private string? _activeStopFile;
+    private volatile bool _isStopping;
     private readonly object _procLock = new();
 
     public event Action<PipelineEvent>? OnEvent;
@@ -52,6 +90,8 @@ public sealed class PythonBridge : IDisposable
             }
         }
     }
+
+    public bool IsStopping => _isStopping;
 
     public PythonBridge(string repoRoot)
     {
@@ -137,6 +177,108 @@ public sealed class PythonBridge : IDisposable
         return result;
     }
 
+    public async Task<List<SnapshotItem>> ListSnapshotsAsync()
+    {
+        var items = new List<SnapshotItem>();
+        var psi = CreateStartInfo(new[] { "-u", TranslateScript, "--json-events", "snapshots" });
+        using var proc = new Process { StartInfo = psi };
+        proc.Start();
+
+        while (await proc.StandardOutput.ReadLineAsync() is { } line)
+        {
+            if (!line.StartsWith(EventPrefix, StringComparison.Ordinal)) continue;
+            try
+            {
+                using var doc = JsonDocument.Parse(line[EventPrefix.Length..]);
+                var root = doc.RootElement;
+                if (root.TryGetProperty("type", out var t) && t.GetString() == "snapshots" &&
+                    root.TryGetProperty("items", out var arr) && arr.ValueKind == JsonValueKind.Array)
+                {
+                    foreach (var el in arr.EnumerateArray())
+                    {
+                        var sc = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
+                        if (el.TryGetProperty("stage_chunks", out var scEl) && scEl.ValueKind == JsonValueKind.Object)
+                        {
+                            foreach (var prop in scEl.EnumerateObject())
+                            {
+                                if (prop.Value.ValueKind == JsonValueKind.Number)
+                                    sc[prop.Name] = prop.Value.GetInt32();
+                            }
+                        }
+
+                        static string S(JsonElement e, string k, string fb = "")
+                            => e.TryGetProperty(k, out var p) && p.ValueKind == JsonValueKind.String ? p.GetString() ?? fb : fb;
+                        static int I(JsonElement e, string k)
+                            => e.TryGetProperty(k, out var p) && p.ValueKind == JsonValueKind.Number ? p.GetInt32() : 0;
+                        static double D(JsonElement e, string k)
+                            => e.TryGetProperty(k, out var p) && p.ValueKind == JsonValueKind.Number ? p.GetDouble() : 0.0;
+                        static bool B(JsonElement e, string k, bool fb = false)
+                            => e.TryGetProperty(k, out var p) && (p.ValueKind == JsonValueKind.True || p.ValueKind == JsonValueKind.False) ? p.GetBoolean() : fb;
+
+                        items.Add(new SnapshotItem(
+                            Kind: S(el, "kind", "checkpoint"),
+                            Target: S(el, "target"),
+                            SnapshotPath: S(el, "snapshot_path"),
+                            ProjDir: S(el, "proj_dir"),
+                            ProjectName: S(el, "project_name"),
+                            Title: S(el, "title"),
+                            TitleEn: S(el, "title_en"),
+                            SavedAt: S(el, "saved_at"),
+                            StoppedStage: S(el, "stopped_stage"),
+                            Completed: B(el, "completed"),
+                            OverallPct: D(el, "overall_pct"),
+                            Chapters: I(el, "chapters"),
+                            ChaptersSpec: S(el, "chapters_spec"),
+                            SkipSpec: S(el, "skip_spec"),
+                            Bilingual: B(el, "bilingual", true),
+                            TotalChunks: I(el, "total_chunks"),
+                            TotalBlocks: I(el, "total_blocks"),
+                            TranslatedBlocks: I(el, "translated_blocks"),
+                            GlossaryBuilt: B(el, "glossary_built"),
+                            StageChunks: sc,
+                            ProgressSummary: S(el, "progress_summary"),
+                            PartialDocx: S(el, "partial_docx")
+                        ));
+                    }
+                }
+            }
+            catch { }
+        }
+        await proc.WaitForExitAsync();
+        return items;
+    }
+
+    public async Task<SnapshotCreatedResult?> CreateSnapshotAsync(string projectOrSnapshotTarget)
+    {
+        SnapshotCreatedResult? result = null;
+        var psi = CreateStartInfo(new[] { "-u", TranslateScript, "--json-events", "snapshot", projectOrSnapshotTarget });
+        using var proc = new Process { StartInfo = psi };
+        proc.Start();
+
+        while (await proc.StandardOutput.ReadLineAsync() is { } line)
+        {
+            if (!line.StartsWith(EventPrefix, StringComparison.Ordinal)) continue;
+            try
+            {
+                using var doc = JsonDocument.Parse(line[EventPrefix.Length..]);
+                var root = doc.RootElement;
+                if (root.TryGetProperty("type", out var t) && t.GetString() == "snapshot_created")
+                {
+                    result = new SnapshotCreatedResult(
+                        SnapshotPath: root.TryGetProperty("snapshot_path", out var sp) ? sp.GetString() ?? "" : "",
+                        PartialDocx: root.TryGetProperty("partial_docx", out var pd) ? pd.GetString() ?? "" : "",
+                        TranslatedBlocks: root.TryGetProperty("translated_blocks", out var tb) ? tb.GetInt32() : 0,
+                        TotalBlocks: root.TryGetProperty("total_blocks", out var tot) ? tot.GetInt32() : 0,
+                        ProgressSummary: root.TryGetProperty("progress_summary", out var ps) ? ps.GetString() ?? "" : ""
+                    );
+                }
+            }
+            catch { }
+        }
+        await proc.WaitForExitAsync();
+        return result;
+    }
+
     public void StartBench()
     {
         if (IsRunning)
@@ -187,9 +329,38 @@ public sealed class PythonBridge : IDisposable
         LaunchProcess(args, lowPriority: maxGpuPct < 100);
     }
 
+    public void StartResumeSnapshot(
+        string snapshotOrProjectPath,
+        string? glossaryFile,
+        bool bilingualReview,
+        int maxGpuPct = 80,
+        double maxRuntimeHours = 0)
+    {
+        if (IsRunning)
+            throw new InvalidOperationException("A translation job is already running.");
+
+        var args = new List<string>
+        {
+            "-u", TranslateScript, "--json-events", "--max-gpu-pct", maxGpuPct.ToString(),
+            "resume", snapshotOrProjectPath, "--trust-checkpoints"
+        };
+        if (glossaryFile != null) { args.Add("--glossary-file"); args.Add(glossaryFile); }
+        if (bilingualReview) args.Add("--bilingual");
+        if (maxRuntimeHours > 0)
+        {
+            args.Add("--max-hours");
+            args.Add(maxRuntimeHours.ToString("0.###", CultureInfo.InvariantCulture));
+        }
+
+        LaunchProcess(args, lowPriority: maxGpuPct < 100);
+    }
+
     private void LaunchProcess(List<string> args, bool lowPriority = true)
     {
-        var psi = CreateStartInfo(args);
+        var stopFile = Path.Combine(Path.GetTempPath(), $"jlt_stop_{Guid.NewGuid():N}.flag");
+        try { if (File.Exists(stopFile)) File.Delete(stopFile); } catch { }
+
+        var psi = CreateStartInfo(args, stopFile);
         var proc = new Process { StartInfo = psi, EnableRaisingEvents = true };
 
         proc.OutputDataReceived += (_, e) =>
@@ -206,17 +377,30 @@ public sealed class PythonBridge : IDisposable
         {
             int code = -1;
             try { code = proc.ExitCode; } catch { }
+            string? sfToClean = null;
             lock (_procLock)
             {
-                if (_activeProc == proc) _activeProc = null;
+                if (_activeProc == proc)
+                {
+                    _activeProc = null;
+                    sfToClean = _activeStopFile;
+                    _activeStopFile = null;
+                }
             }
+            _isStopping = false;
             _activeModelTag = null;
+            if (!string.IsNullOrEmpty(sfToClean))
+            {
+                try { if (File.Exists(sfToClean)) File.Delete(sfToClean); } catch { }
+            }
             OnExited?.Invoke(code);
         };
 
         lock (_procLock)
         {
             _activeProc = proc;
+            _activeStopFile = stopFile;
+            _isStopping = false;
         }
 
         OnLog?.Invoke("INFO", $"Launching: {Path.GetFileName(PythonExe)} translate.py {string.Join(" ", args.Skip(2))}");
@@ -229,29 +413,184 @@ public sealed class PythonBridge : IDisposable
         proc.BeginErrorReadLine();
     }
 
-    public async Task StopAsync()
+    /// <summary>
+    /// Gracefully stops the running job after the active chunk finishes, allowing Python to checkpoint SQLite,
+    /// export any ready translated pages as a partial .docx, write a portable resume snapshot, and unload VRAM.
+    /// </summary>
+    public async Task StopGracefulAsync(int timeoutMs = 120_000)
     {
         Process? proc;
-        lock (_procLock) { proc = _activeProc; }
+        string? stopFile;
+        lock (_procLock)
+        {
+            proc = _activeProc;
+            stopFile = _activeStopFile;
+        }
+        if (proc == null || proc.HasExited)
+            return;
+
+        _isStopping = true;
+        OnLog?.Invoke("WARNING", "Stop & Save requested — finishing active chunk, exporting partial DOCX & resume snapshot...");
+
+        if (!string.IsNullOrEmpty(stopFile))
+        {
+            try
+            {
+                File.WriteAllText(stopFile, "stop");
+            }
+            catch (Exception ex)
+            {
+                OnLog?.Invoke("ERROR", $"Could not write graceful stop signal: {ex.Message}");
+            }
+
+            try
+            {
+                using var cts = new CancellationTokenSource(timeoutMs);
+                await proc.WaitForExitAsync(cts.Token);
+                return;
+            }
+            catch (OperationCanceledException)
+            {
+                OnLog?.Invoke("WARNING", "Graceful stop timed out while waiting for Ollama — forcing process stop and unloading VRAM...");
+            }
+            catch { }
+        }
+
+        // Fallback if signal file failed or timed out
+        await ForceKillAndUnloadAsync();
+    }
+
+    /// <summary>
+    /// Immediately kills the running job, unloads VRAM, and deletes all files created in output/ by this run.
+    /// </summary>
+    public async Task<List<string>> TerminateAndCleanupAsync(
+        IEnumerable<string> emittedOutputFiles,
+        IReadOnlyDictionary<string, (bool ExistedBefore, HashSet<string> PreexistingFiles)> trackedOutputDirs)
+    {
+        OnLog?.Invoke("WARNING", "TERMINATE requested — aborting process immediately and cleaning up output files created by this run...");
+        await ForceKillAndUnloadAsync();
+        // Give OS a brief moment to release file handles after process termination.
+        await Task.Delay(250);
+        return CleanupRunOutputs(emittedOutputFiles, trackedOutputDirs);
+    }
+
+    public async Task StopAsync() => await ForceKillAndUnloadAsync();
+
+    private async Task ForceKillAndUnloadAsync()
+    {
+        Process? proc;
+        string? sfToClean;
+        lock (_procLock)
+        {
+            proc = _activeProc;
+            sfToClean = _activeStopFile;
+        }
         var tagToUnload = _activeModelTag;
 
         if (proc != null && !proc.HasExited)
         {
-            OnLog?.Invoke("WARNING", "Stopping translation job and saving completed chunks...");
             try
             {
                 proc.Kill(entireProcessTree: true);
+                using var cts = new CancellationTokenSource(4000);
+                await proc.WaitForExitAsync(cts.Token);
             }
             catch (Exception ex)
             {
-                OnLog?.Invoke("ERROR", $"Failed to stop process cleanly: {ex.Message}");
+                OnLog?.Invoke("ERROR", $"Failed to kill process cleanly: {ex.Message}");
             }
         }
+
+        if (!string.IsNullOrEmpty(sfToClean))
+        {
+            try { if (File.Exists(sfToClean)) File.Delete(sfToClean); } catch { }
+        }
+        _isStopping = false;
 
         if (!string.IsNullOrEmpty(tagToUnload))
         {
             await UnloadModelAsync(tagToUnload);
         }
+    }
+
+    private List<string> CleanupRunOutputs(
+        IEnumerable<string> emittedOutputFiles,
+        IReadOnlyDictionary<string, (bool ExistedBefore, HashSet<string> PreexistingFiles)> trackedOutputDirs)
+    {
+        var deleted = new List<string>();
+        var outputRoot = Path.GetFullPath(Path.Combine(RepoRoot, "output"))
+            .TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar)
+            + Path.DirectorySeparatorChar;
+
+        bool IsInsideOutputDir(string path)
+        {
+            try
+            {
+                var full = Path.GetFullPath(path);
+                return full.StartsWith(outputRoot, StringComparison.OrdinalIgnoreCase);
+            }
+            catch
+            {
+                return false;
+            }
+        }
+
+        var filesToDelete = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var f in emittedOutputFiles)
+        {
+            if (!string.IsNullOrWhiteSpace(f) && IsInsideOutputDir(f))
+                filesToDelete.Add(Path.GetFullPath(f));
+        }
+
+        foreach (var (dirPath, info) in trackedOutputDirs)
+        {
+            if (!IsInsideOutputDir(dirPath) || !Directory.Exists(dirPath))
+                continue;
+            try
+            {
+                foreach (var f in Directory.GetFiles(dirPath))
+                {
+                    var name = Path.GetFileName(f);
+                    if (!info.ExistedBefore || !info.PreexistingFiles.Contains(name))
+                        filesToDelete.Add(Path.GetFullPath(f));
+                }
+            }
+            catch { }
+        }
+
+        foreach (var f in filesToDelete)
+        {
+            try
+            {
+                if (File.Exists(f))
+                {
+                    File.Delete(f);
+                    deleted.Add(f);
+                }
+            }
+            catch (Exception ex)
+            {
+                OnLog?.Invoke("WARNING", $"Could not delete '{f}': {ex.Message}");
+            }
+        }
+
+        // Remove newly created / now-empty book folders inside output/
+        foreach (var (dirPath, info) in trackedOutputDirs)
+        {
+            if (!IsInsideOutputDir(dirPath) || !Directory.Exists(dirPath))
+                continue;
+            try
+            {
+                if (!Directory.EnumerateFileSystemEntries(dirPath).Any())
+                {
+                    Directory.Delete(dirPath, recursive: false);
+                    deleted.Add(dirPath);
+                }
+            }
+            catch { }
+        }
+
+        return deleted;
     }
 
     private async Task UnloadModelAsync(string modelTag)
@@ -292,7 +631,7 @@ public sealed class PythonBridge : IDisposable
         OnLog?.Invoke("INFO", line);
     }
 
-    private ProcessStartInfo CreateStartInfo(IEnumerable<string> args)
+    private ProcessStartInfo CreateStartInfo(IEnumerable<string> args, string? stopFile = null)
     {
         var psi = new ProcessStartInfo
         {
@@ -308,6 +647,8 @@ public sealed class PythonBridge : IDisposable
         psi.Environment["PYTHONUTF8"] = "1";
         psi.Environment["PYTHONIOENCODING"] = "utf-8";
         psi.Environment["JLT_JSON_EVENTS"] = "1";
+        if (!string.IsNullOrEmpty(stopFile))
+            psi.Environment["JLT_STOP_FILE"] = stopFile;
         foreach (var a in args)
             psi.ArgumentList.Add(a);
         return psi;

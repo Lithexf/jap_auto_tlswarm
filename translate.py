@@ -16,9 +16,12 @@ from jlt.config import ConfigError, load_config
 from jlt.ollama_client import OllamaClient, OllamaError
 from jlt.parallel_glossary import mine_parallel_glossary
 from jlt.pipeline import (
+    SNAPSHOT_SUFFIX,
+    create_project_snapshot,
     export_project,
     inspect_document,
     learn_project_into_kb,
+    list_snapshots,
     load_book_from_args,
     open_knowledge_base,
     project_dir,
@@ -97,8 +100,8 @@ def build_parser() -> argparse.ArgumentParser:
     r.add_argument("--fresh", action="store_true", help="Re-ingest input and wipe existing checkpoints for this project")
 
     # resume
-    res = sub.add_parser("resume", help="Resume an interrupted or paused project from its SQLite checkpoint.")
-    res.add_argument("project", help="Project name (under work/) or path to project folder")
+    res = sub.add_parser("resume", help="Resume an interrupted/paused project or .jlt_snapshot.json file mid-phase.")
+    res.add_argument("project", help="Project name (under work/), project folder, or .jlt_snapshot.json file")
     res.add_argument("--out", "-o", default=None, help="Output .docx path")
     res.add_argument("--stop-after", choices=["glossary", "translate", "judge", "edit"], default=None)
     res.add_argument("--bilingual", action="store_true", default=None, help="Also export a readable YAML/JSON review trace")
@@ -110,7 +113,16 @@ def build_parser() -> argparse.ArgumentParser:
     res.add_argument("--no-edit", action="store_true")
     res.add_argument("--glossary-file", default=None, help="Override glossary.user_file (path or 'none')")
     res.add_argument("--rebuild-glossary", action="store_true", help="Re-run glossary extraction (keeps locked terms)")
+    res.add_argument("--trust-checkpoints", action="store_true", help="Always skip chunks already saved in checkpoint progress")
     res.add_argument("--force", action="store_true", help="Re-run already completed chunks")
+
+    # snapshot
+    sn = sub.add_parser("snapshot", help="Export a partial .docx and portable .jlt_snapshot.json from an existing project checkpoint.")
+    sn.add_argument("project", help="Project name (under work/), project folder, or .jlt_snapshot.json file")
+    sn.add_argument("--out", "-o", default=None, help="Optional output path stem")
+
+    # snapshots (list all available snapshots and live checkpoints)
+    sub.add_parser("snapshots", help="List all available resume snapshots and resumable project checkpoints.")
 
     # glossary
     gl = sub.add_parser("glossary", help="Build or refresh glossary.yaml only (for review before translating).")
@@ -370,12 +382,53 @@ def main(argv: list[str] | None = None) -> int:
             )
             return 0
 
+        if args.cmd == "snapshots":
+            items = list_snapshots(cfg)
+            if events.is_enabled():
+                events.emit("snapshots", items=items)
+            elif not items:
+                console.print("[dim]No snapshots or resumable checkpoints found.[/dim]")
+            else:
+                from jlt.progress import print_summary_table
+
+                rows = [
+                    [
+                        it.get("title_en") or it.get("title") or it["project_name"],
+                        it["kind"].upper(),
+                        it["stopped_stage"],
+                        f"{it['overall_pct']:.0f}%",
+                        it["progress_summary"],
+                        it["saved_at"],
+                    ]
+                    for it in items
+                ]
+                print_summary_table("Snapshots & Resumable Checkpoints", ["Book", "Type", "Stage", "Overall", "Progress", "Saved At"], rows)
+            return 0
+
+        if args.cmd == "snapshot":
+            info = create_project_snapshot(
+                cfg=cfg,
+                target=args.project,
+                out_path=Path(args.out) if args.out else None,
+            )
+            if events.is_enabled():
+                events.emit(
+                    "snapshot_created",
+                    snapshot_path=str(info["snapshot_path"]),
+                    partial_docx=str(info["partial_docx"]) if info.get("partial_docx") else "",
+                    translated_blocks=info["translated_blocks"],
+                    total_blocks=info["total_blocks"],
+                    progress_summary=info["progress_summary"],
+                )
+            return 0
+
         if args.cmd == "resume":
             max_h = (
                 max(0.0, float(args.max_minutes) / 60.0)
                 if args.max_minutes is not None
                 else (max(0.0, float(args.max_hours)) if args.max_hours is not None else None)
             )
+            is_snap = str(args.project).lower().endswith(SNAPSHOT_SUFFIX)
             pdir = resolve_project_dir(cfg, args.project)
             run_project(
                 cfg=cfg,
@@ -386,6 +439,7 @@ def main(argv: list[str] | None = None) -> int:
                 bilingual=args.bilingual,
                 force=args.force,
                 rebuild_glossary=args.rebuild_glossary,
+                trust_checkpoints=(is_snap or bool(getattr(args, "trust_checkpoints", False))) and not args.force,
                 verbose=args.verbose,
                 max_runtime_hours=max_h,
             )

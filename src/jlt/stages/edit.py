@@ -350,6 +350,7 @@ def run_editor(
     tm_series: str = "",
     tm_exclude_ids: set[int] | None = None,
     budget=None,
+    trust_checkpoints: bool = False,
 ) -> None:
     """Run Stage 4 over chapter-scoped paragraph windows with strict fidelity guardrails."""
     ecfg = cfg.section("editor")
@@ -410,7 +411,7 @@ def run_editor(
             "diff_only": bool(ecfg.get("diff_only", True)),
         })
         win_hashes[idx] = (w_hash, w_terms, w_tm)
-        if any(force or done_map.get(c.id) != w_hash for c in w):
+        if any(force or (done_map.get(c.id) != w_hash and not (trust_checkpoints and c.id in done_map)) for c in w):
             pending_windows.append((idx, w))
 
     if not pending_windows:
