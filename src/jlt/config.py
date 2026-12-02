@@ -97,6 +97,7 @@ DEFAULTS: dict[str, Any] = {
         "max_examples_per_chunk": 3,
         "editor_exemplars": 2,
         "min_sim": 0.11,
+        "use_general_pool": True,
         "fallback_general": False,
     },
     "judge": {

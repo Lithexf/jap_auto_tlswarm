@@ -438,32 +438,188 @@ def align_book_pair(
     return aligned
 
 
-def load_parallel_csv(csv_path: Path, *, series: str, max_pairs: int = 8000) -> list[OfficialExample]:
-    """Load pre-aligned official JP/EN pairs from a CSV with Japanese & English columns."""
+_CSV_JUNK_RE = re.compile(
+    r"(?:ＣＯＮＴＥＮＴＳ|(?<![A-Za-z])CONTENTS(?![A-Za-z])|CHAPTER\s+\d+|目次|奥付|ＭＦブックス|MF文庫J|ISBN|無断転載|著作権)",
+    re.I,
+)
+_EN_BROKEN_LEAD_RE = re.compile(r"^\s*(?:[”\"'’.,;:!?]+(?:\s|$)|[a-z])")
+_EN_MID_PROPER_RE = re.compile(r"(?<![.!?…—–\"“'‘(\[:\n])\s+([A-Z][a-z]{2,})\b")
+_EN_COMMON_CAPS = {
+    "The", "And", "But", "For", "Nor", "Yet", "Not", "Yes", "God", "Lord", "Lady",
+    "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday",
+    "January", "February", "March", "April", "May", "June", "July", "August",
+    "September", "October", "November", "December", "Spring", "Summer", "Autumn", "Winter",
+    "North", "South", "East", "West", "Sir", "Miss", "Master", "King", "Queen", "Prince", "Princess",
+    "Captain", "General", "Doctor", "Professor", "Father", "Mother", "Brother", "Sister", "Mom", "Dad",
+    "Grandpa", "Grandma", "Uncle", "Aunt", "Sensei", "Okay", "Well", "Hey", "Wait", "Stop",
+    "Actually", "Really", "Maybe", "Perhaps", "Suddenly", "Finally", "However", "Although",
+    "Because", "Before", "After", "While", "When", "Where", "What", "Which", "That", "This",
+    "There", "Here", "Then", "Now", "Just", "Even", "Still", "Only", "Also", "Never", "Always",
+    "Someone", "Anyone", "Everyone", "Nobody", "Nothing", "Something", "Everything",
+}
+_JP_NAME_DOT_RE = re.compile(r"[\u30a0-\u30ff]{2,}・[\u30a0-\u30ff]{2,}")
+_JP_LEAD_KATA_SUBJ_RE = re.compile(r"^[\s\u3000「『（(]*[\u30a0-\u30ffー]{3,}(?:は|が|を|に|の|と|も|へ|たち|達|め|、)")
+_EN_LEAD_CAP_RE = re.compile(r'^[\s"“\'‘(\[]*([A-Z][a-z]{2,})\b')
+_EN_LEAD_SAFE_WORDS = _EN_COMMON_CAPS | {
+    "She", "His", "Her", "Our", "Your", "They", "Their", "These", "Those", "With", "From", "Into",
+    "Onto", "Over", "Under", "Through", "Without", "Within", "Between", "Among", "Against", "During",
+    "Until", "Unless", "Since", "Though", "Despite", "Instead", "Besides", "Meanwhile", "Otherwise",
+    "Therefore", "Moreover", "Furthermore", "Indeed", "Surely", "Certainly", "Obviously", "Clearly",
+    "Naturally", "Fortunately", "Unfortunately", "Slowly", "Quickly", "Quietly", "Softly", "Gently",
+    "Carefully", "Immediately", "Instantly", "Gradually", "Eventually", "Apparently", "Presumably",
+    "Considering", "Thinking", "Looking", "Seeing", "Hearing", "Feeling", "Knowing", "Having", "Being",
+    "Taking", "Making", "Coming", "Going", "Standing", "Sitting", "Walking", "Running", "Turning",
+    "Holding", "Trying", "Starting", "Leaving", "Waiting", "Watching", "Listening", "Speaking",
+    "Cold", "Warm", "Dark", "Bright", "Light", "Heavy", "Quiet", "Loud", "Soft", "Hard", "Deep",
+    "High", "Long", "Short", "Small", "Large", "Great", "Good", "Fine", "True", "Right", "Wrong",
+    "First", "Second", "Third", "Last", "Next", "Other", "Another", "Such", "Both", "Each", "Every",
+    "Many", "Much", "More", "Most", "Some", "None", "Half", "Once", "Twice", "Back", "Down", "Away",
+    "Here", "Look", "Come", "Don", "Didn", "Wasn", "Couldn", "Wouldn", "Shouldn", "Won", "Can",
+}
+
+
+def _has_broken_quotes(jp: str, en: str) -> bool:
+    """True when a CSV splitter clipped a sentence mid-dialogue or left dangling quote halves."""
+    if _EN_BROKEN_LEAD_RE.match(en):
+        return True
+    first_open = jp.find("「")
+    first_close = jp.find("」")
+    if first_close != -1 and (first_open == -1 or first_close < first_open):
+        return True
+    if jp.count("「") != jp.count("」") or jp.count("『") != jp.count("』"):
+        return True
+    return False
+
+
+def _load_all_glossary_entities(repo_root: Path) -> tuple[set[str], set[str]]:
+    """Collect known series-specific JP/EN proper nouns from data/glossaries/*.yaml for leakage-free general TM."""
+    jp_terms: set[str] = set()
+    en_words: set[str] = set()
+    gdir = repo_root / "data" / "glossaries"
+    if not gdir.exists():
+        return jp_terms, en_words
+    for yp in sorted(gdir.glob("*.yaml")):
+        try:
+            gl = Glossary.load_yaml(yp)
+        except Exception:
+            continue
+        for t in gl.all():
+            if len(t.jp) >= 2:
+                jp_terms.add(t.jp)
+            for w in re.findall(r"[A-Za-z]{3,}", t.en or ""):
+                if w.capitalize() not in _EN_COMMON_CAPS:
+                    en_words.add(w.lower())
+    return jp_terms, en_words
+
+
+def is_series_neutral_pair(
+    jp: str,
+    en: str,
+    *,
+    known_jp_terms: set[str] | None = None,
+    known_en_words: set[str] | None = None,
+) -> bool:
+    """True when a clean official pair contains NO character names, place names, or series-specific lore.
+
+    Safe to share in the cross-novel `general` style pool without ever leaking names or world lore
+    into unrelated books.
+    """
+    if not jp or not en:
+        return False
+    if len(jp) < 15 or len(jp) > 220 or len(en) < 25 or len(en) > 550:
+        return False
+    if _JP_NAME_DOT_RE.search(jp) or re.search(r"第[0-9０-９一二三四五六七八九十百]+[章話幕部巻]", jp):
+        return False
+    if known_jp_terms:
+        for t in known_jp_terms:
+            if t in jp:
+                return False
+    if known_en_words:
+        for w in re.findall(r"[A-Za-z]{3,}", en):
+            if w.lower() in known_en_words:
+                return False
+    # Reject any mid-sentence capitalized proper noun in English (catches character/city/magic names even if not in glossary).
+    for m in _EN_MID_PROPER_RE.finditer(en):
+        word = m.group(1)
+        if word not in _EN_COMMON_CAPS:
+            return False
+    # Also reject sentence-initial character/place names when JP opens with a katakana subject (e.g. 'ルーデウスは...').
+    if _JP_LEAD_KATA_SUBJ_RE.match(jp):
+        lm = _EN_LEAD_CAP_RE.match(en)
+        if lm and lm.group(1) not in _EN_LEAD_SAFE_WORDS:
+            return False
+    return True
+
+
+def detect_csv_series(csv_path: Path, fallback: str = "general") -> str:
+    """Detect the true novel series from the CSV's actual Japanese text (never trusting the filename)."""
+    sample_lines: list[str] = []
+    try:
+        with csv_path.open("r", encoding="utf-8-sig", newline="") as f:
+            reader = csv.DictReader(f)
+            for i, row in enumerate(reader):
+                if i >= 250:
+                    break
+                jp = (row.get("Japanese") or row.get("jp") or row.get("ja") or "").strip()
+                if jp:
+                    sample_lines.append(jp)
+    except Exception:
+        return fallback
+    detected = detect_series(configured="auto", title="", project_name="", sample_text="\n".join(sample_lines))
+    return detected or fallback
+
+
+def load_parallel_csv(
+    csv_path: Path,
+    *,
+    series: str = "auto",
+    min_score: float = 0.60,
+    max_pairs: int = 8000,
+) -> list[OfficialExample]:
+    """Load and quality-filter official JP/EN sentence pairs from a parallel corpus CSV.
+
+    - Auto-detects the true series from Japanese text when `series='auto'` (prevents filename mislabeling).
+    - Respects the CSV's `Score` alignment column (`min_score`, default 0.60) and stores real `align_score`.
+    - Strips TOC/header dumps, broken mid-quote fragments, and extreme length-ratio mismatches.
+    """
+    eff_series = detect_csv_series(csv_path) if (not series or series.lower() == "auto") else series
     pairs: list[OfficialExample] = []
     seen_jp: set[str] = set()
     with csv_path.open("r", encoding="utf-8-sig", newline="") as f:
         reader = csv.DictReader(f)
         for row_i, row in enumerate(reader):
-            jp = (row.get("Japanese") or row.get("jp") or row.get("ja") or "").strip()
-            en = (row.get("English") or row.get("en") or "").strip()
+            jp = re.sub(r"[\s\u3000]+", " ", (row.get("Japanese") or row.get("jp") or row.get("ja") or "")).strip()
+            en = re.sub(r"\s+", " ", (row.get("English") or row.get("en") or "")).strip()
             if not jp or not en or jp in seen_jp:
                 continue
-            if len(jp) < 12 or len(jp) > 420 or len(en) < 20 or len(en) > 1100:
+            if _CSV_JUNK_RE.search(jp) or _CSV_JUNK_RE.search(en):
+                continue
+            if _has_broken_quotes(jp, en):
+                continue
+            if len(jp) < 12 or len(jp) > 360 or len(en) < 20 or len(en) > 950:
                 continue
             if count_japanese(jp) < 5 or has_japanese(en):
                 continue
             ratio = len(en) / max(1, len(jp))
-            if ratio < 0.85 or ratio > 5.0:
+            if ratio < 0.90 or ratio > 4.5:
                 continue
+            raw_sc = (row.get("Score") or row.get("score") or "").strip()
+            sc = 0.90
+            if raw_sc:
+                try:
+                    sc = float(raw_sc)
+                except ValueError:
+                    sc = 0.90
+                if sc < min_score:
+                    continue
             seen_jp.add(jp)
             pairs.append(
                 OfficialExample(
                     jp=jp,
                     en=en,
-                    series=series,
+                    series=eff_series,
                     scene_type=_classify_scene(jp, en),
-                    score=1.0,
+                    score=round(min(1.0, max(0.0, sc)), 4),
                     chapter_idx=row_i // 120,
                     ord_idx=row_i % 120,
                 )
@@ -517,6 +673,17 @@ class OfficialTM:
             )
         self._index_cache.clear()
         return len(pairs)
+
+    def delete_source(self, source: str) -> int:
+        with self.conn:
+            cur = self.conn.execute("DELETE FROM tm_pairs WHERE source=?", (source,))
+        self._index_cache.clear()
+        return cur.rowcount
+
+    def clear_all(self) -> None:
+        with self.conn:
+            self.conn.execute("DELETE FROM tm_pairs")
+        self._index_cache.clear()
 
     def series_counts(self) -> dict[str, int]:
         rows = self.conn.execute("SELECT series, COUNT(*) AS n FROM tm_pairs GROUP BY series ORDER BY series").fetchall()
@@ -624,6 +791,7 @@ class OfficialTM:
                 dots[doc_idx] += qw * dw
 
         q_norm_text = jp_text.strip()
+        q_clean = _CLEAN_JP_RE.sub("", q_norm_text)
         excl = exclude_ids or set()
         scores: dict[int, float] = {}
         for doc_idx, dot in dots.items():
@@ -633,7 +801,7 @@ class OfficialTM:
             d = docs[doc_idx]
             if d.row_id in excl:
                 continue
-            if exclude_exact and d.jp.strip() == q_norm_text:
+            if exclude_exact and (d.jp.strip() == q_norm_text or (q_clean and _CLEAN_JP_RE.sub("", d.jp) == q_clean)):
                 continue
             bonus = 0.04 if (preferred_scene and d.scene_type == preferred_scene) else 0.0
             len_bonus = 0.02 if 25 <= len(d.jp) <= 150 else 0.0
@@ -705,7 +873,11 @@ class OfficialTM:
 
         excl = set(exclude_ids or ())
         line_set = set(clean_lines)
+        clean_line_set = {_CLEAN_JP_RE.sub("", ln) for ln in clean_lines}
         term_jps = [t.jp for t in terms if getattr(t, "jp", "")]
+        # Cross-novel general pool uses a stricter similarity floor & stronger diversity to prevent overfitting.
+        eff_min_sim = max(min_sim, 0.14) if series == "general" else min_sim
+        eff_mmr = min(mmr_lambda, 0.68) if series == "general" else mmr_lambda
 
         # Query per line (avoids 800-char chunk dilution) and merge max relevance per candidate doc.
         merged: dict[int, float] = {}
@@ -718,14 +890,17 @@ class OfficialTM:
                 postings=postings,
                 idf=idf,
                 norms=norms,
-                min_sim=min_sim,
+                min_sim=eff_min_sim,
                 preferred_scene=ln_scene,
                 entity_jps=ln_ents,
                 exclude_exact=exclude_exact,
                 exclude_ids=excl,
             )
             for doc_idx, sc in sc_map.items():
-                if exclude_exact and docs[doc_idx].jp.strip() in line_set:
+                if exclude_exact and (
+                    docs[doc_idx].jp.strip() in line_set
+                    or _CLEAN_JP_RE.sub("", docs[doc_idx].jp) in clean_line_set
+                ):
                     continue
                 if sc > merged.get(doc_idx, 0.0):
                     merged[doc_idx] = sc
@@ -751,7 +926,7 @@ class OfficialTM:
             best_mmr = -1e9
             for pos, (doc_idx, rel) in enumerate(remaining):
                 redundancy = max((_jaccard(doc_idx, s_idx) for s_idx in selected_idxs), default=0.0)
-                mmr = mmr_lambda * rel - (1.0 - mmr_lambda) * redundancy
+                mmr = eff_mmr * rel - (1.0 - eff_mmr) * redundancy
                 if mmr > best_mmr:
                     best_mmr = mmr
                     best_pos = pos
@@ -833,11 +1008,30 @@ class OfficialTM:
         return held, exclude_ids
 
 
-def build_default_official_tm(repo_root: Path, db_path: Path | None = None) -> dict[str, int]:
-    """Align and index all official JP/EN pairs found in `data/novel_text_pairs/` and `data/parallel_corpus/`."""
+def build_default_official_tm(
+    repo_root: Path,
+    db_path: Path | None = None,
+    *,
+    min_csv_score: float = 0.60,
+    min_general_score: float = 0.65,
+    rebuild: bool = True,
+) -> dict[str, int]:
+    """Align and index all official JP/EN pairs found in `data/novel_text_pairs/` and `data/parallel_corpus/`.
+
+    - Auto-detects each CSV's true series from its Japanese content (never trusting filenames).
+    - Filters noisy/clipped/low-score CSV alignments (`min_csv_score`).
+    - Builds a strictly proper-noun-free `series='general'` style pool (`min_general_score`) so ANY
+      unrelated novel benefits from natural official JP->EN prose/dialogue rhythm with zero name leakage.
+    """
     target_db = db_path or (repo_root / "data" / "knowledge" / "official_tm.db")
+    known_jp_terms, known_en_words = _load_all_glossary_entities(repo_root)
     results: dict[str, int] = {}
+    all_clean_pairs: list[OfficialExample] = []
+
     with OfficialTM(target_db) as tm:
+        if rebuild:
+            tm.clear_all()
+
         # 1. Mushoku Tensei official JP/EN EPUB pair
         m_jp = repo_root / "data" / "novel_text_pairs" / "mushoku" / "mushoku_jp.epub"
         m_en = repo_root / "data" / "novel_text_pairs" / "mushoku" / "mushoku_en.epub"
@@ -845,24 +1039,51 @@ def build_default_official_tm(repo_root: Path, db_path: Path | None = None) -> d
         if m_jp.exists() and m_en.exists():
             pairs = align_book_pair(m_jp, m_en, series="mushoku", glossary_path=m_gl, min_score=0.80, max_pairs=8000)
             tm.upsert_pairs(pairs, source="mushoku_epub_pair")
+            all_clean_pairs.extend(pairs)
             results["mushoku_epub"] = len(pairs)
 
-        # 2. Re:Zero official parallel CSVs (already cleanly aligned)
-        for csv_name in ("rezero_parallel_corpus_1.csv", "rezero_parallel_corpus_2.csv"):
-            cpath = repo_root / "data" / "parallel_corpus" / csv_name
-            if cpath.exists():
-                pairs = load_parallel_csv(cpath, series="rezero", max_pairs=8000)
-                tm.upsert_pairs(pairs, source=csv_name)
-                results[csv_name] = len(pairs)
-
-        # 3. Re:Zero official JP/EN EPUB pair
+        # 2. Re:Zero official JP/EN EPUB pair
         r_jp = repo_root / "data" / "novel_text_pairs" / "rezero" / "book_JPN.epub"
         r_en = repo_root / "data" / "novel_text_pairs" / "rezero" / "book_ENG.epub"
         r_gl = repo_root / "data" / "glossaries" / "rezero_official.yaml"
         if r_jp.exists() and r_en.exists():
             pairs = align_book_pair(r_jp, r_en, series="rezero", glossary_path=r_gl, min_score=0.80, max_pairs=8000)
             tm.upsert_pairs(pairs, source="rezero_epub_pair")
+            all_clean_pairs.extend(pairs)
             results["rezero_epub"] = len(pairs)
+
+        # 3. All parallel corpus CSVs in data/parallel_corpus/ (auto-detecting true series from content!)
+        csv_dir = repo_root / "data" / "parallel_corpus"
+        if csv_dir.exists():
+            for cpath in sorted(csv_dir.glob("*.csv")):
+                true_series = detect_csv_series(cpath, fallback="general")
+                pairs = load_parallel_csv(cpath, series=true_series, min_score=min_csv_score, max_pairs=8000)
+                tm.upsert_pairs(pairs, source=cpath.name)
+                all_clean_pairs.extend(pairs)
+                results[f"{cpath.name} ({true_series})"] = len(pairs)
+
+        # 4. Build strictly entity-free `general` cross-novel style pool (zero character/world names!).
+        general_pairs: list[OfficialExample] = []
+        seen_gen_jp: set[str] = set()
+        for p in all_clean_pairs:
+            if p.score < min_general_score or p.jp in seen_gen_jp:
+                continue
+            if is_series_neutral_pair(p.jp, p.en, known_jp_terms=known_jp_terms, known_en_words=known_en_words):
+                seen_gen_jp.add(p.jp)
+                general_pairs.append(
+                    OfficialExample(
+                        jp=p.jp,
+                        en=p.en,
+                        series="general",
+                        scene_type=p.scene_type,
+                        score=p.score,
+                        chapter_idx=p.chapter_idx,
+                        ord_idx=p.ord_idx,
+                    )
+                )
+        if general_pairs:
+            tm.upsert_pairs(general_pairs, source="general_style_pool")
+            results["general_style_pool"] = len(general_pairs)
 
         results["total_by_series"] = tm.series_counts()  # type: ignore[assignment]
     return results

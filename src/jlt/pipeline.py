@@ -283,10 +283,17 @@ def open_official_tm(
         project_name=project_name,
         sample_text=sample_text,
     )
+    use_general_pool = bool(tcfg.get("use_general_pool", True))
     if series and series != "all" and counts.get(series, 0) == 0:
-        series = "all" if tcfg.get("fallback_general", False) else ""
-    elif not series and tcfg.get("fallback_general", False):
-        series = "all"
+        if use_general_pool and counts.get("general", 0) > 0:
+            series = "general"
+        else:
+            series = "all" if tcfg.get("fallback_general", False) else ""
+    elif not series:
+        if use_general_pool and counts.get("general", 0) > 0:
+            series = "general"
+        elif tcfg.get("fallback_general", False):
+            series = "all"
     if series:
         n_pairs = sum(counts.values()) if series == "all" else counts.get(series, 0)
         events.log_ui(

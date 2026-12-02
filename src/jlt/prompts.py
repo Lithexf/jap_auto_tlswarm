@@ -91,12 +91,13 @@ def phrase_memory_block(phrases: Sequence) -> str:
         if getattr(p, "notes", ""):
             line += f" ({p.notes})"
         lines.append(line)
-    return "PHRASE MEMORY (verified local expressions — stay consistent where context fits):\n" + "\n".join(lines)
+    return "PHRASE MEMORY (soft reference only — reuse when context, speaker, and tone match; rephrase freely if the scene calls for a different nuance):\n" + "\n".join(lines)
 
 
 def official_examples_block(examples: Sequence, *, for_editor: bool = False) -> str:
     if not examples:
         return ""
+    is_general = all(getattr(ex, "series", "") == "general" for ex in examples)
     lines = []
     for i, ex in enumerate(examples, 1):
         jp_s = ex.jp.strip()
@@ -106,12 +107,22 @@ def official_examples_block(examples: Sequence, *, for_editor: bool = False) -> 
         else:
             lines.append(f"Example {i}:\n  JA: {jp_s}\n  EN: {en_s}")
     if for_editor:
+        if is_general:
+            return (
+                "STYLE EXEMPLARS (from other published light novels — use as loose inspiration for natural English flow and dialogue rhythm ONLY; adapt freely to this book's voice, POV, and scene; NEVER copy verbatim or import unrelated details):\n"
+                + "\n".join(lines)
+            )
         return (
-            "OFFICIAL STYLE EXEMPLARS (from the published English edition — match this voice, pacing, and phrasing; do NOT copy unrelated facts):\n"
+            "OFFICIAL STYLE EXEMPLARS (from the published English edition — match this voice and pacing while adapting naturally to the current scene; NEVER copy unrelated facts or force identical phrasing):\n"
+            + "\n".join(lines)
+        )
+    if is_general:
+        return (
+            "CROSS-NOVEL STYLE EXAMPLES (from other published light novels — loose inspiration for natural English phrasing and dialogue rhythm ONLY; NEVER copy verbatim and ALWAYS adapt wording to the current novel's context, speaker, and tone; do NOT translate these lines):\n"
             + "\n".join(lines)
         )
     return (
-        "OFFICIAL TRANSLATION REFERENCE EXAMPLES (published English edition — match this house style, capitalization, and dialogue tone; do NOT translate or copy them):\n"
+        "OFFICIAL SERIES REFERENCE EXAMPLES (published English edition — reference for house voice and dialogue tone; adapt wording naturally to the current scene, POV, and speaker context rather than copying verbatim; do NOT translate these lines):\n"
         + "\n".join(lines)
     )
 
@@ -245,7 +256,7 @@ def translategemma_messages(
         extra += " Use these English renderings for names and terms: " + "; ".join(f"{t.jp} = {t.en}" for t in terms) + "."
     if official_examples:
         ex_snips = "; ".join(f"{ex.jp[:45]} => {ex.en[:70]}" for ex in official_examples[:2])
-        extra += f" Official style examples (for tone only, do NOT repeat): {ex_snips}."
+        extra += f" Style reference examples (for loose tone inspiration ONLY — adapt wording to current context, do NOT copy verbatim): {ex_snips}."
     if phrases:
         extra += " Preferred established phrases: " + "; ".join(f"{p.jp} = {p.en}" for p in phrases[:4]) + "."
     if context:

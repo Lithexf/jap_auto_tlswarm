@@ -84,6 +84,7 @@ tm:
   max_examples_per_chunk: 3     # Closest official JP->EN examples injected per chunk into Translators & Judge
   editor_exemplars: 2           # Official style exemplars matched by scene type for the Editor
   min_sim: 0.11                 # Minimum TF-IDF cosine similarity threshold
+  use_general_pool: true        # For unrelated novels, use ONLY the proper-noun-free 'general' style pool (soft inspiration, zero name leakage)
   fallback_general: false       # Keep false so unrelated series never pull Mushoku/Re:Zero names
 
 # Every model used anywhere is declared once here and referenced by alias.

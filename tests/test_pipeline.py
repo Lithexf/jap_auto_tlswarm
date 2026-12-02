@@ -1662,6 +1662,69 @@ class TestEndToEndMockedPipeline(unittest.TestCase):
             pbook = load_document(pdf_path)
             self.assertEqual([c.title for c in pbook.chapters], ["The Dawn Gate", "The Second Trial"])
 
+    def test_parallel_csv_series_autodetect_quality_filter_and_anti_overfitting(self):
+        """Verify parallel CSV auto-detects true series, filters noise/low-score rows, builds leak-free general pool, and never copies exact matches verbatim."""
+        from jlt.pipeline import open_official_tm
+        from jlt.tm import OfficialTM, detect_csv_series, is_series_neutral_pair, load_parallel_csv
+
+        with tempfile.TemporaryDirectory() as td:
+            csv_p = Path(td) / "rezero_mislabeled.csv"
+            csv_p.write_text(
+                "Japanese,English,Score\n"
+                "無職転生 ～異世界行ったら本気だす～ 1 ＣＯＮＴＥＮＴＳ 第一章,Chapter 2: The Maid,0.72\n"
+                "ルーデウスは静かに窓の外を見つめていた。,Rudeus gazed quietly out the window.,0.85\n"
+                "戦いは極力避けるのが一番だと思っている。,As far as I was concerned combat was something to be avoided.,0.74\n"
+                "冷たい雨が窓を叩き、静かな部屋に響いていた。,Cold rain tapped against the window and echoed through the quiet room.,0.81\n"
+                "短い間だけど、世話になった」 「スバルくん！,thanks for your hospitality.”,0.65\n"
+                "だが、気づいたら親が死んでいた。,Parents died.,0.45\n",
+                encoding="utf-8-sig",
+            )
+            # Even though filename says 'rezero_mislabeled.csv', content auto-detects as 'mushoku'!
+            self.assertEqual(detect_csv_series(csv_p), "mushoku")
+            pairs = load_parallel_csv(csv_p, series="auto", min_score=0.60)
+            self.assertEqual(len(pairs), 3)
+            self.assertTrue(all(p.series == "mushoku" for p in pairs))
+            # TOC junk, broken quote clip, and low-score (0.45) rows were filtered out
+            self.assertFalse(any("ＣＯＮＴＥＮＴＳ" in p.jp for p in pairs))
+            self.assertFalse(any("世話になった" in p.jp for p in pairs))
+
+            # Entity-free check: Rudeus sentence excluded from general pool, neutral sentences kept!
+            neutral = [p for p in pairs if is_series_neutral_pair(p.jp, p.en)]
+            self.assertEqual(len(neutral), 2)
+            self.assertFalse(any("Rudeus" in p.en for p in neutral))
+
+            # Store both mushoku + general pools in a temp TM DB
+            db_p = Path(td) / "tm.db"
+            with OfficialTM(db_p) as tm:
+                tm.upsert_pairs(pairs, source="test.csv")
+                gen_pairs = [
+                    type(p)(p.jp, p.en, "general", p.scene_type, p.score, p.row_id, p.chapter_idx, p.ord_idx)
+                    for p in neutral
+                ]
+                tm.upsert_pairs(gen_pairs, source="general_style_pool")
+
+                # Exact sentence in a different novel must be EXCLUDED (anti-overfitting!)
+                hits = tm.retrieve_for_chunk(
+                    ["戦いは極力避けるのが一番だと思っている。", "冷たい雨が窓を静かに叩いていた。"],
+                    series="general",
+                    k=3,
+                )
+                self.assertFalse(any(h.jp == "戦いは極力避けるのが一番だと思っている。" for h in hits))
+                self.assertTrue(any("Cold rain" in h.en for h in hits))
+
+            # Unknown novel automatically receives ONLY the leak-free 'general' pool (never mushoku/rezero names!)
+            cfg = load_config("config.yaml")
+            cfg.section("tm")["db_path"] = str(db_p)
+            tm_conn, active_series = open_official_tm(
+                cfg,
+                title="異世界カフェ日記",
+                project_name="isekai_cafe",
+                sample_text="山田太郎は静かに珈琲を淹れた。",
+            )
+            self.assertIsNotNone(tm_conn)
+            self.assertEqual(active_series, "general")
+            tm_conn.close()
+
 
 if __name__ == "__main__":
     unittest.main()
