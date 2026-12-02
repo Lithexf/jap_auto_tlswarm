@@ -148,26 +148,43 @@ class Store:
         old_blocks = self.blocks()
         old_bmap = {b.id: b for b in old_blocks}
 
-        # Map each old block to a stable content key: (chapter_title, kind, jp, occurrence_in_chapter)
+        # Map each old block to a chapter-scoped key AND a global (kind, jp, occ) fallback for re-split chapters
         old_occ: dict[tuple[str, str, str], int] = {}
+        old_gocc: dict[tuple[str, str], int] = {}
         old_bid_to_key: dict[int, tuple[str, str, str, int]] = {}
+        old_bid_to_gkey: dict[int, tuple[str, str, int]] = {}
         for b in old_blocks:
             base = (old_ch_titles.get(b.chapter, ""), b.kind, b.jp)
             n = old_occ.get(base, 0)
             old_occ[base] = n + 1
             old_bid_to_key[b.id] = (*base, n)
 
+            gbase = (b.kind, b.jp)
+            gn = old_gocc.get(gbase, 0)
+            old_gocc[gbase] = gn + 1
+            old_bid_to_gkey[b.id] = (*gbase, gn)
+
         saved_translations: dict[tuple[str, str, str, int], list[tuple[str, str, str]]] = {}
+        saved_gtranslations: dict[tuple[str, str, int], list[tuple[str, str, str]]] = {}
         for r in self.conn.execute("SELECT block_id, stage, variant, text FROM translations"):
+            row_val = (r["stage"], r["variant"], r["text"])
             k = old_bid_to_key.get(r["block_id"])
             if k is not None:
-                saved_translations.setdefault(k, []).append((r["stage"], r["variant"], r["text"]))
+                saved_translations.setdefault(k, []).append(row_val)
+            gk = old_bid_to_gkey.get(r["block_id"])
+            if gk is not None:
+                saved_gtranslations.setdefault(gk, []).append(row_val)
 
         saved_flags: dict[tuple[str, str, str, int], list[tuple[str, str, str]]] = {}
+        saved_gflags: dict[tuple[str, str, int], list[tuple[str, str, str]]] = {}
         for r in self.conn.execute("SELECT block_id, stage, variant, message FROM flags"):
+            row_val = (r["stage"], r["variant"], r["message"])
             k = old_bid_to_key.get(r["block_id"])
             if k is not None:
-                saved_flags.setdefault(k, []).append((r["stage"], r["variant"], r["message"]))
+                saved_flags.setdefault(k, []).append(row_val)
+            gk = old_bid_to_gkey.get(r["block_id"])
+            if gk is not None:
+                saved_gflags.setdefault(gk, []).append(row_val)
 
         # Map each old chunk by exact (chapter_title, tuple of JP texts) so completed chunk checkpoints survive intact
         old_chunk_sig: dict[int, tuple[str, tuple[str, ...]]] = {}
@@ -199,6 +216,7 @@ class Store:
         # Re-attach preserved chapter titles, block translations, flags, chunk checkpoints, and glossary
         new_ch_titles = {idx: (t or "") for idx, t in enumerate(chapter_titles)}
         new_occ: dict[tuple[str, str, str], int] = {}
+        new_gocc: dict[tuple[str, str], int] = {}
         new_bmap = {b.id: b for b in blocks}
         restored_blocks: set[int] = set()
         trans_rows: list[tuple[int, str, str, str]] = []
@@ -208,12 +226,18 @@ class Store:
             n = new_occ.get(base, 0)
             new_occ[base] = n + 1
             k = (*base, n)
-            t_list = saved_translations.get(k)
+
+            gbase = (b.kind, b.jp)
+            gn = new_gocc.get(gbase, 0)
+            new_gocc[gbase] = gn + 1
+            gk = (*gbase, gn)
+
+            t_list = saved_translations.get(k) or saved_gtranslations.get(gk)
             if t_list:
                 restored_blocks.add(b.id)
                 for stage, variant, txt in t_list:
                     trans_rows.append((b.id, stage, variant, txt))
-            f_list = saved_flags.get(k)
+            f_list = saved_flags.get(k) or saved_gflags.get(gk)
             if f_list:
                 for stage, variant, msg in f_list:
                     flag_rows.append((b.id, stage, variant, msg))

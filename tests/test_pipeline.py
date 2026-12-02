@@ -1360,6 +1360,308 @@ class TestEndToEndMockedPipeline(unittest.TestCase):
             # Superseded _partial.docx is removed once full .docx completes
             self.assertFalse(partial_docx.exists())
 
+    def test_epub_multi_anchor_chapters_part_dividers_and_styled_subtitles(self):
+        import zipfile
+        from docx import Document
+        from jlt.ingest import load_document, select_chapters
+
+        with tempfile.TemporaryDirectory() as td:
+            ep = Path(td) / "jp_multi_anchor.epub"
+            with zipfile.ZipFile(ep, "w") as zf:
+                zf.writestr("mimetype", "application/epub+zip")
+                zf.writestr(
+                    "META-INF/container.xml",
+                    '<?xml version="1.0"?><container version="1.0" xmlns="urn:oasis:names:tc:opendocument:xmlns:container">'
+                    '<rootfiles><rootfile full-path="item/standard.opf" media-type="application/oebps-package+xml"/></rootfiles></container>',
+                )
+                zf.writestr(
+                    "item/standard.opf",
+                    '<?xml version="1.0" encoding="UTF-8"?>'
+                    '<package xmlns="http://www.idpf.org/2007/opf" version="3.0">'
+                    '<metadata xmlns:dc="http://purl.org/dc/elements/1.1/">'
+                    '<dc:title>無職転生 ～蛇足編～ 4</dc:title><dc:creator>理不尽な孫の手</dc:creator>'
+                    '</metadata>'
+                    '<manifest>'
+                    '<item id="nav" href="nav.xhtml" media-type="application/xhtml+xml" properties="nav"/>'
+                    '<item id="p-part" href="xhtml/p-002.xhtml" media-type="application/xhtml+xml"/>'
+                    '<item id="p-body" href="xhtml/p-003.xhtml" media-type="application/xhtml+xml"/>'
+                    '</manifest>'
+                    '<spine><itemref idref="p-part"/><itemref idref="p-body"/></spine>'
+                    '</package>',
+                )
+                zf.writestr(
+                    "item/nav.xhtml",
+                    '<?xml version="1.0" encoding="UTF-8"?><html xmlns="http://www.w3.org/1999/xhtml" xmlns:epub="http://www.idpf.org/2007/ops"><body>'
+                    '<nav epub:type="toc"><ol>'
+                    '<li><a href="xhtml/p-002.xhtml#toc-001">『ルーシーの憂鬱』＆『ナナホシのグルメ』</a></li>'
+                    '<li><a href="xhtml/p-003.xhtml#toc-002">ルーシーの憂鬱「ルーシーとクライブ」</a></li>'
+                    '<li><a href="xhtml/p-003.xhtml#toc-003">ナナホシのグルメ「焼きおにぎり」</a></li>'
+                    '<li><a href="xhtml/p-003.xhtml#toc-004">ルーシーの憂鬱　間話「クライブ・グリモル」</a></li>'
+                    '</ol></nav></body></html>',
+                )
+                # Image-only Part Divider page (0 body text, TOC anchor #toc-001)
+                zf.writestr(
+                    "item/xhtml/p-002.xhtml",
+                    '<html xmlns="http://www.w3.org/1999/xhtml"><body><div id="toc-001" class="main"><img src="../img/part1.jpg"/></div></body></html>',
+                )
+                # Single XHTML containing 3 separate stories marked by #toc-002..004 + styled sub-heading!
+                zf.writestr(
+                    "item/xhtml/p-003.xhtml",
+                    '<html xmlns="http://www.w3.org/1999/xhtml"><body><div class="main">'
+                    '<p id="toc-002" class="bold gfont font-130per">「ルーシーとクライブ」</p>'
+                    '<p>私の名前はルーシー・グレイラット。日夜努力している学生である。</p>'
+                    '<p class="bold gfont font-120per">小さな転換点</p>'
+                    '<p>その日、クライブが声をかけてきた。</p>'
+                    '<p id="toc-003" class="bold gfont font-130per">「焼きおにぎり」</p>'
+                    '<p>目覚めると、薄暗い寝室から誰かが出ていくのが見えた。七星は起き上がった。</p>'
+                    '<p id="toc-004" class="bold gfont font-130per">間話「クライブ・グリモル」</p>'
+                    '<p>「お前は天才だな」と誰かが言った。クライブは静かに微笑んだ。</p>'
+                    '</div></body></html>',
+                )
+
+            book = select_chapters(load_document(ep), min_chapter_chars=10)
+            self.assertEqual(len(book.chapters), 3)
+            self.assertEqual(book.chapters[0].title, "ルーシーの憂鬱「ルーシーとクライブ」")
+            self.assertEqual(book.chapters[1].title, "ナナホシのグルメ「焼きおにぎり」")
+            self.assertEqual(book.chapters[2].title, "ルーシーの憂鬱間話「クライブ・グリモル」")
+
+            # Part divider preserved on Ch.1 as Heading 1, Ch.1 title as Heading 2, interior styled subtitle as Heading 2!
+            ch1_headings = [(b.level, b.text) for b in book.chapters[0].blocks if b.kind == "heading"]
+            self.assertEqual(
+                ch1_headings,
+                [
+                    (1, "『ルーシーの憂鬱』&『ナナホシのグルメ』"),
+                    (2, "ルーシーの憂鬱「ルーシーとクライブ」"),
+                    (2, "小さな転換点"),
+                ],
+            )
+            # No duplicate inline short title in body paragraphs!
+            ch1_paras = [b.text for b in book.chapters[0].blocks if b.kind == "para"]
+            self.assertFalse(any("ルーシーとクライブ" in p for p in ch1_paras))
+
+            # Verify DOCX export preserves Part Heading 1 + all Chapter/Sub headings without clobbering Part Divider!
+            cfg = load_config("config.yaml")
+            cfg.section("glossary")["web_lookup"] = False
+            cfg.section("glossary")["enabled"] = False
+            proj = Path(td) / "work" / "multi_test"
+            cfg.section("paths")["output_dir"] = str(Path(td) / "out")
+            cfg.section("knowledge")["dir"] = str(Path(td) / "kb")
+            fake = FakeOllama()
+            with patch("jlt.pipeline.OllamaClient.from_config", return_value=fake):
+                final_docx = run_project(cfg=cfg, proj_dir=proj, book=book, out_path=None, bilingual=False)
+
+            doc = Document(str(final_docx))
+            h_styles = [(p.style.name, p.text) for p in doc.paragraphs if p.style.name.startswith("Heading")]
+            self.assertGreaterEqual(len(h_styles), 5)
+            # Heading 1 Part Divider must NOT be overwritten by Chapter 1's title_en!
+            self.assertNotEqual(h_styles[0][1], h_styles[1][1])
+
+    def test_universal_epub_nested_toc_css_inbook_toc_and_plain_splits(self):
+        """Verify publisher-agnostic chapter/sub-title detection across 3 very different EPUB layouts."""
+        import zipfile
+        from docx import Document
+        from jlt.ingest import load_document, select_chapters
+
+        with tempfile.TemporaryDirectory() as td:
+            # ── EPUB A: Nested depth-2 TOC + inline Part Divider + Calibre CSS + body-class & scream guards ──
+            ep_a = Path(td) / "nested_calibre.epub"
+            body_paras = "".join(
+                f'<p class="body-p">これは通常の本文段落{i}であり、物語が静かに進んでいく。</p>' for i in range(36)
+            )
+            with zipfile.ZipFile(ep_a, "w") as zf:
+                zf.writestr("mimetype", "application/epub+zip")
+                zf.writestr(
+                    "META-INF/container.xml",
+                    '<?xml version="1.0"?><container version="1.0" xmlns="urn:oasis:names:tc:opendocument:xmlns:container">'
+                    '<rootfiles><rootfile full-path="OEBPS/content.opf" media-type="application/oebps-package+xml"/></rootfiles></container>',
+                )
+                zf.writestr(
+                    "OEBPS/content.opf",
+                    '<?xml version="1.0" encoding="UTF-8"?>'
+                    '<package xmlns="http://www.idpf.org/2007/opf" version="3.0">'
+                    '<metadata xmlns:dc="http://purl.org/dc/elements/1.1/"><dc:title>異世界戦記</dc:title></metadata>'
+                    '<manifest>'
+                    '<item id="nav" href="nav.xhtml" media-type="application/xhtml+xml" properties="nav"/>'
+                    '<item id="css" href="style.css" media-type="text/css"/>'
+                    '<item id="body" href="body.xhtml" media-type="application/xhtml+xml"/>'
+                    '</manifest>'
+                    '<spine><itemref idref="body"/></spine></package>',
+                )
+                zf.writestr(
+                    "OEBPS/style.css",
+                    ".body-p { font-size: 1.25em; }\n"
+                    ".calibre5 { font-size: 1.35em; font-weight: bold; }\n"
+                    ".big-scream { font-size: 1.4em; font-weight: bold; }\n",
+                )
+                zf.writestr(
+                    "OEBPS/nav.xhtml",
+                    '<?xml version="1.0" encoding="UTF-8"?><html xmlns="http://www.w3.org/1999/xhtml" xmlns:epub="http://www.idpf.org/2007/ops"><body>'
+                    '<nav epub:type="toc"><ol>'
+                    '<li><a href="body.xhtml#part1">第一部『暁の旅立ち』</a><ol>'
+                    '<li><a href="body.xhtml#ch1">第一章「出会い」</a></li>'
+                    '<li><a href="body.xhtml#ch2">第二章「別れ」</a></li>'
+                    '</ol></li></ol></nav></body></html>',
+                )
+                zf.writestr(
+                    "OEBPS/body.xhtml",
+                    '<html xmlns="http://www.w3.org/1999/xhtml"><body>'
+                    '<div id="part1"></div>'
+                    '<p id="ch1">第一章「出会い」</p>'
+                    + body_paras
+                    + '<p class="calibre5">小さな伏線</p>'
+                    + '<p class="big-scream">「うわあああああっ！」</p>'
+                    + '<p class="body-p">剣がぶつかり火花が散った。</p>'
+                    + '<p id="ch2">第二章「別れ」</p>'
+                    + '<p class="body-p">夜明けの港で二人は静かに背を向けた。冷たい潮風が頬を撫で、遠い水平線の向こうから朝の光が差し込み始めた。</p>'
+                    + '</body></html>',
+                )
+
+            book_a = select_chapters(load_document(ep_a), min_chapter_chars=10)
+            self.assertEqual(len(book_a.chapters), 2)
+            self.assertEqual(book_a.chapters[0].title, "第一章「出会い」")
+            self.assertEqual(book_a.chapters[1].title, "第二章「別れ」")
+            ch1_h = [(b.level, b.text) for b in book_a.chapters[0].blocks if b.kind == "heading"]
+            self.assertEqual(ch1_h, [(1, "第一部『暁の旅立ち』"), (2, "第一章「出会い」"), (2, "小さな伏線")])
+            # Dramatic scream & high-frequency body-p must remain body paragraphs, NOT headings!
+            ch1_p = [b.text for b in book_a.chapters[0].blocks if b.kind == "para"]
+            self.assertIn("「うわあああああっ!」", ch1_p)
+            self.assertGreaterEqual(len(ch1_p), 37)
+
+            # Verify DOCX export does NOT inject a duplicate Heading 1 above Ch.2's Heading 2!
+            cfg = load_config("config.yaml")
+            cfg.section("glossary")["web_lookup"] = False
+            cfg.section("glossary")["enabled"] = False
+            cfg.section("paths")["output_dir"] = str(Path(td) / "out_a")
+            cfg.section("knowledge")["dir"] = str(Path(td) / "kb_a")
+            with patch("jlt.pipeline.OllamaClient.from_config", return_value=FakeOllama()):
+                docx_a = run_project(cfg=cfg, proj_dir=Path(td) / "work_a", book=book_a, out_path=None, bilingual=False)
+            doc_a = Document(str(docx_a))
+            h_a = [(p.style.name, p.text) for p in doc_a.paragraphs if p.style.name.startswith("Heading")]
+            self.assertEqual(len(h_a), 4, f"Unexpected DOCX headings: {h_a}")  # Part 1 (H1), Ch 1 (H2), Sub (H2), Ch 2 (H2) — ZERO duplicates!
+
+            # ── EPUB B: Sparse NCX ('本編' only) + in-book HTML 目次 page with #fragment links ──
+            ep_b = Path(td) / "inbook_mokuji.epub"
+            with zipfile.ZipFile(ep_b, "w") as zf:
+                zf.writestr("mimetype", "application/epub+zip")
+                zf.writestr(
+                    "META-INF/container.xml",
+                    '<?xml version="1.0"?><container version="1.0" xmlns="urn:oasis:names:tc:opendocument:xmlns:container">'
+                    '<rootfiles><rootfile full-path="OEBPS/content.opf" media-type="application/oebps-package+xml"/></rootfiles></container>',
+                )
+                zf.writestr(
+                    "OEBPS/content.opf",
+                    '<?xml version="1.0" encoding="UTF-8"?>'
+                    '<package xmlns="http://www.idpf.org/2007/opf" version="2.0">'
+                    '<metadata xmlns:dc="http://purl.org/dc/elements/1.1/"><dc:title>月下の物語</dc:title></metadata>'
+                    '<manifest>'
+                    '<item id="ncx" href="toc.ncx" media-type="application/x-dtbncx+xml"/>'
+                    '<item id="tocp" href="mokuji.xhtml" media-type="application/xhtml+xml"/>'
+                    '<item id="main" href="main.xhtml" media-type="application/xhtml+xml"/>'
+                    '</manifest>'
+                    '<spine toc="ncx"><itemref idref="tocp"/><itemref idref="main"/></spine></package>',
+                )
+                zf.writestr(
+                    "OEBPS/toc.ncx",
+                    '<?xml version="1.0" encoding="UTF-8"?><ncx xmlns="http://www.daisy.org/z3986/2005/ncx/">'
+                    '<navMap><navPoint id="n1"><navLabel><text>本編</text></navLabel><content src="main.xhtml"/></navPoint></navMap></ncx>',
+                )
+                zf.writestr(
+                    "OEBPS/mokuji.xhtml",
+                    '<html xmlns="http://www.w3.org/1999/xhtml"><body>'
+                    '<p>目次</p>'
+                    '<p><a href="main.xhtml#s1">第一夜「月下の剣」</a></p>'
+                    '<p><a href="main.xhtml#s2">第二夜「紅の霧」</a></p>'
+                    '</body></html>',
+                )
+                zf.writestr(
+                    "OEBPS/main.xhtml",
+                    '<html xmlns="http://www.w3.org/1999/xhtml"><body>'
+                    '<p id="s1">月下の剣</p><p>静かな夜に銀の刃が閃いた。誰もが息を呑んだ。</p>'
+                    '<p id="s2">紅の霧</p><p>霧の中から赤い瞳が現れた。街は静まり返っていた。</p>'
+                    '</body></html>',
+                )
+
+            book_b = select_chapters(load_document(ep_b), min_chapter_chars=10)
+            self.assertEqual([c.title for c in book_b.chapters], ["第一夜「月下の剣」", "第二夜「紅の霧」"])
+
+            # ── EPUB C: Zero-CSS / No-TOC single-file EPUB + split two-line title + numbered sub-sections ──
+            ep_c = Path(td) / "zero_css_plain.epub"
+            with zipfile.ZipFile(ep_c, "w") as zf:
+                zf.writestr("mimetype", "application/epub+zip")
+                zf.writestr(
+                    "META-INF/container.xml",
+                    '<?xml version="1.0"?><container version="1.0" xmlns="urn:oasis:names:tc:opendocument:xmlns:container">'
+                    '<rootfiles><rootfile full-path="OEBPS/content.opf" media-type="application/oebps-package+xml"/></rootfiles></container>',
+                )
+                zf.writestr(
+                    "OEBPS/content.opf",
+                    '<?xml version="1.0" encoding="UTF-8"?>'
+                    '<package xmlns="http://www.idpf.org/2007/opf" version="2.0">'
+                    '<metadata xmlns:dc="http://purl.org/dc/elements/1.1/"><dc:title>素朴な文庫</dc:title></metadata>'
+                    '<manifest><item id="book" href="book.xhtml" media-type="application/xhtml+xml"/></manifest>'
+                    '<spine><itemref idref="book"/></spine></package>',
+                )
+                zf.writestr(
+                    "OEBPS/book.xhtml",
+                    '<html xmlns="http://www.w3.org/1999/xhtml"><body>'
+                    '<p>第一話「旅立ち」</p>'
+                    '<p>1</p><p>朝日が窓から差し込み、少年は旅支度を始めた。</p>'
+                    '<p>2</p><p>村の門で老人が見送ってくれた。</p>'
+                    '<p>第二話</p><p>霧の森</p>'
+                    '<p>森に入ると視界が白く閉ざされた。</p>'
+                    '<p>あとがき</p><p>こんにちは！ 読んでくれてありがとう！</p>'
+                    '</body></html>',
+                )
+
+            book_c = select_chapters(load_document(ep_c), min_chapter_chars=5)
+            self.assertEqual([c.title for c in book_c.chapters], ["第一話「旅立ち」", "第二話霧の森", "あとがき"])
+            ch1_c_h = [(b.level, b.text) for b in book_c.chapters[0].blocks if b.kind == "heading"]
+            self.assertEqual(ch1_c_h, [(1, "第一話「旅立ち」"), (2, "1"), (2, "2")])
+
+    def test_universal_text_and_pdf_chapter_recognition(self):
+        """Verify expanded JP/EN markers, split titles, sub-sections, and PDF bookmark TOC ingestion."""
+        import pymupdf as fitz
+        from jlt.ingest import load_document, parse_text
+
+        txt = (
+            "【第一夜】月下の剣\n\n"
+            "1\n\n"
+            "静かな夜だった。\n\n"
+            "Ⅰ\n\n"
+            "風が吹いた。\n\n"
+            "Episode 2\n"
+            "Storm Over the Capital\n\n"
+            "雷鳴が響き渡った。\n\n"
+            "『外伝』\n\n"
+            "別の場所で物語が動いていた。\n\n"
+            "あとがき\n\n"
+            "こんにちは！ ありがとう！\n"
+        )
+        tbook = parse_text(txt, title="Diverse")
+        self.assertEqual(
+            [c.title for c in tbook.chapters],
+            ["【第一夜】月下の剣", "Episode 2: Storm Over the Capital", "『外伝』", "あとがき"],
+        )
+        ch1_h = [(b.level, b.text) for b in tbook.chapters[0].blocks if b.kind == "heading"]
+        self.assertEqual(ch1_h, [(1, "【第一夜】月下の剣"), (2, "1"), (2, "I")])
+
+        # PDF with uniform font size (11pt everywhere) + embedded outline bookmarks (doc.set_toc)
+        with tempfile.TemporaryDirectory() as td:
+            pdf_path = Path(td) / "bookmarked.pdf"
+            doc = fitz.open()
+            p1 = doc.new_page()
+            p1.insert_text((72, 100), "The Dawn Gate", fontsize=11)
+            p1.insert_text((72, 130), "A long opening paragraph with plenty of readable text for the PDF parser.", fontsize=11)
+            p2 = doc.new_page()
+            p2.insert_text((72, 100), "The Second Trial", fontsize=11)
+            p2.insert_text((72, 130), "Another full narrative paragraph on the second page of the book.", fontsize=11)
+            doc.set_toc([[1, "The Dawn Gate", 1], [1, "The Second Trial", 2]])
+            doc.save(str(pdf_path))
+            doc.close()
+
+            pbook = load_document(pdf_path)
+            self.assertEqual([c.title for c in pbook.chapters], ["The Dawn Gate", "The Second Trial"])
+
 
 if __name__ == "__main__":
     unittest.main()

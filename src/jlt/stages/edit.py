@@ -76,22 +76,39 @@ def _translate_chapter_titles(
     if not with_title:
         return
 
-    raw_titles = [c["title"] for c in with_title]
     terms = glossary.all()[:60] if glossary else []
-    for attempt in range(3):
-        try:
-            res = client.chat(spec, titles_messages(raw_titles, terms), temperature=0.2, num_predict=600, seed_bump=attempt)
-        except OllamaError as exc:
-            log.warning("[Editor] Chapter titles call failed (attempt %d): %s", attempt + 1, exc)
-            continue
-        parsed = {k: normalize_english(v) for k, v in parse_numbered(clean_model_output(res.text)).items()}
-        if all(parsed.get(i) and not has_japanese(parsed[i]) for i in range(1, len(raw_titles) + 1)):
-            for i, c in enumerate(with_title, 1):
-                store.set_chapter_title_en(c["idx"], parsed[i])
-                events.log_ui(log, "EDIT", "[Editor] Chapter %d title: %s -> %s", c["idx"] + 1, c["title"], parsed[i])
-            return
-    for c in with_title:
-        store.set_chapter_title_en(c["idx"], f"Chapter {c['idx'] + 1}")
+    batch_size = 20
+    for start in range(0, len(with_title), batch_size):
+        remaining = list(with_title[start : start + batch_size])
+        for attempt in range(3):
+            if not remaining:
+                break
+            raw_titles = [c["title"] for c in remaining]
+            try:
+                res = client.chat(
+                    spec,
+                    titles_messages(raw_titles, terms),
+                    temperature=0.2,
+                    num_predict=max(600, len(raw_titles) * 45),
+                    seed_bump=attempt,
+                )
+            except OllamaError as exc:
+                log.warning("[Editor] Chapter titles call failed (attempt %d): %s", attempt + 1, exc)
+                continue
+            parsed = {k: normalize_english(v) for k, v in parse_numbered(clean_model_output(res.text)).items()}
+            still_todo = []
+            for i, c in enumerate(remaining, 1):
+                cand = parsed.get(i, "")
+                if cand and not has_japanese(cand):
+                    store.set_chapter_title_en(c["idx"], cand)
+                    events.log_ui(log, "EDIT", "[Editor] Chapter %d title: %s -> %s", c["idx"] + 1, c["title"], cand)
+                else:
+                    still_todo.append(c)
+            remaining = still_todo
+        # If any chapter title still failed after 3 attempts, leave title_en empty so export_docx uses the
+        # translated heading block directly instead of clobbering it with a generic "Chapter N".
+        for c in remaining:
+            log.warning("[Editor] Could not batch-translate title for Chapter %d (%s); will use translated heading block.", c["idx"] + 1, c["title"])
 
 
 def _assemble_window_paragraphs(win_blocks: list[SBlock], drafts: dict[int, str]) -> list[ParaUnit]:

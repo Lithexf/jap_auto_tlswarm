@@ -197,15 +197,25 @@ def translator_messages(
     ]
     sh = speaker_hints or {}
     src_lines = []
-    for n, _k, jp in items:
-        sp = sh.get(n)
-        src_lines.append(f"[{n}] [Speaker: {sp}] {jp}" if sp else f"[{n}] {jp}")
+    has_heading = False
+    for n, k, jp in items:
+        if k == "heading":
+            has_heading = True
+            src_lines.append(f"[{n}] [HEADING] {jp}")
+        else:
+            sp = sh.get(n)
+            src_lines.append(f"[{n}] [Speaker: {sp}] {jp}" if sp else f"[{n}] {jp}")
     src = "\n".join(src_lines)
     parts.append(f"JAPANESE ({len(items)} line{'s' if len(items) != 1 else ''}):\n{src}")
     if lookahead:
         parts.append(lookahead_block(lookahead))
     nums = ", ".join(f"[{n}]" for n, _, _ in items)
-    sp_note = " Do NOT output any [Speaker: ...] tag in your English." if sh else ""
+    extra_notes = []
+    if sh:
+        extra_notes.append("Do NOT output any [Speaker: ...] tag in your English.")
+    if has_heading:
+        extra_notes.append("Translate [HEADING] lines as concise English chapter/section titles in title case without adding dialogue quotes or trailing periods; do NOT output [HEADING].")
+    sp_note = (" " + " ".join(extra_notes)) if extra_notes else ""
     parts.append(f"Translate every numbered line ONLY (never translate the lookahead).{sp_note} Output exactly these numbers in order, one per line: {nums}")
     if hint:
         parts.append(f"NOTE: your previous attempt was rejected ({hint}). Return all {len(items)} numbered lines cleanly.")

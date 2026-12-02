@@ -221,7 +221,7 @@ def export_docx(
     sb_style.paragraph_format.space_before = Pt(14)
     sb_style.paragraph_format.space_after = Pt(14)
 
-    for lvl, sz in ((1, 19), (2, 14), (3, 12)):
+    for lvl, sz in ((1, 19), (2, 14.5), (3, 12)):
         st = styles[f"Heading {lvl}"]
         _set_style_font(st, heading_font, sz, bold=True, rgb=RGBColor(0x14, 0x14, 0x14))
         st.paragraph_format.keep_with_next = True
@@ -230,6 +230,10 @@ def export_docx(
             st.paragraph_format.page_break_before = True
             st.paragraph_format.space_before = Pt(48)
             st.paragraph_format.space_after = Pt(24)
+        elif lvl == 2:
+            st.paragraph_format.alignment = WD_ALIGN_PARAGRAPH.CENTER
+            st.paragraph_format.space_before = Pt(18)
+            st.paragraph_format.space_after = Pt(12)
 
     _set_style_font(styles["Title"], heading_font, 28, bold=True, rgb=RGBColor(0x14, 0x14, 0x14))
     styles["Title"].paragraph_format.alignment = WD_ALIGN_PARAGRAPH.CENTER
@@ -282,7 +286,7 @@ def export_docx(
         cap.runs[0].font.size = Pt(16)
         _add_word_field(
             doc.add_paragraph(),
-            'TOC \\o "1-1" \\h \\z \\u',
+            'TOC \\o "1-3" \\h \\z \\u',
             "Right-click here and choose “Update Field” to build the table of contents.",
             font_name=font_name,
         )
@@ -319,33 +323,52 @@ def export_docx(
             ch_blocks = filtered
         if not ch_blocks:
             continue
-        ch_title_en = ch.get("title_en")
-        has_h1 = any(mb.kind == "heading" and (mb.level or 1) == 1 for mb in ch_blocks)
-        if not has_h1:
-            fallback_title = ch_title_en or ch.get("title") or f"Chapter {ch_idx + 1}"
+        ch_title_jp = (ch.get("title") or "").strip()
+        ch_title_en = (ch.get("title_en") or "").strip() or None
+        is_generic_en = bool(ch_title_en and re.fullmatch(r"Chapter\s+\d+", ch_title_en, re.I))
+        headings_in_ch = [mb for mb in ch_blocks if mb.kind == "heading"]
+        starts_with_heading = bool(ch_blocks and ch_blocks[0].kind == "heading")
+        if not starts_with_heading and not any((mb.level or 1) == 1 for mb in headings_in_ch):
+            fallback_title = ch_title_en or ch_title_jp or f"Chapter {ch_idx + 1}"
             doc.add_heading(smart_typography(fallback_title) if use_typo else fallback_title, level=1)
 
         used_title_en = False
         suppress_indent = True
+        saw_body_para = False
+        prev_was_heading = False
         for mb in ch_blocks:
             if mb.kind == "heading":
                 lvl = max(1, min(3, mb.level or 1))
                 htext = mb.en or mb.jp
-                if lvl == 1 and not used_title_en and ch_title_en:
+                matches_ch_title = bool(ch_title_jp) and (mb.jp.strip() == ch_title_jp or ch_title_jp in mb.jp)
+                allow_override = bool(ch_title_en) and not (is_generic_en and bool((mb.en or "").strip()))
+                if not used_title_en and allow_override and (matches_ch_title or (lvl == 1 and len(headings_in_ch) == 1)):
                     htext = smart_typography(ch_title_en) if use_typo else ch_title_en
                     used_title_en = True
                 p = doc.add_heading(htext, level=lvl)
-                if lvl > 1:
+                if not saw_body_para and not prev_was_heading:
+                    # First heading of a chapter always starts cleanly on a new page (even if level 2 under a Part).
+                    p.paragraph_format.page_break_before = True
+                elif prev_was_heading:
+                    # Never insert an empty page between consecutive headings (e.g. Part Divider + Chapter Title).
+                    p.paragraph_format.page_break_before = False
+                elif lvl >= 2:
+                    p.paragraph_format.page_break_before = False
+                if lvl > 2:
                     p.paragraph_format.space_before = Pt(14)
                     p.paragraph_format.space_after = Pt(8)
                 suppress_indent = True
+                prev_was_heading = True
             elif mb.kind == "scene_break":
                 doc.add_paragraph(scene_break, style="Scene Break")
                 suppress_indent = True
+                prev_was_heading = False
             else:
                 p = doc.add_paragraph(style="Novel Body First" if suppress_indent else "Novel Body")
                 _add_formatted_runs(p, mb.en)
                 suppress_indent = False
+                saw_body_para = True
+                prev_was_heading = False
 
     if include_glossary:
         gl_rows = store.glossary_rows()
