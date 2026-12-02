@@ -1,0 +1,179 @@
+# ──────────────────────────────────────────────────────────────────────────────
+#  JP → EN Literary Translator — configuration
+#  Relative paths are resolved against the folder containing this file.
+# ──────────────────────────────────────────────────────────────────────────────
+
+ollama:
+  host: "http://localhost:11434"  # OLLAMA_HOST env var overrides this
+  request_timeout_s: 900        # per request (a single chunk generation)
+  max_retries: 4                # network / 5xx retries with exponential backoff
+  retry_backoff_s: 3
+  seed: 42                      # deterministic seed (bumped automatically on retries)
+  keep_alive: "30m"             # keep the active model resident during a stage
+  auto_pull: true               # true = pull missing models automatically
+  vram_warn_threshold: 0.98     # warn if less than 98% of a model sits in VRAM
+
+gpu_headroom:
+  enabled: true                 # Keep GPU, VRAM & CPU headroom free for display, Chrome/Google, etc.
+  max_gpu_pct: 80               # Target max GPU duty cycle (%) — adds adaptive cooldown pauses between calls
+  auto_idle_minutes: 5          # Drop cooldown pauses automatically when PC is idle >= 5 min (full speed overnight!)
+  num_batch: 192                # Smaller Vulkan compute dispatches prevent display/UI stutter during prefill
+  vram_reserve_gb: 1.8          # Warn if a loaded model leaves less than this much VRAM free for display/browser
+  total_vram_gb: 12.0           # Dedicated GPU VRAM size (Intel Arc B580 = 12 GB)
+  min_cooldown_s: 0.4           # Minimum breather pause between Ollama requests (seconds)
+  max_cooldown_s: 3.0           # Cap per-call breather pause so long chunks stay responsive
+  reserve_cpu_threads: 2        # Keep CPU threads free so browser/OS stay snappy
+  low_priority: true            # Run worker at BelowNormal Windows priority
+
+paths:
+  work_dir: "work"              # checkpoints: one sub-folder per book (project.db, glossary.yaml, run.log)
+  output_dir: "output"          # final .docx files
+
+ingest:
+  txt_mode: auto                # auto | line (one paragraph per line) | blank (blank-line separated)
+  chapters: null                # e.g. "3-12" or "1,4-6" to translate only a subset (1-based)
+  skip: null                    # e.g. "1,2" to skip cover/TOC/colophon chapters (1-based)
+  skip_title_regex: "^(目次|目　次|奥付|版権|著作権|Contents|Table of Contents)$"
+  min_chapter_chars: 40         # drop empty/cover-only spine entries below this char count
+
+chunking:
+  sentence_mode: true           # split paragraphs into numbered sentences (c001.p0001.s1) for surgical Judge cross-check
+  max_chars: 800                # target Japanese characters per chunk (fits comfortably inside num_ctx)
+  hard_max_chars: 1000          # longer paragraphs are split at sentence ends (re-joined on export)
+  max_paragraphs: 14            # cap sentences/lines per chunk for clean alignment
+  context_paragraphs: 8         # rolling context: previous translated lines shown to EVERY stage (T1, T2, Judge, Editor)
+  context_max_chars: 900        # character cap on rolling context (~300 tokens) so num_ctx is never exceeded
+  lookahead_sentences: 3        # next 2-3 Japanese sentences shown (do-not-translate) for dropped-subject/pronoun clarity
+  lookahead_max_chars: 260      # character cap on JP lookahead
+  scene_card: true              # extract a 2-line POV / active-cast / tone card once per chapter (~10s total)
+  editor_window_chars: 5000     # English chars per chapter editorial window
+
+schedule:
+  max_runtime_hours: 0          # 0 = run until finished; e.g. 3.0 = work for 3 hours, save checkpoint & unload cleanly
+
+style:
+  honorifics: drop              # drop (US light novel standard) | keep | selective
+  english: US                   # US | UK spelling
+  name_order: western           # western (Given Family) | japanese (Family Given)
+  notes: ""                     # free-form notes for every prompt, e.g. "First-person narrator, male, sarcastic."
+
+glossary:
+  enabled: true
+  model: qwen35_9b              # Qwen 3.5 has much stronger CJK kanji/name reading accuracy than Phi-4
+  user_file: "auto"             # auto (loads matching series glossary from data/glossaries/ only for that series) | path | null
+  web_lookup: true              # auto-fetch official English title & character cast from AniList / Wikipedia JP->EN (cached locally)
+  web_cache_dir: "data/glossaries/web_cache"
+  min_occurrences: 3            # a term must appear this often in the book to be kept
+  max_terms: 200
+  sample_chunks: 10             # chunks sampled for LLM named-entity extraction
+  batch_size: 25                # regex candidates classified per LLM call
+  review_pause: false           # stop after building glossary.yaml so you can edit it, then `resume`
+
+knowledge:
+  enabled: true                 # Self-refining local glossary + phrase memory (data/knowledge/)
+  dir: "data/knowledge"         # Stores knowledge.db + human-editable learned_glossary.yaml & phrase_memory.yaml
+  auto_learn: true              # Harvest candidate phrases & terms (candidates are NOT injected until approved/locked)
+  min_confidence: 0.68          # Minimum confidence for learned glossary terms
+  max_phrases_per_chunk: 6      # Max approved/official phrases injected per chunk
+  max_phrase_jp_chars: 44       # Max JP length for learned expression/phrase entries
+
+tm:
+  enabled: true                 # Official JP/EN retrieval translation memory (CPU char n-gram TF-IDF, zero VRAM)
+  db_path: "data/knowledge/official_tm.db"
+  series: "auto"                # auto (detected from glossary/title) | mushoku | rezero | all | none
+  max_examples_per_chunk: 3     # Closest official JP->EN examples injected per chunk into Translators & Judge
+  editor_exemplars: 2           # Official style exemplars matched by scene type for the Editor
+  min_sim: 0.11                 # Minimum TF-IDF cosine similarity threshold
+  use_general_pool: true        # For unrelated novels, use ONLY the proper-noun-free 'general' style pool (soft inspiration, zero name leakage)
+  fallback_general: false       # Keep false so unrelated series never pull Mushoku/Re:Zero names
+
+# Every model used anywhere is declared once here and referenced by alias.
+#   prompt_style: chat (system+user prompt, tagged paragraphs) | translategemma (fixed MT template)
+#   think: false disables "thinking" on hybrid-reasoning models (ignored automatically if unsupported)
+#   options: any extra Ollama runtime options (top_p, repeat_penalty, num_gpu, ...)
+models:
+  translategemma12b:
+    tag: "translategemma:12b"
+    num_ctx: 4096
+    prompt_style: translategemma
+  shisa8b:
+    tag: "hf.co/mradermacher/shisa-v2.1-qwen3-8b-GGUF:Q6_K"
+    num_ctx: 6144
+    think: false
+    options: { repeat_penalty: 1.05 }
+  qwen35_9b:
+    tag: "qwen3.5:9b"
+    num_ctx: 8192
+    think: false
+  judge14b:
+    tag: "hf.co/mradermacher/shisa-v2.1-unphi4-14b-GGUF:Q4_K_M"
+    num_ctx: 6144               # 6144 keeps ~2+ GiB VRAM free for Windows display & Chrome on 12 GB GPU
+  gemma4_12b:
+    tag: "gemma4:12b"
+    num_ctx: 6144
+    think: false
+
+# The "translator army". Each enabled entry produces one full candidate translation
+# of every chunk. The same model may appear twice with different profiles.
+#   profile: fidelity | literary | balanced
+translators:
+  - name: fidelity
+    model: translategemma12b
+    profile: fidelity
+    temperature: 0.2
+    enabled: true
+  - name: literary
+    model: shisa8b
+    profile: literary
+    temperature: 0.6
+    enabled: true
+  - name: balanced
+    model: qwen35_9b
+    profile: balanced
+    temperature: 0.4
+    enabled: true               # selective tiebreaker: runs ONLY on chunks where T1 & T2 disagree or QA flags fire
+    selective: true
+    disagree_similarity: 0.58   # trigger 3rd translator when mean T1<->T2 similarity drops below this
+
+judge:
+  enabled: true
+  model: judge14b
+  fallback_model: qwen35_9b     # used if the judge is not installed or does not fit in VRAM
+  temperature: 0.2
+  min_similarity: 0.30          # reject a synthesis that drifts too far from every translator candidate
+  randomize_order: true         # shuffle candidate A/B/C letters per chunk to remove first-position bias
+  fuzzy_agree_threshold: 0.92   # skip Judge LLM on clean sentences where all candidates already agree (>=92%)
+  post_repair: true             # deterministic honorific/glossary repair + surgical retry if locked term dropped
+
+editor:
+  enabled: true
+  model: gemma4_12b
+  temperature: 0.4
+  include_source: true          # show the Japanese to the editor for reference
+  diff_only: true               # return only paragraphs that genuinely improve (~40-50% faster & safer)
+  max_length_drift: 0.35        # reject an edited paragraph whose length changes more than 35 %
+  min_similarity: 0.45          # reject an edit that rewrites too much of the draft
+
+qa:
+  min_ratio: 0.9                # English chars / Japanese chars below this → possible omission
+  max_ratio: 6.0                # above this → possible addition / hallucination
+  min_chars_for_ratio: 20       # skip the ratio check for very short paragraphs
+
+export:
+  page_size: LETTER             # LETTER | A4 | A5
+  font: "Georgia"
+  heading_font: "Georgia"
+  font_size_pt: 11.5
+  line_spacing: 1.35
+  first_line_indent_cm: 0.76
+  space_after_pt: 4
+  scene_break: "*   *   *"
+  smart_typography: true        # curly quotes, em dashes, ellipses
+  title_page: true
+  toc: true                     # Word asks to update fields on first open: click Yes
+  glossary_appendix: false      # append a Glossary table at the end of the DOCX
+  bilingual_review: true        # write readable YAML review trace alongside the .docx (never a review .docx)
+  review_format: yaml           # yaml (human-readable) | json | both
+
+estimate:
+  tokens_per_second: 42         # measured blended speed on Intel Arc B580 (used by `inspect`)
