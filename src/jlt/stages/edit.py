@@ -500,3 +500,40 @@ def run_editor(
                     )
                 existing.update(edited)
                 bar.advance(len(win), eval_tokens=eval_tokens, eval_seconds=eval_s)
+                if events.is_enabled():
+                    flag_by_bid: dict[int, list[str]] = {}
+                    for bid, fl_msg in flags:
+                        flag_by_bid.setdefault(bid, []).append(fl_msg)
+                    tps = eval_tokens / eval_s if eval_s > 0 else 0.0
+                    chunk_pos_map = {c_it.id: ci for ci, c_it in enumerate(chunks, 1)}
+                    for c in win:
+                        c_blocks = [bmap[bid] for bid in c.block_ids]
+                        sent_rows = []
+                        c_flag_cnt = 0
+                        for p_num, b in enumerate(c_blocks, 1):
+                            ed_txt = (edited.get(b.id) or "").strip()
+                            if not ed_txt and b.join_prev:
+                                continue
+                            orig_d = (drafts.get(b.id) or "").strip()
+                            b_flags = flag_by_bid.get(b.id, [])
+                            c_flag_cnt += len(b_flags)
+                            gl_hits = [tm_i.en for tm_i in w_terms if tm_i.jp and tm_i.en and tm_i.jp in b.jp]
+                            sent_rows.append({
+                                "sid": b.sent_id or f"L{p_num}",
+                                "jp": b.jp,
+                                "final": ed_txt or orig_d,
+                                "choice": "EDIT" if (ed_txt and orig_d and ed_txt != orig_d) else "",
+                                "flags": b_flags,
+                                "glossary": gl_hits,
+                            })
+                        events.emit_chunk_result(
+                            chunk_id=c.id,
+                            chunk_num=chunk_pos_map.get(c.id, c.id + 1),
+                            total_chunks=len(chunks),
+                            chapter=c.chapter + 1,
+                            stage="Editor",
+                            sentences=sent_rows,
+                            tps=tps,
+                            elapsed_s=per_chunk_s,
+                            flag_count=c_flag_cnt,
+                        )

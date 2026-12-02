@@ -712,3 +712,35 @@ def run_judge(
                     if fin_en and 6 <= len(b.jp.strip()) <= 70 and choices.get(b.id) != "FALLBACK":
                         book_mem_pairs.append((b.jp.strip(), fin_en))
                 bar.advance(1, eval_tokens=eval_tokens, eval_seconds=eval_s)
+                if events.is_enabled():
+                    flag_by_bid: dict[int, list[str]] = {}
+                    for bid, fl_msg in flags:
+                        flag_by_bid.setdefault(bid, []).append(fl_msg)
+                    tps = eval_tokens / eval_s if eval_s > 0 else 0.0
+                    sent_rows = []
+                    for p_num, b in enumerate(chunk_blocks, 1):
+                        gl_hits = [tm_i.en for tm_i in terms if tm_i.jp and tm_i.en and tm_i.jp in b.jp]
+                        row = {
+                            "sid": b.sent_id or f"L{p_num}",
+                            "jp": b.jp,
+                            "final": finals.get(b.id, ""),
+                            "choice": choices.get(b.id, ""),
+                            "flags": flag_by_bid.get(b.id, []),
+                            "glossary": gl_hits,
+                        }
+                        for ci, cand_entry in enumerate(candidate_maps[:3], 1):
+                            cmap = cand_entry[-1]
+                            if isinstance(cmap, dict) and b.id in cmap and cmap[b.id]:
+                                row[f"t{ci}"] = cmap[b.id]
+                        sent_rows.append(row)
+                    events.emit_chunk_result(
+                        chunk_id=chunk.id,
+                        chunk_num=c_idx,
+                        total_chunks=len(chunks),
+                        chapter=chunk.chapter + 1,
+                        stage="Judge",
+                        sentences=sent_rows,
+                        tps=tps,
+                        elapsed_s=elapsed,
+                        flag_count=len(flags),
+                    )

@@ -408,7 +408,7 @@ public sealed class MainForm : Form
     private readonly SplitContainer _splitMain = new();
     private GroupBox _grpOutputs = null!;
     private GroupBox _grpLogs = null!;
-    private double _splitRatio = 0.54;
+    private double _splitRatio = 0.58;
     private bool _updatingSplitter;
     private bool _updatingColumns;
     private bool _relayoutGuard;
@@ -511,10 +511,28 @@ public sealed class MainForm : Form
     private readonly Label _lblSubSpeed = new();
     private readonly Label _lblLearned = new();
 
-    // Logs
+    // Logs, Activity Feed, Live Reading Pane & Monitoring Charts
+    private readonly TabControl _tabWorkspace = new();
+    private readonly ActivityFeedControl _activityFeed = new();
+    private readonly LiveReadingPane _readingPane = new();
+    private readonly MonitoringChartsControl _charts = new();
     private readonly RichTextBox _rtbLogs = new();
     private readonly ComboBox _cmbLogFilter = new();
     private readonly CheckBox _chkAutoScroll = new();
+
+    // Overnight & Unattended Controls + Notifications
+    private readonly CheckBox _chkPreventSleep = new();
+    private readonly CheckBox _chkScheduleWindow = new();
+    private readonly TextBox _txtSchedStart = new();
+    private readonly TextBox _txtSchedEnd = new();
+    private readonly ComboBox _cmbWhenDone = new();
+    private readonly NotifyIcon _trayIcon = new();
+    private readonly System.Windows.Forms.Timer _scheduleTimer = new();
+    private bool _waitingForSchedule;
+    private bool _scheduledGlossaryOnly;
+    private bool _scheduleStopTriggered;
+    private bool _suppressNotifications;
+    private string _lastTelemetrySummary = "";
 
     // Outputs
     private readonly ListView _lvOutputs = new();
@@ -549,8 +567,25 @@ public sealed class MainForm : Form
         var appIcon = LoadAppIcon(repoRoot);
         if (appIcon != null) Icon = appIcon;
 
+        _suppressNotifications = !enableFileLogging;
+        if (enableFileLogging)
+        {
+            _trayIcon.Icon = Icon ?? SystemIcons.Application;
+            _trayIcon.Text = "EnKami JP-EN Translator";
+            _trayIcon.Visible = true;
+            _trayIcon.DoubleClick += (_, _) =>
+            {
+                if (WindowState == FormWindowState.Minimized) WindowState = FormWindowState.Normal;
+                Activate();
+            };
+        }
+
         _clockTimer.Interval = 1000;
         _clockTimer.Tick += (_, _) => UpdateTimingLabels();
+
+        _scheduleTimer.Interval = 5000;
+        _scheduleTimer.Tick += async (_, _) => await TickOvernightScheduleAsync();
+        if (enableFileLogging) _scheduleTimer.Start();
 
         SuspendLayout();
         BuildLayout();
@@ -591,6 +626,10 @@ public sealed class MainForm : Form
                 else
                     await _bridge.StopAsync();
             }
+            _waitingForSchedule = false;
+            SleepPreventer.SetActive(false);
+            TaskbarProgress.SetState(Handle, TaskbarProgress.State.NoProgress);
+            _scheduleTimer.Stop();
             _clockTimer.Stop();
             _telemetryTimer.Stop();
             _sysMon.Dispose();
@@ -599,6 +638,9 @@ public sealed class MainForm : Form
         FormClosed += (_, _) =>
         {
             CloseSessionLogFiles();
+            _trayIcon.Visible = false;
+            _trayIcon.Dispose();
+            _scheduleTimer.Dispose();
             _toolTip.Dispose();
             _fontNormal.Dispose();
             _fontBold.Dispose();
@@ -762,9 +804,9 @@ public sealed class MainForm : Form
         _hwGrid.Height = hwH;
         _grpInstruments.Height = gbHeader + gaugeH + _lblLearned.Height + hwH + S(10);
 
-        // Always reserve generous space for Live Logs + Output Files so Outputs is NEVER cut off.
+        // Always reserve generous space for tabbed Workspace (Activity / Reading / Charts / Logs) + Output Files.
         int naturalTopH = _pnlTopBar.Height + _grpLoad.Height + _grpSettings.Height + _grpProgress.Height + _grpInstruments.Height;
-        int minSplitH = Math.Min(S(235), Math.Max(S(210), (int)(availTotalH * 0.38)));
+        int minSplitH = Math.Min(S(300), Math.Max(S(264), (int)(availTotalH * 0.45)));
         int maxTopH = Math.Max(S(180), availTotalH - minSplitH);
         bool needScroll = naturalTopH > maxTopH;
         _topHost.AutoScroll = needScroll;
@@ -892,7 +934,15 @@ public sealed class MainForm : Form
             CheckControlInside("Instruments/VramBar", _barVram, 40, 14);
         }
         CheckControlInside("LogsGroup", _grpLogs, 200, 75);
-        CheckControlInside("LogsBox", _rtbLogs, 200, 36);
+        CheckControlInside("WorkspaceTabs", _tabWorkspace, 200, 56);
+        int origTab = _tabWorkspace.SelectedIndex;
+        for (int ti = 0; ti < _tabWorkspace.TabCount; ti++)
+        {
+            _tabWorkspace.SelectedIndex = ti;
+            _tabWorkspace.PerformLayout();
+        }
+        CheckControlInside("LogsBox", _rtbLogs, 200, 30);
+        _tabWorkspace.SelectedIndex = Math.Max(0, origTab);
         CheckControlInside("OutputsGroup", _grpOutputs, 200, 90);
         CheckControlInside("OutputsList", _lvOutputs, 200, 48);
         CheckControlInside("Outputs/SaveAs", _btnSaveAs, 80, 20);
@@ -1206,13 +1256,42 @@ public sealed class MainForm : Form
 
         _chkFresh.Text = "Fresh";
         _chkFresh.AutoSize = true;
-        _chkFresh.Margin = new Padding(0, 4, 0, 2);
+        _chkFresh.Margin = new Padding(0, 4, 10, 2);
+
+        _chkPreventSleep.Text = "Prevent sleep";
+        _chkPreventSleep.AutoSize = true;
+        _chkPreventSleep.Checked = true;
+        _chkPreventSleep.Margin = new Padding(0, 4, 8, 2);
+        _toolTip.SetToolTip(_chkPreventSleep, "Keep Windows awake while a translation or overnight schedule is active.");
+
+        _chkScheduleWindow.Text = "Run between";
+        _chkScheduleWindow.AutoSize = true;
+        _chkScheduleWindow.Margin = new Padding(0, 4, 3, 2);
+        _toolTip.SetToolTip(_chkScheduleWindow, "Overnight window: waits until start time, and automatically stops & saves a resume snapshot when end time arrives.");
+
+        _txtSchedStart.Text = "23:00";
+        _txtSchedStart.Width = 44;
+        _txtSchedStart.Margin = new Padding(0, 2, 2, 2);
+        var lblDash = new Label { Text = "–", AutoSize = true, Margin = new Padding(0, 5, 2, 2) };
+        _txtSchedEnd.Text = "07:00";
+        _txtSchedEnd.Width = 44;
+        _txtSchedEnd.Margin = new Padding(0, 2, 8, 2);
+
+        var lblWhenDone = new Label { Text = "When done:", AutoSize = true, Margin = new Padding(0, 5, 3, 2) };
+        _cmbWhenDone.DropDownStyle = ComboBoxStyle.DropDownList;
+        _cmbWhenDone.Width = 104;
+        _cmbWhenDone.Margin = new Padding(0, 2, 0, 2);
+        _cmbWhenDone.Items.AddRange(new object[] { "Do nothing", "Sleep PC", "Shut down PC" });
+        _cmbWhenDone.SelectedIndex = 0;
+        _toolTip.SetToolTip(_cmbWhenDone, "Unattended post-run power action (with a 30-second cancellable countdown before sleeping or shutting down).");
 
         _settingsFlow.Controls.AddRange(new Control[]
         {
             lblCh, _txtChapters, lblSkip, _txtSkip, lblGl, _cmbGlossary,
             lblCap, _cmbGpuCap, lblLimit, _cmbTimeLimit,
-            _chkBilingual, _chkFresh
+            _chkBilingual, _chkFresh,
+            _chkPreventSleep, _chkScheduleWindow, _txtSchedStart, lblDash, _txtSchedEnd,
+            lblWhenDone, _cmbWhenDone
         });
 
         var divider = new Panel
@@ -1524,8 +1603,33 @@ public sealed class MainForm : Form
 
     private Control BuildLogsGroup()
     {
-        var box = new GroupBox { Text = "5. Live Logs (Translations, Cross-Check, Merges, Edits & QA)", Dock = DockStyle.Fill, Padding = new Padding(8, 2, 8, 5) };
+        var box = new GroupBox { Text = "5. Activity, Live Reading Pane & Telemetry", Dock = DockStyle.Fill, Padding = new Padding(8, 2, 8, 5) };
 
+        _tabWorkspace.Dock = DockStyle.Fill;
+        _tabWorkspace.Font = _fontNormal;
+
+        // Tab 1: Activity Feed (actionable errors + suggested fixes + Copy Diagnostics)
+        var tabActivity = new TabPage("Activity Feed") { BackColor = Color.White, Padding = new Padding(3) };
+        _activityFeed.Dock = DockStyle.Fill;
+        _activityFeed.OnPullModelRequested += async tag => await PullModelFixAsync(tag);
+        _activityFeed.OnStartOllamaRequested += async () => await StartOllamaFixAsync();
+        _activityFeed.OnOpenConfigRequested += () => OpenPath(Path.Combine(_bridge.RepoRoot, "config.yaml"));
+        _activityFeed.OnBuildDiagnostics += BuildDiagnosticsBundle;
+        tabActivity.Controls.Add(_activityFeed);
+
+        // Tab 2: Live Reading Pane (throttled heatmap + side-by-side JP | T1 | T2 | T3 | Judge | Final | Glossary & QA)
+        var tabReading = new TabPage("Live Reading Pane") { BackColor = Color.White, Padding = new Padding(3) };
+        _readingPane.Dock = DockStyle.Fill;
+        _readingPane.AttachToolTip(_toolTip);
+        tabReading.Controls.Add(_readingPane);
+
+        // Tab 3: Wave Timeline, tok/s Sparkline & VRAM Graph
+        var tabCharts = new TabPage("Wave & Graphs") { BackColor = Color.White, Padding = new Padding(3) };
+        _charts.Dock = DockStyle.Fill;
+        tabCharts.Controls.Add(_charts);
+
+        // Tab 4: Raw Logs (full colored transcript preserved)
+        var tabRawLogs = new TabPage("Raw Logs") { BackColor = Color.White, Padding = new Padding(3) };
         var bar = new FlowLayoutPanel
         {
             Dock = DockStyle.Top,
@@ -1579,8 +1683,11 @@ public sealed class MainForm : Form
         _rtbLogs.Font = _fontMono;
         _rtbLogs.WordWrap = true;
 
-        box.Controls.Add(_rtbLogs);
-        box.Controls.Add(bar);
+        tabRawLogs.Controls.Add(_rtbLogs);
+        tabRawLogs.Controls.Add(bar);
+
+        _tabWorkspace.TabPages.AddRange(new[] { tabActivity, tabReading, tabCharts, tabRawLogs });
+        box.Controls.Add(_tabWorkspace);
         return box;
     }
 
@@ -1712,6 +1819,8 @@ public sealed class MainForm : Form
             _barVram.FillColor = vramFree < 1.5 ? Color.FromArgb(200, 50, 50) : (vramFree < 2.2 ? Color.FromArgb(205, 140, 20) : Color.FromArgb(110, 85, 185));
 
             _lblGpuName.Text = s.GpuName;
+            _charts.RecordVram(s.VramUsedGb, s.VramTotalGb);
+            _lastTelemetrySummary = $"GPU: {s.GpuName} | CPU {s.CpuPct:F0}% | RAM {s.RamUsedGb:F1}/{s.RamTotalGb:F1} GB | GPU {s.GpuPct:F0}% | VRAM {s.VramUsedGb:F1}/{s.VramTotalGb:F1} GB";
         }
         catch { }
         finally
@@ -2100,12 +2209,34 @@ public sealed class MainForm : Form
         bool resumingSnap = !glossaryOnly && !string.IsNullOrEmpty(_selectedSnapshotPath);
         if (!resumingSnap && string.IsNullOrEmpty(_selectedFile)) return;
 
+        // Overnight schedule check: if user enabled 'Run between' and we are outside the window, queue & wait cleanly.
+        if (_chkScheduleWindow.Checked && TryParseScheduleWindow(out var sStart, out var sEnd) && !IsInsideScheduleWindow(DateTime.Now.TimeOfDay, sStart, sEnd))
+        {
+            _waitingForSchedule = true;
+            _scheduledGlossaryOnly = glossaryOnly;
+            _scheduleStopTriggered = false;
+            SleepPreventer.SetActive(_chkPreventSleep.Checked);
+            TaskbarProgress.SetState(Handle, TaskbarProgress.State.Paused);
+            _lblStage.Text = $"Scheduled — waiting for {sStart:hh\\:mm} (window {sStart:hh\\:mm}–{sEnd:hh\\:mm})";
+            _lblStage.ForeColor = Color.FromArgb(145, 90, 12);
+            AppendLog("STAGE", $"Overnight schedule armed: will start automatically at {sStart:hh\\:mm} and stop & save at {sEnd:hh\\:mm}.");
+            UpdateRunButtons();
+            return;
+        }
+
+        _waitingForSchedule = false;
+        _scheduleStopTriggered = false;
         _lvOutputs.Items.Clear();
         UpdateOutputButtons();
+        _readingPane.ClearAll();
+        _charts.ResetRun();
         _runEmittedOutputs.Clear();
         _runTrackedOutputDirs.Clear();
         _stoppingGracefully = false;
         _terminatingRun = false;
+        SleepPreventer.SetActive(_chkPreventSleep.Checked);
+        TaskbarProgress.SetState(Handle, TaskbarProgress.State.Normal);
+        TaskbarProgress.SetValue(Handle, 0);
 
         _barOverall.Value = 0;
         _barStage.Value = 0;
@@ -2190,6 +2321,17 @@ public sealed class MainForm : Form
 
     private async Task HandleGracefulStopClickAsync()
     {
+        if (_waitingForSchedule && !_bridge.IsRunning)
+        {
+            _waitingForSchedule = false;
+            SleepPreventer.SetActive(false);
+            TaskbarProgress.SetState(Handle, TaskbarProgress.State.NoProgress);
+            _lblStage.Text = "Status: Schedule cancelled";
+            _lblStage.ForeColor = SystemColors.ControlText;
+            AppendLog("STAGE", "Overnight schedule wait cancelled.");
+            UpdateRunButtons();
+            return;
+        }
         if (!_bridge.IsRunning || _stoppingGracefully) return;
         _stoppingGracefully = true;
         _lblStage.Text = "Stopping after current chunk — exporting partial DOCX & resume snapshot...";
@@ -2255,6 +2397,10 @@ public sealed class MainForm : Form
         _jobActive = false;
         _jobCompletedOk = false;
         _jobPausedByBudget = false;
+        _waitingForSchedule = false;
+        SleepPreventer.SetActive(false);
+        TaskbarProgress.SetState(Handle, TaskbarProgress.State.NoProgress);
+        _charts.RecordModelUnload();
         _clockTimer.Stop();
         _lblModel.Text = "";
         _lblStage.Text = deleted.Count > 0
@@ -2461,19 +2607,36 @@ public sealed class MainForm : Form
             {
                 var action = GetStr(d, "action");
                 var tag = GetStr(d, "tag");
+                var role = GetStr(d, "role");
                 if (action == "load")
                 {
                     var vram = GetDbl(d, "vram_gb");
                     var tot = GetDbl(d, "total_gb");
                     var pct = GetDbl(d, "gpu_pct");
                     var ctx = GetInt(d, "num_ctx");
-                    _lblModel.Text = $"Model: {tag} ({vram:F1}/{tot:F1} GiB, {pct:F0}% GPU, ctx {ctx})";
-                    AppendLog("INFO", $"Loaded {tag} ({vram:F1}/{tot:F1} GiB, {pct:F0}% GPU, num_ctx={ctx}).");
+                    var loadS = GetDbl(d, "load_s");
+                    bool reused = d.TryGetProperty("reused", out var rEl) && rEl.ValueKind == JsonValueKind.True;
+                    _charts.RecordModelLoad(role, tag, loadS, vram, reused);
+                    if (tot > 0)
+                    {
+                        _lblModel.Text = $"Model: {tag} ({vram:F1}/{tot:F1} GiB, {pct:F0}% GPU, ctx {ctx})";
+                        AppendLog("INFO", $"Loaded {tag} ({vram:F1}/{tot:F1} GiB, {pct:F0}% GPU, num_ctx={ctx}, load {loadS:F1}s).");
+                    }
+                    else if (!reused)
+                    {
+                        _lblModel.Text = $"Model: {tag} (ctx {ctx})";
+                    }
                 }
                 else
                 {
+                    _charts.RecordModelUnload();
                     _lblModel.Text = "";
                 }
+                break;
+            }
+            case "chunk_result":
+            {
+                _readingPane.IngestChunkResult(d);
                 break;
             }
             case "stage_start":
@@ -2522,6 +2685,8 @@ public sealed class MainForm : Form
                 _stepStrip.SetStepProgress(label, stagePct);
                 _barStage.Value = stagePct;
                 _barOverall.Value = overallPct;
+                TaskbarProgress.SetValue(Handle, overallPct);
+                _charts.RecordTps(tps);
                 _lastStageDone = done;
                 _lastStageTotal = total;
                 _lastTps = tps;
@@ -2624,6 +2789,8 @@ public sealed class MainForm : Form
                     _finalTotalElapsedSec = Math.Max(0, (now - _jobStartedUtc.Value).TotalSeconds);
                 _jobActive = false;
                 _clockTimer.Stop();
+                _charts.RecordModelUnload();
+                SleepPreventer.SetActive(false);
                 if (ok && paused == "user_stop")
                 {
                     var snapPath = GetStr(d, "snapshot_path");
@@ -2632,11 +2799,20 @@ public sealed class MainForm : Form
                     var totBlocks = GetInt(d, "total_blocks");
                     _jobCompletedOk = false;
                     _jobPausedByBudget = true;
-                    _lblStage.Text = !string.IsNullOrWhiteSpace(partDocx)
-                        ? $"Stopped & Saved — Partial DOCX ({trBlocks:N0}/{totBlocks:N0} lines) + Resume Snapshot ready"
-                        : "Stopped & Saved — Resume Snapshot ready (continue anytime)";
+                    TaskbarProgress.SetState(Handle, TaskbarProgress.State.Paused);
+                    bool bySchedule = _scheduleStopTriggered;
+                    _scheduleStopTriggered = false;
+                    _lblStage.Text = bySchedule
+                        ? $"Schedule Window Ended — Partial DOCX ({trBlocks:N0}/{totBlocks:N0} lines) & Resume Snapshot ready"
+                        : (!string.IsNullOrWhiteSpace(partDocx)
+                            ? $"Stopped & Saved — Partial DOCX ({trBlocks:N0}/{totBlocks:N0} lines) + Resume Snapshot ready"
+                            : "Stopped & Saved — Resume Snapshot ready (continue anytime)");
                     _lblStage.ForeColor = Color.FromArgb(165, 92, 10);
                     AppendLog("SUCCESS", $"Stopped cleanly after {FormatDuration(_finalTotalElapsedSec)}. Resume snapshot saved -> {snapPath}");
+                    ShowTrayAlert(
+                        bySchedule ? "Overnight Schedule Window Ended" : "Translation Paused & Saved",
+                        $"Saved resume snapshot ({trBlocks:N0}/{totBlocks:N0} lines ready).",
+                        ToolTipIcon.Info);
                     if (!string.IsNullOrWhiteSpace(snapPath) && File.Exists(snapPath))
                     {
                         _selectedSnapshotPath = snapPath;
@@ -2644,21 +2820,26 @@ public sealed class MainForm : Form
                         _dropPanel.Invalidate();
                         _ = RefreshSnapshotsAsync(snapPath);
                     }
+                    if (bySchedule)
+                        TriggerPostRunPowerActionIfConfigured();
                 }
                 else if (ok && paused == "time_budget")
                 {
                     var snapPath = GetStr(d, "snapshot_path");
                     _jobCompletedOk = false;
                     _jobPausedByBudget = true;
+                    TaskbarProgress.SetState(Handle, TaskbarProgress.State.Paused);
                     _lblStage.Text = "Paused (Time Limit Reached) — Partial DOCX & Resume Snapshot Saved";
                     _lblStage.ForeColor = Color.FromArgb(145, 90, 12);
                     AppendLog("SUCCESS", $"Time budget reached after {FormatDuration(_finalTotalElapsedSec)}. Partial DOCX & snapshot saved — click Resume Snapshot anytime to continue mid-phase.");
+                    ShowTrayAlert("Time Limit Reached — Paused", "Partial DOCX and resume snapshot saved.", ToolTipIcon.Info);
                     if (!string.IsNullOrWhiteSpace(snapPath) && File.Exists(snapPath))
                     {
                         _selectedSnapshotPath = snapPath;
                         _dropPanel.Invalidate();
                         _ = RefreshSnapshotsAsync(snapPath);
                     }
+                    TriggerPostRunPowerActionIfConfigured();
                 }
                 else if (ok)
                 {
@@ -2667,16 +2848,21 @@ public sealed class MainForm : Form
                     _selectedSnapshotPath = null;
                     _barOverall.Value = 100;
                     _barStage.Value = 100;
+                    TaskbarProgress.SetState(Handle, TaskbarProgress.State.NoProgress);
                     _lblStage.Text = "Completed";
                     _lblStage.ForeColor = Color.FromArgb(22, 118, 48);
                     AppendLog("SUCCESS", $"Translation finished in {FormatDuration(_finalTotalElapsedSec)}.");
+                    ShowTrayAlert("Translation Complete", $"Finished in {FormatDuration(_finalTotalElapsedSec)}. Output DOCX is ready!", ToolTipIcon.Info);
                     _ = RefreshSnapshotsAsync();
+                    TriggerPostRunPowerActionIfConfigured();
                 }
                 else
                 {
                     _jobPausedByBudget = false;
-                    _lblStage.Text = "Stopped with errors";
+                    TaskbarProgress.SetState(Handle, TaskbarProgress.State.Error);
+                    _lblStage.Text = "Stopped with errors — see Activity Feed for suggested fix";
                     _lblStage.ForeColor = Color.FromArgb(190, 35, 35);
+                    ShowTrayAlert("Translation Needs Attention", "Stopped with an error. Open Activity Feed for suggested fixes.", ToolTipIcon.Error);
                 }
                 UpdateTimingLabels();
                 UpdateRunButtons();
@@ -2838,6 +3024,7 @@ public sealed class MainForm : Form
         var ts = now.ToString("HH:mm:ss");
         var norm = level.ToUpperInvariant();
         WriteLogToFiles(now.ToString("yyyy-MM-dd HH:mm:ss"), norm, message);
+        _activityFeed.AddEntry(norm, message);
         _logHistory.Add((ts, norm, message));
         if (_logHistory.Count > 15000) _logHistory.RemoveRange(0, 1000);
         if (!MatchesLogFilter(norm))
@@ -2971,7 +3158,7 @@ public sealed class MainForm : Form
     // Helpers
     private void UpdateRunButtons()
     {
-        bool busy = _bridge.IsRunning;
+        bool busy = _bridge.IsRunning || _waitingForSchedule;
         bool hasSnap = !string.IsNullOrEmpty(_selectedSnapshotPath);
         bool hasFile = !string.IsNullOrEmpty(_selectedFile);
         bool canStart = (hasFile || hasSnap) && !busy;
@@ -2997,8 +3184,8 @@ public sealed class MainForm : Form
         _btnGlossaryOnly.Enabled = hasFile && !busy;
         _btnBench.Enabled = !busy;
 
-        bool canGracefulStop = busy && !_stoppingGracefully && !_terminatingRun;
-        _btnStop.Text = _stoppingGracefully ? "Saving..." : "■  Stop & Save";
+        bool canGracefulStop = (_bridge.IsRunning || _waitingForSchedule) && !_stoppingGracefully && !_terminatingRun;
+        _btnStop.Text = _waitingForSchedule ? "■  Cancel Schedule" : (_stoppingGracefully ? "Saving..." : "■  Stop & Save");
         _btnStop.Enabled = canGracefulStop;
         if (canGracefulStop)
         {
@@ -3013,7 +3200,7 @@ public sealed class MainForm : Form
             _btnStop.FlatAppearance.BorderColor = Color.FromArgb(208, 162, 102);
         }
 
-        bool canTerminate = busy && !_terminatingRun;
+        bool canTerminate = _bridge.IsRunning && !_terminatingRun;
         _btnTerminate.Enabled = canTerminate;
         if (canTerminate)
         {
@@ -3084,6 +3271,172 @@ public sealed class MainForm : Form
     {
         var ts = TimeSpan.FromSeconds(Math.Max(0, seconds));
         return ts.TotalHours >= 1 ? $"{(int)ts.TotalHours:D2}:{ts.Minutes:D2}:{ts.Seconds:D2}" : $"{ts.Minutes:D2}:{ts.Seconds:D2}";
+    }
+
+    // Overnight scheduling, tray notifications, actionable error fixes & diagnostics
+    private bool TryParseScheduleWindow(out TimeSpan start, out TimeSpan end)
+    {
+        bool ok1 = TimeSpan.TryParseExact(_txtSchedStart.Text.Trim(), ["hh\\:mm", "h\\:mm"], CultureInfo.InvariantCulture, out start);
+        bool ok2 = TimeSpan.TryParseExact(_txtSchedEnd.Text.Trim(), ["hh\\:mm", "h\\:mm"], CultureInfo.InvariantCulture, out end);
+        return ok1 && ok2 && start != end;
+    }
+
+    private static bool IsInsideScheduleWindow(TimeSpan now, TimeSpan start, TimeSpan end)
+        => start < end ? (now >= start && now < end) : (now >= start || now < end);
+
+    private async Task TickOvernightScheduleAsync()
+    {
+        if (IsDisposed || !_chkScheduleWindow.Checked) return;
+        if (!TryParseScheduleWindow(out var sStart, out var sEnd)) return;
+        var nowTod = DateTime.Now.TimeOfDay;
+        bool inside = IsInsideScheduleWindow(nowTod, sStart, sEnd);
+
+        if (_waitingForSchedule && !_bridge.IsRunning)
+        {
+            if (inside)
+            {
+                _waitingForSchedule = false;
+                AppendLog("STAGE", $"Schedule window opened ({sStart:hh\\:mm}) — starting queued translation.");
+                LaunchJob(_scheduledGlossaryOnly);
+            }
+            else
+            {
+                var wait = sStart > nowTod ? (sStart - nowTod) : (TimeSpan.FromHours(24) - nowTod + sStart);
+                _lblStage.Text = $"Scheduled — waiting for {sStart:hh\\:mm} (starts in {(int)wait.TotalHours:D2}:{wait.Minutes:D2})";
+            }
+        }
+        else if (_bridge.IsRunning && !inside && !_stoppingGracefully && !_scheduleStopTriggered)
+        {
+            _scheduleStopTriggered = true;
+            AppendLog("STAGE", $"Overnight window ended ({sEnd:hh\\:mm}) — stopping gracefully & saving resume snapshot...");
+            await HandleGracefulStopClickAsync();
+        }
+    }
+
+    private void ShowTrayAlert(string title, string message, ToolTipIcon icon)
+    {
+        if (_suppressNotifications || IsDisposed || !_trayIcon.Visible) return;
+        try
+        {
+            _trayIcon.BalloonTipTitle = title;
+            _trayIcon.BalloonTipText = message;
+            _trayIcon.BalloonTipIcon = icon;
+            _trayIcon.ShowBalloonTip(6000);
+        }
+        catch { }
+    }
+
+    private void TriggerPostRunPowerActionIfConfigured()
+    {
+        if (_suppressNotifications || IsDisposed) return;
+        string mode = _cmbWhenDone.SelectedIndex switch
+        {
+            1 => "sleep",
+            2 => "shutdown",
+            _ => ""
+        };
+        if (!string.IsNullOrEmpty(mode))
+            PowerActions.ExecuteWithCountdown(this, mode, msg => AppendLog("STAGE", msg));
+    }
+
+    private static string FindOllamaExe()
+    {
+        var local = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Programs", "Ollama", "ollama.exe");
+        if (File.Exists(local)) return local;
+        var pf = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles), "Ollama", "ollama.exe");
+        if (File.Exists(pf)) return pf;
+        return "ollama";
+    }
+
+    private async Task PullModelFixAsync(string modelTag)
+    {
+        if (string.IsNullOrWhiteSpace(modelTag)) return;
+        AppendLog("STAGE", $"Pulling missing Ollama model '{modelTag}'...");
+        try
+        {
+            var psi = new ProcessStartInfo
+            {
+                FileName = FindOllamaExe(),
+                Arguments = $"pull \"{modelTag}\"",
+                UseShellExecute = false,
+                RedirectStandardOutput = true,
+                RedirectStandardError = true,
+                CreateNoWindow = true,
+            };
+            using var proc = Process.Start(psi);
+            if (proc == null)
+            {
+                AppendLog("ERROR", $"Could not launch ollama pull for '{modelTag}'.");
+                return;
+            }
+            string stderr = await proc.StandardError.ReadToEndAsync();
+            await proc.WaitForExitAsync();
+            if (proc.ExitCode == 0)
+            {
+                AppendLog("SUCCESS", $"Successfully pulled '{modelTag}'. You can click Start/Resume now.");
+                await RefreshOllamaStatusAsync();
+            }
+            else
+            {
+                AppendLog("ERROR", $"ollama pull '{modelTag}' failed (exit {proc.ExitCode}): {stderr.Trim()}");
+            }
+        }
+        catch (Exception ex)
+        {
+            AppendLog("ERROR", $"Failed to run ollama pull '{modelTag}': {ex.Message}");
+        }
+    }
+
+    private async Task StartOllamaFixAsync()
+    {
+        AppendLog("STAGE", "Attempting to start Ollama background service...");
+        try
+        {
+            Process.Start(new ProcessStartInfo
+            {
+                FileName = FindOllamaExe(),
+                Arguments = "serve",
+                UseShellExecute = false,
+                CreateNoWindow = true,
+            });
+            await Task.Delay(1800);
+            await RefreshOllamaStatusAsync();
+            AppendLog("SUCCESS", $"Ollama status refreshed: {_lblOllamaStatus.Text}");
+        }
+        catch (Exception ex)
+        {
+            AppendLog("ERROR", $"Could not start Ollama: {ex.Message}");
+        }
+    }
+
+    private string BuildDiagnosticsBundle()
+    {
+        var sb = new System.Text.StringBuilder();
+        sb.AppendLine("=== EnKami JP-EN Translator Diagnostics ===");
+        sb.AppendLine($"Timestamp: {DateTime.Now:yyyy-MM-dd HH:mm:ss}");
+        sb.AppendLine($"OS: {Environment.OSVersion} (.NET {Environment.Version})");
+        sb.AppendLine($"Ollama: {_lblOllamaStatus.Text}");
+        if (!string.IsNullOrWhiteSpace(_lastTelemetrySummary))
+            sb.AppendLine($"Hardware: {_lastTelemetrySummary}");
+        sb.AppendLine($"Selected Input: {_selectedSnapshotPath ?? _selectedFile ?? "(none)"}");
+        sb.AppendLine($"Status: {_lblStage.Text}");
+        if (!string.IsNullOrWhiteSpace(_lblModel.Text))
+            sb.AppendLine($"Active {_lblModel.Text}");
+        sb.AppendLine($"Progress: Overall {_barOverall.Value:F1}% | Stage {_barStage.Value:F1}% | Chunks {_lblValChunks.Text} | Speed {_lblValSpeed.Text}");
+        var chartDiag = _charts.BuildDiagnosticsSummary();
+        if (!string.IsNullOrWhiteSpace(chartDiag))
+        {
+            sb.AppendLine();
+            sb.AppendLine(chartDiag);
+        }
+        sb.AppendLine();
+        sb.AppendLine("Recent Activity:");
+        foreach (var e in _activityFeed.RecentEntries(35))
+        {
+            var fix = string.IsNullOrEmpty(e.SuggestedFix) ? "" : $" [Fix: {e.SuggestedFix}]";
+            sb.AppendLine($"  [{e.Time}] [{e.Severity}] {e.Message}{fix}");
+        }
+        return sb.ToString();
     }
 
     private static string FormatBytes(long bytes) => bytes switch

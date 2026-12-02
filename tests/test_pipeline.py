@@ -573,6 +573,21 @@ class TestEndToEndMockedPipeline(unittest.TestCase):
         self.assertEqual(len(kb_evts), 1)
         self.assertIn("terms_added", kb_evts[0])
         self.assertIn("phrases_added", kb_evts[0])
+
+        # Verify Live Reading Pane `chunk_result` events + Wave Timeline `model` load_s events!
+        chunk_evts = [e for e in evts if e["type"] == "chunk_result"]
+        chunk_stages = {e["stage"] for e in chunk_evts}
+        for req_stage in ("T1", "T2", "Judge", "Editor"):
+            self.assertIn(req_stage, chunk_stages)
+        judge_chunk = next(e for e in chunk_evts if e["stage"] == "Judge")
+        self.assertTrue(judge_chunk["sentences"])
+        first_s = judge_chunk["sentences"][0]
+        self.assertTrue(first_s.get("jp") and first_s.get("t1") and first_s.get("t2") and first_s.get("final"))
+        self.assertTrue(first_s.get("choice"))
+
+        model_loads = [e for e in evts if e["type"] == "model" and e.get("action") == "load"]
+        self.assertTrue(model_loads)
+        self.assertTrue(all("load_s" in e for e in model_loads))
         self.assertIn("kb_terms_total", kb_evts[0])
         self.assertIn("kb_phrases_total", kb_evts[0])
 

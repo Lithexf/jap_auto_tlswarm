@@ -43,6 +43,51 @@ def snippet(text: str, limit: int = 160) -> str:
     return cleaned[: limit - 1].rstrip() + "…"
 
 
+def emit_chunk_result(
+    *,
+    chunk_id: int,
+    chunk_num: int,
+    total_chunks: int,
+    chapter: int,
+    stage: str,
+    sentences: list[dict],
+    tps: float = 0.0,
+    elapsed_s: float = 0.0,
+    flag_count: int = 0,
+) -> None:
+    """Emit a compact, capped chunk_result event at chunk boundaries for the UI Live Reading Pane."""
+    if not _enabled or not sentences:
+        return
+    compact_sents = []
+    for s in sentences[:20]:
+        row = {"sid": str(s.get("sid") or "")}
+        for k in ("jp", "t1", "t2", "t3", "final"):
+            v = s.get(k)
+            if v:
+                row[k] = snippet(str(v), 260)
+        if s.get("choice"):
+            row["choice"] = str(s["choice"])[:24]
+        fl = s.get("flags")
+        if fl:
+            row["flags"] = [snippet(str(x), 80) for x in list(fl)[:4]]
+        gl = s.get("glossary")
+        if gl:
+            row["glossary"] = [str(x)[:40] for x in list(gl)[:6]]
+        compact_sents.append(row)
+    emit(
+        "chunk_result",
+        chunk_id=chunk_id,
+        chunk_num=chunk_num,
+        total_chunks=total_chunks,
+        chapter=chapter,
+        stage=stage,
+        tps=round(tps, 1),
+        elapsed_s=round(elapsed_s, 1),
+        flag_count=int(flag_count),
+        sentences=compact_sents,
+    )
+
+
 def log_ui(logger: logging.Logger, ui_level: str, msg: str, *args) -> None:
     """Log to run.log / verbose CLI AND forward once to the desktop UI with a rich category level."""
     logger.info(msg, *args, extra={"ui_level": ui_level})

@@ -627,6 +627,35 @@ def run_translator(
                     events.log_ui(log, ui_lvl, "       %s: %s%s", t_tag, events.snippet(en_txt, 160), diff_note)
                 for bid, fl_msg in flags:
                     events.log_ui(log, "QA", "  [Flag block #%d] %s", bid, fl_msg)
+                if events.is_enabled():
+                    flag_by_bid: dict[int, list[str]] = {}
+                    for bid, fl_msg in flags:
+                        flag_by_bid.setdefault(bid, []).append(fl_msg)
+                    slot_key = t_tag.lower() if t_tag.lower() in ("t1", "t2", "t3") else "t1"
+                    sent_rows = []
+                    for p_num, b in enumerate(chunk_blocks, 1):
+                        gl_hits = [tm_i.en for tm_i in terms if tm_i.jp and tm_i.en and tm_i.jp in b.jp]
+                        row = {
+                            "sid": b.sent_id or f"L{p_num}",
+                            "jp": b.jp,
+                            slot_key: texts.get(b.id, ""),
+                            "flags": flag_by_bid.get(b.id, []),
+                            "glossary": gl_hits,
+                        }
+                        if prev_t1 and slot_key != "t1" and b.id in prev_t1:
+                            row["t1"] = prev_t1[b.id]
+                        sent_rows.append(row)
+                    events.emit_chunk_result(
+                        chunk_id=chunk.id,
+                        chunk_num=c_idx,
+                        total_chunks=len(chunks),
+                        chapter=chunk.chapter + 1,
+                        stage=t_tag,
+                        sentences=sent_rows,
+                        tps=tps,
+                        elapsed_s=elapsed,
+                        flag_count=len(flags),
+                    )
 
 
 def run_ensemble(

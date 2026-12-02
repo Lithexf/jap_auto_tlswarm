@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import logging
 import re
+import time
 from contextlib import contextmanager
 from typing import Iterator
 
@@ -76,6 +77,15 @@ def model_session(
         cur_res = getattr(client, "_jlt_resident", None)
         if cur_res == (target.tag, target.num_ctx):
             events.log_ui(log, "INFO", "Reusing resident model %s (num_ctx=%d) for %s — zero VRAM reload.", target.tag, target.num_ctx, role or target.alias)
+            events.emit(
+                "model",
+                action="load",
+                tag=target.tag,
+                role=role or target.alias,
+                load_s=0.0,
+                reused=True,
+                num_ctx=target.num_ctx,
+            )
             shutdown_guard.set_active(client, target.tag)
             return True, ""
         if cur_res is not None:
@@ -86,8 +96,10 @@ def model_session(
             setattr(client, "_jlt_resident", None)
 
         ensure_model_installed(client, target, auto_pull=auto_pull)
+        load_t0 = time.time()
         with status_spinner(f"Loading {target.tag} ({role or target.alias}, num_ctx={target.num_ctx})..."):
             client.load(target)
+        load_s = max(0.0, time.time() - load_t0)
         setattr(client, "_jlt_resident", (target.tag, target.num_ctx))
         shutdown_guard.set_active(client, target.tag)
         report = client.vram_report(target.tag)
@@ -95,12 +107,14 @@ def model_session(
             total_b, vram_b = report
             ratio = vram_b / total_b
             gb_tot, gb_vram = total_b / (1024 ** 3), vram_b / (1024 ** 3)
-            log.info("Loaded %s: %.2f / %.2f GiB in VRAM (%.1f%%)", target.tag, gb_vram, gb_tot, ratio * 100)
+            log.info("Loaded %s: %.2f / %.2f GiB in VRAM (%.1f%%) in %.1fs", target.tag, gb_vram, gb_tot, ratio * 100, load_s)
             events.emit(
                 "model",
                 action="load",
                 tag=target.tag,
                 role=role or target.alias,
+                load_s=round(load_s, 2),
+                reused=False,
                 vram_gb=round(gb_vram, 2),
                 total_gb=round(gb_tot, 2),
                 gpu_pct=round(ratio * 100.0, 1),
@@ -126,6 +140,16 @@ def model_session(
                 console.print(
                     f"[dim]Loaded {target.tag} · {gb_vram:.1f}/{gb_tot:.1f} GiB VRAM (100% GPU) · num_ctx={target.num_ctx}[/dim]"
                 )
+        else:
+            events.emit(
+                "model",
+                action="load",
+                tag=target.tag,
+                role=role or target.alias,
+                load_s=round(load_s, 2),
+                reused=False,
+                num_ctx=target.num_ctx,
+            )
         return True, ""
 
     try:
