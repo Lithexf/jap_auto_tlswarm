@@ -1740,6 +1740,223 @@ class TestEndToEndMockedPipeline(unittest.TestCase):
             self.assertEqual(active_series, "general")
             tm_conn.close()
 
+    def test_glossary_truncated_json_recovery_and_kinship_guard(self):
+        """Verify parse_json_loose salvages complete term objects on truncated JSON and strips -nee/-nii honorifics."""
+        from jlt.glossary import _EN_HONORIFIC_TAIL_RE, _JP_KINSHIP_SUFFIX_RE
+        from jlt.textutil import parse_json_loose
+
+        # Simulates qwen3.5:9b hitting num_predict mid-JSON-array (the exact error from logs)
+        truncated = (
+            '{\n  "terms": [\n'
+            '    {"jp": "炭鉱族", "en": "Dwarf", "kind": "creature", "gender": "n/a", "notes": ""},\n'
+            '    {"jp": "ミリス教徒", "en": "Milis Faithful", "kind": "title", "gender": "n/a", "notes": ""},\n'
+            '    {"jp": "クライブ", "en": "Clive", "kind": "person", "gender": "ma'
+        )
+        recovered = parse_json_loose(truncated)
+        self.assertEqual(len(recovered["terms"]), 2)
+        self.assertEqual(recovered["terms"][0]["jp"], "炭鉱族")
+        self.assertEqual(recovered["terms"][1]["en"], "Milis Faithful")
+
+        # Trailing comma repair
+        trailing = '{"terms": [{"jp": "クライブ", "en": "Clive",},]}'
+        self.assertEqual(parse_json_loose(trailing)["terms"][0]["en"], "Clive")
+
+        # Kinship & honorific suffix stripping
+        self.assertEqual(_EN_HONORIFIC_TAIL_RE.sub("", "Aisha-nee"), "Aisha")
+        self.assertEqual(_EN_HONORIFIC_TAIL_RE.sub("", "Rudeus-nii-san"), "Rudeus")
+        m = _JP_KINSHIP_SUFFIX_RE.match("アイシャ姉")
+        self.assertIsNotNone(m)
+        self.assertEqual(m.group(1), "アイシャ")
+
+    def test_audit_batch1_benchmark_selective_purge_edit_retry_and_qa_style(self):
+        """Regression tests for C2 (benchmark), C3 (selective T3 stale purge), H1 (edit retry), M3 (timeout=None), M4 (best_candidate style)."""
+        from jlt.benchmark import run_benchmark
+        from jlt.ollama_client import OllamaClient, OllamaError
+        from jlt.stages.edit import _edit_window
+        from jlt.stages.translate import run_translator
+        from jlt.tm import OfficialExample, OfficialTM
+
+        cfg = load_config("config.yaml")
+
+        # 1. C2: benchmark falls back to OfficialTM, strips [1] prefix on chat models, and doesn't reuse stale tokens on error
+        with tempfile.TemporaryDirectory() as td:
+            db_p = Path(td) / "tm.db"
+            with OfficialTM(db_p) as tm:
+                tm.upsert_pairs(
+                    [
+                        OfficialExample("静かな夜に冷たい風が窓を叩いた。", "A cold wind tapped the window on a quiet night.", "general"),
+                        OfficialExample("彼女はゆっくりと扉を開けて微笑んだ。", "She slowly opened the door and smiled.", "general"),
+                    ],
+                    source="test",
+                )
+            cfg.section("tm")["db_path"] = str(db_p)
+
+            class BenchFake(FakeOllama):
+                def __init__(self):
+                    super().__init__()
+                    self.calls = 0
+
+                def chat(self, spec, messages, **kw):
+                    self.calls += 1
+                    if self.calls == 2:
+                        raise OllamaError("simulated timeout")
+                    return ChatResult(text="[1] A cold wind tapped the window on a quiet night.", eval_tokens=12, eval_seconds=0.5)
+
+            res = run_benchmark(cfg=cfg, client=BenchFake(), corpus_path=None, model_aliases=["shisa8b"], limit=2)
+            self.assertEqual(res["outputs"]["shisa8b"][0], "A cold wind tapped the window on a quiet night.")
+            self.assertFalse(res["outputs"]["shisa8b"][0].startswith("[1]"))
+            self.assertTrue(res["outputs"]["shisa8b"][1].startswith("[ERROR:"))
+
+        # 2. C3: selective T3 skip must purge stale translations & flags from an earlier disputed pass
+        with tempfile.TemporaryDirectory() as td:
+            st = Store(Path(td) / "proj.db")
+            try:
+                blk = SBlock(1, 0, 0, "para", 0, "静かな朝だった。")
+                from jlt.store import Chunk
+
+                st.save_document(meta={"title": "T"}, chapter_titles=["Ch1"], blocks=[blk], chunks=[Chunk(1, 0, [1])])
+                # Seed identical clean T1 & T2 plus a stale Pass-1 T3 translation + flag
+                st.save_chunk_result(chunk_id=1, stage="translate", variant="fidelity", config_hash="h1", texts={1: "It was a quiet morning."}, block_ids=[1])
+                st.save_chunk_result(chunk_id=1, stage="translate", variant="literary", config_hash="h2", texts={1: "It was a quiet morning."}, block_ids=[1])
+                st.save_chunk_result(
+                    chunk_id=1, stage="translate", variant="balanced", config_hash="old_hash",
+                    texts={1: "STALE HALLUCINATED T3"}, flags=[(1, "balanced: stale flag")], block_ids=[1],
+                )
+                t3 = cfg.translator("balanced")
+                run_translator(
+                    cfg=cfg, store=st, client=FakeOllama(), translator=t3, glossary=Glossary(),
+                    force=True, translator_index=3,
+                )
+                self.assertEqual(st.translations("translate", "balanced"), {})
+                self.assertEqual(st.flags("translate"), [])
+            finally:
+                st.close()
+
+        # 3. H1: Editor retry in diff_only=False must replace misaligned Attempt 1 with clean Attempt 2
+        cfg_ed = load_config("config.yaml")
+        cfg_ed.section("editor")["diff_only"] = False
+        blks = [
+            SBlock(1, 0, 0, "para", 0, "最初の文です。", sent_id="c001.p0001.s1"),
+            SBlock(2, 0, 1, "para", 0, "二番目の文です。", sent_id="c001.p0002.s1"),
+            SBlock(3, 0, 2, "para", 0, "三番目の文です。", sent_id="c001.p0003.s1"),
+        ]
+        drafts = {
+            1: "The first sentence stood cleanly in the quiet room.",
+            2: "The second sentence followed closely behind it.",
+            3: "The third sentence closed out the opening scene.",
+        }
+
+        class EditRetryFake(FakeOllama):
+            def __init__(self):
+                super().__init__()
+                self.n = 0
+
+            def chat(self, spec, messages, **kw):
+                self.n += 1
+                if self.n == 1:
+                    # Misaligned Attempt 1 (dropped #3, shifted #2)
+                    return ChatResult(
+                        text="[1] WRONG SHIFTED ONE.\n[2] The third sentence closed out the opening scene.",
+                        eval_tokens=20, eval_seconds=0.2,
+                    )
+                return ChatResult(
+                    text=(
+                        "[1] The first sentence stood neatly in the quiet room.\n"
+                        "[2] The second sentence followed right behind it.\n"
+                        "[3] The third sentence closed out the opening scene smoothly."
+                    ),
+                    eval_tokens=30, eval_seconds=0.3,
+                )
+
+        edited, _fls, _, _ = _edit_window(
+            client=EditRetryFake(), spec=cfg_ed.model("gemma4_12b"), cfg=cfg_ed,
+            win_blocks=blks, drafts=drafts, terms=[], context=[],
+        )
+        self.assertIn("neatly", edited[1])
+        self.assertIn("right behind", edited[2])
+        self.assertIn("smoothly", edited[3])
+
+        # 4. M3: OllamaClient._request preserves explicit timeout=None / tuple timeout and closes pull stream
+        cli = OllamaClient(timeout=900)
+        seen_timeouts = []
+
+        class FakeResp:
+            status_code = 200
+            closed = False
+
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *a):
+                self.closed = True
+
+            def iter_lines(self):
+                yield b'{"status":"success"}'
+
+        def fake_req(method, url, json=None, timeout=None, stream=False):
+            seen_timeouts.append(timeout)
+            return FakeResp()
+
+        cli.session.request = fake_req  # type: ignore[method-assign]
+        cli.pull("qwen3.5:9b")
+        self.assertEqual(seen_timeouts, [(30.0, None)])
+
+        # 5. M4: qa.best_candidate penalizes leaked honorifics when style.honorifics == "drop"
+        jp_hon = "スバルは静かに微笑んだ。"
+        lbl, txt = qa.best_candidate(
+            jp_hon,
+            [("A", "Subaru-kun smiled quietly."), ("B", "Subaru smiled quietly.")],
+            style={"honorifics": "drop"},
+        )
+        self.assertEqual(lbl, "B")
+        self.assertEqual(txt, "Subaru smiled quietly.")
+
+    def test_audit_batch2_book_memory_speed_and_kb_batch_transaction(self):
+        """Regression tests for H3 (_book_memory_matches parity & speed), M1 (KB batch commit), and M2 (speaker lookup)."""
+        import time as _time
+        from jlt.knowledge import KnowledgeBase
+        from jlt.stages.common import infer_dialogue_speakers
+        from jlt.stages.judge import _book_memory_matches
+
+        # 1. H3: 4,000-sentence book memory lookup matches exact + fuzzy catchphrases identically and fast
+        prior = [(f"これはテスト用のダミー文章番号{i}であり物語の一部です。", f"Dummy line {i}.") for i in range(4000)]
+        prior[1500] = ("何でもは知らないわよ。知ってることだけ。", "I don't know everything. I only know what I know.")
+        prior[2500] = ("死に戻りの記憶が蘇った。", "Memories of Return by Death flooded back.")
+        exact_map = {jp: en for jp, en in prior}
+
+        chunk_blks = [
+            SBlock(5001, 5, 0, "para", 0, "死に戻りの記憶が蘇った。"),  # exact hit
+            SBlock(5002, 5, 1, "para", 0, "何でもは知らないわよ。知ってることだけ"),  # fuzzy hit (>=0.78)
+            SBlock(5003, 5, 2, "para", 0, "全く関係のない新しい風景が目の前に広がっていた。"),  # no hit
+        ]
+        t0 = _time.perf_counter()
+        hits = _book_memory_matches(chunk_blks, prior, limit=2, exact_map=exact_map)
+        dt = _time.perf_counter() - t0
+        self.assertEqual(len(hits), 2)
+        self.assertIn("Return by Death", hits[0][1])
+        self.assertIn("only know what I know", hits[1][1])
+        self.assertLess(dt, 0.25, f"_book_memory_matches took too long ({dt:.3f}s) on 4,000 prior pairs")
+
+        # 2. M2: binary-search infer_dialogue_speakers matches preceding narration & inline attribution cleanly
+        gl = Glossary([GlossaryTerm("羽川", "Hanekawa", kind="person", gender="female")])
+        blks = [SBlock(i, 0, i - 1, "para", 0, f"静かな廊下を歩いた{i}。") for i in range(1, 501)]
+        blks[498] = SBlock(499, 0, 498, "para", 0, "羽川は首を傾げながら尋ねた。")
+        blks[499] = SBlock(500, 0, 499, "para", 0, "「どうかしたの？」")
+        spks = infer_dialogue_speakers(blks, [499, 500], gl)
+        self.assertEqual(spks.get(500), "Hanekawa (female)")
+
+        # 3. M1: KnowledgeBase batch sync_from_yaml & learn_from_review_files preserve exact records in single transaction
+        with tempfile.TemporaryDirectory() as td:
+            kb_dir = Path(td) / "kb"
+            with KnowledgeBase(kb_dir) as kb:
+                with kb.conn:
+                    for i in range(50):
+                        kb.upsert_term(jp=f"キャラ{i}", en=f"Char{i}", kind="person", status="verified", verified_passes=3, commit=False)
+                kb.export_yaml()
+            with KnowledgeBase(kb_dir) as kb2:
+                kb2.sync_from_yaml()
+                self.assertEqual(kb2.summary()["terms_total"], 50)
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -9,3 +9,9 @@ logs/
 ui/*/bin/
 ui/*/obj/
 ui/dist/
+installer/stage/
+installer/.tools/
+installer/dist/
+installer/_pub_*/
+installer/*/bin/
+installer/*/obj/

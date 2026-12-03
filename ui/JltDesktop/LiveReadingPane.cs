@@ -179,6 +179,9 @@ internal sealed class LiveReadingPane : UserControl
     private readonly CheckBox _chkFollow = new();
     private readonly Label _lblInfo = new();
     private readonly DataGridView _grid = new();
+    private readonly Font _fontCell = new("Segoe UI", 8.5f);
+    private readonly Font _fontHeader = new("Segoe UI", 8.25f, FontStyle.Bold);
+    private readonly Font _fontBadge = new("Segoe UI", 8f, FontStyle.Bold);
 
     public LiveReadingPane()
     {
@@ -262,11 +265,11 @@ internal sealed class LiveReadingPane : UserControl
         _grid.BorderStyle = BorderStyle.FixedSingle;
         _grid.AutoSizeRowsMode = DataGridViewAutoSizeRowsMode.DisplayedCells;
         _grid.DefaultCellStyle.WrapMode = DataGridViewTriState.True;
-        _grid.DefaultCellStyle.Font = new Font("Segoe UI", 8.5f);
+        _grid.DefaultCellStyle.Font = _fontCell;
         _grid.DefaultCellStyle.SelectionBackColor = Color.FromArgb(234, 243, 255);
         _grid.DefaultCellStyle.SelectionForeColor = Color.FromArgb(20, 24, 30);
         _grid.ColumnHeadersDefaultCellStyle.BackColor = Color.FromArgb(245, 247, 250);
-        _grid.ColumnHeadersDefaultCellStyle.Font = new Font("Segoe UI", 8.25f, FontStyle.Bold);
+        _grid.ColumnHeadersDefaultCellStyle.Font = _fontHeader;
         _grid.EnableHeadersVisualStyles = false;
         typeof(Control).GetProperty("DoubleBuffered", BindingFlags.Instance | BindingFlags.NonPublic)?.SetValue(_grid, true);
 
@@ -455,7 +458,7 @@ internal sealed class LiveReadingPane : UserControl
         {
             var val = (e.Value?.ToString() ?? "").ToUpperInvariant();
             e.CellStyle.Alignment = DataGridViewContentAlignment.MiddleCenter;
-            e.CellStyle.Font = new Font("Segoe UI", 8f, FontStyle.Bold);
+            e.CellStyle.Font = _fontBadge;
             (e.CellStyle.BackColor, e.CellStyle.ForeColor) = val switch
             {
                 "AGREED" => (Color.FromArgb(232, 247, 236), Color.FromArgb(20, 112, 46)),
@@ -494,7 +497,13 @@ internal sealed class LiveReadingPane : UserControl
 
     protected override void Dispose(bool disposing)
     {
-        if (disposing) _refreshTimer.Dispose();
+        if (disposing)
+        {
+            _refreshTimer.Dispose();
+            _fontCell.Dispose();
+            _fontHeader.Dispose();
+            _fontBadge.Dispose();
+        }
         base.Dispose(disposing);
     }
 }

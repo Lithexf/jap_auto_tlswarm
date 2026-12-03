@@ -28,6 +28,17 @@ public sealed class SetupWizardForm : Form
     private bool _installRunning;
     private bool _installSucceeded;
 
+    // Cached GDI resources (disposed on FormClosed)
+    private readonly Font _fontBase = new("Segoe UI", 9.5f);
+    private readonly Font _fontBold = new("Segoe UI", 9.5f, FontStyle.Bold);
+    private readonly Font _fontHeaderTitle = new("Segoe UI", 13.5f, FontStyle.Bold);
+    private readonly Font _fontStepRegular = new("Segoe UI", 9f);
+    private readonly Font _fontStepBold = new("Segoe UI", 9f, FontStyle.Bold);
+    private readonly Font _fontMono = new("Consolas", 9f);
+    private readonly Font _fontFinish = new("Segoe UI", 12f, FontStyle.Bold);
+    private readonly Bitmap? _headerBitmap;
+    private readonly Icon? _ownedIcon;
+
     // Header
     private readonly Label _lblHeaderTitle;
     private readonly Label _lblHeaderSubtitle;
@@ -82,8 +93,10 @@ public sealed class SetupWizardForm : Form
         Size = new Size(780, 600);
         BackColor = BgWhite;
         ForeColor = TextDark;
-        Font = new Font("Segoe UI", 9.5f);
-        Icon = LoadEmbeddedIcon();
+        Font = _fontBase;
+        _ownedIcon = LoadEmbeddedIcon();
+        if (_ownedIcon is not null) Icon = _ownedIcon;
+        _headerBitmap = _ownedIcon?.ToBitmap();
 
         // ── Top White Header ──────────────────────────────────────────────────
         var header = new Panel
@@ -104,12 +117,12 @@ public sealed class SetupWizardForm : Form
             Size = new Size(42, 42),
             Location = new Point(20, 16),
             SizeMode = PictureBoxSizeMode.Zoom,
-            Image = Icon?.ToBitmap(),
+            Image = _headerBitmap,
         };
         _lblHeaderTitle = new Label
         {
             Text = "EnKami JP-EN Translator Setup",
-            Font = new Font("Segoe UI", 13.5f, FontStyle.Bold),
+            Font = _fontHeaderTitle,
             ForeColor = TextDark,
             AutoSize = true,
             Location = new Point(74, 13),
@@ -117,7 +130,7 @@ public sealed class SetupWizardForm : Form
         _lblHeaderSubtitle = new Label
         {
             Text = "Configure installation location, Python libraries, Ollama inference engine, and local AI models.",
-            Font = new Font("Segoe UI", 9f),
+            Font = _fontStepRegular,
             ForeColor = TextMuted,
             AutoSize = true,
             Location = new Point(75, 41),
@@ -145,7 +158,7 @@ public sealed class SetupWizardForm : Form
             {
                 Text = stepNames[i],
                 AutoSize = true,
-                Font = new Font("Segoe UI", 9f),
+                Font = _fontStepRegular,
                 ForeColor = TextMuted,
                 Margin = new Padding(0, 0, 6, 0),
             };
@@ -195,7 +208,7 @@ public sealed class SetupWizardForm : Form
             BackColor = AccentGreen,
             ForeColor = Color.White,
             FlatStyle = FlatStyle.Flat,
-            Font = new Font("Segoe UI", 9.5f, FontStyle.Bold),
+            Font = _fontBold,
             Anchor = AnchorStyles.Right | AnchorStyles.Top,
         };
         _btnNext.FlatAppearance.BorderColor = AccentGreenDark;
@@ -418,7 +431,7 @@ public sealed class SetupWizardForm : Form
         {
             Text = "Preparing installation...",
             Dock = DockStyle.Fill,
-            Font = new Font("Segoe UI", 9.5f, FontStyle.Bold),
+            Font = _fontBold,
             ForeColor = TextDark,
         };
         _progressBar = new ProgressBar
@@ -435,7 +448,7 @@ public sealed class SetupWizardForm : Form
             Multiline = true,
             ReadOnly = true,
             ScrollBars = ScrollBars.Vertical,
-            Font = new Font("Consolas", 9f),
+            Font = _fontMono,
             BackColor = BgSubtle,
             ForeColor = TextDark,
             BorderStyle = BorderStyle.FixedSingle,
@@ -462,7 +475,7 @@ public sealed class SetupWizardForm : Form
         _lblFinishHeadline = new Label
         {
             Text = "Setup Complete",
-            Font = new Font("Segoe UI", 12f, FontStyle.Bold),
+            Font = _fontFinish,
             ForeColor = AccentGreenDark,
             Dock = DockStyle.Fill,
         };
@@ -472,7 +485,7 @@ public sealed class SetupWizardForm : Form
             Multiline = true,
             ReadOnly = true,
             ScrollBars = ScrollBars.Vertical,
-            Font = new Font("Segoe UI", 9.5f),
+            Font = _fontBase,
             BackColor = BgSubtle,
             ForeColor = TextDark,
             BorderStyle = BorderStyle.FixedSingle,
@@ -516,6 +529,39 @@ public sealed class SetupWizardForm : Form
         {
             ShowStep(0);
             await RefreshEnvironmentAsync();
+        };
+        FormClosing += (_, e) =>
+        {
+            if (_installRunning)
+            {
+                var ans = MessageBox.Show(
+                    this,
+                    "Installation is currently in progress.\n\nCancel the running installation?",
+                    "Installation In Progress",
+                    MessageBoxButtons.YesNo,
+                    MessageBoxIcon.Warning);
+                e.Cancel = true;
+                if (ans == DialogResult.Yes)
+                {
+                    _cts?.Cancel();
+                    AppendLog("Cancellation requested by user...");
+                }
+            }
+        };
+        FormClosed += (_, _) =>
+        {
+            _cts?.Cancel();
+            _cts?.Dispose();
+            _cts = null;
+            _headerBitmap?.Dispose();
+            _ownedIcon?.Dispose();
+            _fontBase.Dispose();
+            _fontBold.Dispose();
+            _fontHeaderTitle.Dispose();
+            _fontStepRegular.Dispose();
+            _fontStepBold.Dispose();
+            _fontMono.Dispose();
+            _fontFinish.Dispose();
         };
     }
 
@@ -667,7 +713,7 @@ public sealed class SetupWizardForm : Form
         {
             bool active = i == step;
             bool done = i < step;
-            _stepLabels[i].Font = new Font("Segoe UI", 9f, active ? FontStyle.Bold : FontStyle.Regular);
+            _stepLabels[i].Font = active ? _fontStepBold : _fontStepRegular;
             _stepLabels[i].ForeColor = active ? TextDark : (done ? AccentGreenDark : TextMuted);
         }
 
@@ -811,9 +857,10 @@ public sealed class SetupWizardForm : Form
 
         void SetProgress(string taskLabel, int stepSubPct = 0)
         {
+            if (IsDisposed) return;
             if (InvokeRequired)
             {
-                BeginInvoke(() => SetProgress(taskLabel, stepSubPct));
+                try { BeginInvoke(() => SetProgress(taskLabel, stepSubPct)); } catch (ObjectDisposedException) { }
                 return;
             }
             _lblCurrentTask.Text = taskLabel;
@@ -893,9 +940,10 @@ public sealed class SetupWizardForm : Form
 
     private void AppendLog(string line)
     {
+        if (IsDisposed) return;
         if (InvokeRequired)
         {
-            BeginInvoke(() => AppendLog(line));
+            try { BeginInvoke(() => AppendLog(line)); } catch (ObjectDisposedException) { }
             return;
         }
         _txtLog.AppendText(line + Environment.NewLine);

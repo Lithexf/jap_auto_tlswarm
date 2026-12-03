@@ -593,14 +593,23 @@ def glossary_extract_messages(
     passage: str,
     style: dict,
     ruby_readings: dict[str, str] | None = None,
+    already_known: Sequence[str] = (),
 ) -> list[dict]:
     ruby_block = _ruby_hint_block(ruby_readings)
+    known_block = ""
+    if already_known:
+        known_block = (
+            "ALREADY IN GLOSSARY (DO NOT repeat these or simple kinship/honorific variants of them): "
+            + ", ".join(list(already_known)[:60])
+            + "\n\n"
+        )
     user = (
-        "List every proper noun and recurring special term in the passage below: character names (full names, given "
-        "names, surnames, nicknames), specific named places/schools, organisations, titles and ranks, magic/skills, "
-        "creatures and invented items. Use the Japanese exactly as written (without honorific suffixes). "
-        "Skip ALL pronouns and ordinary vocabulary.\n"
-        f"{_glossary_rules(style)}\n\n{ruby_block}PASSAGE:\n{passage}"
+        "List ONLY NEW proper nouns and recurring special terms in the passage below that are NOT already listed above: "
+        "character names (full names, given names, surnames, nicknames), specific named places/schools, organisations, "
+        "titles and ranks, magic/skills, creatures and invented items (max 20 most important new terms). "
+        "Use the Japanese exactly as written (without honorific/kinship suffixes). "
+        "Skip ALL pronouns, ordinary vocabulary, and any terms already in the glossary. Return compact single-line JSON.\n"
+        f"{_glossary_rules(style)}\n\n{known_block}{ruby_block}PASSAGE:\n{passage}"
     )
     return [{"role": "system", "content": GLOSSARY_SYSTEM}, {"role": "user", "content": user}]
 

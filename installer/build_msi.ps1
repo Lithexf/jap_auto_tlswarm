@@ -5,7 +5,8 @@ Stages ONLY the exact runtime files needed to run the application, builds both J
 EnKami_Setup_Wizard.exe (self-contained .NET 10 WinForms), generates clean white MSI artwork, and compiles the MSI via WiX 5.
 #>
 param(
-    [switch]$FrameworkDependent
+    [switch]$FrameworkDependent,
+    [switch]$KeepStage
 )
 
 $ErrorActionPreference = "Stop"
@@ -65,6 +66,13 @@ $g2.DrawString("JP -> EN Literary`nTranslator", $fontSub, $brushMuted, (New-Obje
 $g2.Dispose()
 $dialog.Save((Join-Path $WixDir "dialog.bmp"), [System.Drawing.Imaging.ImageFormat]::Bmp)
 $dialog.Dispose()
+$penGray.Dispose()
+$brushSide.Dispose()
+$fontTitle.Dispose()
+$fontSub.Dispose()
+$brushDark.Dispose()
+$brushMuted.Dispose()
+$sf.Dispose()
 if ($AppIcon) { $AppIcon.Dispose() }
 
 # 3. Clean & populate staging directory with ONLY exact runtime files
@@ -147,6 +155,10 @@ if (Test-Path $MsiOut) { Remove-Item $MsiOut -Force }
     -d "WixDir=$WixDir" `
     -o $MsiOut
 if ($LASTEXITCODE -ne 0) { throw "WiX MSI build failed with exit code $LASTEXITCODE" }
+
+if (-not $KeepStage -and (Test-Path $StageDir)) {
+    Remove-Item $StageDir -Recurse -Force
+}
 
 $MsiInfo = Get-Item $MsiOut
 $MsiMb = [math]::Round($MsiInfo.Length / 1MB, 1)

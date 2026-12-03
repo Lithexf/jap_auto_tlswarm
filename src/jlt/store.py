@@ -61,6 +61,7 @@ class Store:
         self._migrate()
         self.conn.commit()
         self._blocks: list[SBlock] | None = None
+        self._block_map: dict[int, SBlock] | None = None
 
     def _migrate(self) -> None:
         ch_cols = {r["name"] for r in self.conn.execute("PRAGMA table_info(chapters)")}
@@ -129,6 +130,7 @@ class Store:
             for k, v in {**meta, "ingested": "1"}.items():
                 self.conn.execute("INSERT OR REPLACE INTO meta(key, value) VALUES(?, ?)", (k, None if v is None else str(v)))
         self._blocks = None
+        self._block_map = None
 
     def save_document_preserving_progress(
         self,
@@ -310,7 +312,9 @@ class Store:
         return self._blocks
 
     def block_map(self) -> dict[int, SBlock]:
-        return {b.id: b for b in self.blocks()}
+        if self._block_map is None:
+            self._block_map = {b.id: b for b in self.blocks()}
+        return self._block_map
 
     def chunks(self) -> list[Chunk]:
         rows = self.conn.execute("SELECT * FROM chunks ORDER BY id")
@@ -327,8 +331,16 @@ class Store:
         self, *, chunk_id: int, stage: str, variant: str, config_hash: str, texts: dict[int, str],
         flags: Iterable[tuple[int, str]] = (), extra: dict[str, dict[int, str]] | None = None,
         model: str = "", seconds: float = 0.0, eval_tokens: int = 0, block_ids: Iterable[int] = (),
+        clear_missing_texts: bool = False,
     ) -> None:
         with self.conn:
+            if clear_missing_texts and block_ids:
+                stale_ids = [bid for bid in block_ids if bid not in texts]
+                if stale_ids:
+                    self.conn.executemany(
+                        "DELETE FROM translations WHERE block_id=? AND stage=? AND variant=?",
+                        [(bid, stage, variant) for bid in stale_ids],
+                    )
             self.conn.executemany(
                 "INSERT OR REPLACE INTO translations(block_id, stage, variant, text) VALUES(?,?,?,?)",
                 [(bid, stage, variant, t) for bid, t in texts.items()],

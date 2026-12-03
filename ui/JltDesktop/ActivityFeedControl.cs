@@ -31,6 +31,7 @@ internal sealed class ActivityFeedControl : UserControl
     private readonly Button _btnCopyDiag = new();
     private readonly Button _btnClear = new();
     private readonly Label _lblFixHint = new();
+    private readonly Font _fontList = new("Segoe UI", 8.5f);
     private bool _updatingCols;
 
     public event Func<string, Task>? OnPullModelRequested;
@@ -103,7 +104,7 @@ internal sealed class ActivityFeedControl : UserControl
         _lv.MultiSelect = false;
         _lv.GridLines = true;
         _lv.BackColor = Color.White;
-        _lv.Font = new Font("Segoe UI", 8.5f);
+        _lv.Font = _fontList;
         typeof(Control).GetProperty("DoubleBuffered", BindingFlags.Instance | BindingFlags.NonPublic)?.SetValue(_lv, true);
         _lv.Columns.Add("Time", 66);
         _lv.Columns.Add("Type", 78);
@@ -342,5 +343,11 @@ internal sealed class ActivityFeedControl : UserControl
         {
             _updatingCols = false;
         }
+    }
+
+    protected override void Dispose(bool disposing)
+    {
+        if (disposing) _fontList.Dispose();
+        base.Dispose(disposing);
     }
 }

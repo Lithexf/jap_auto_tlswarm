@@ -15,6 +15,7 @@ from .config import Config, ModelSpec
 log = logging.getLogger("jlt.ollama")
 
 _OOM_MARKERS = ("out of memory", "insufficient memory", "requires more system memory", "unable to allocate", "failed to allocate")
+_UNSET = object()
 
 
 class OllamaError(RuntimeError):
@@ -90,17 +91,19 @@ class OllamaClient:
         )
 
     # ── transport ─────────────────────────────────────────────────────────
-    def _request(self, method: str, path: str, payload: dict | None = None, *, timeout: float | None = None,
+    def _request(self, method: str, path: str, payload: dict | None = None, *, timeout: float | tuple | None | object = _UNSET,
                  retries: int | None = None, stream: bool = False) -> requests.Response:
         url = self.host + path
+        eff_timeout = self.timeout if timeout is _UNSET else timeout
         retries = self.max_retries if retries is None else retries
         last: Exception | None = None
         reason = ""
         for attempt in range(retries + 1):
             try:
-                resp = self.session.request(method, url, json=payload, timeout=timeout or self.timeout, stream=stream)
+                resp = self.session.request(method, url, json=payload, timeout=eff_timeout, stream=stream)
             except requests.Timeout as exc:
-                last, reason = exc, f"timeout after {timeout or self.timeout:.0f}s"
+                t_label = f"{eff_timeout:.0f}s" if isinstance(eff_timeout, (int, float)) else str(eff_timeout)
+                last, reason = exc, f"timeout after {t_label}"
             except requests.ConnectionError as exc:
                 last, reason = exc, f"cannot connect to Ollama at {self.host}"
             else:
@@ -145,15 +148,15 @@ class OllamaClient:
         return None
 
     def pull(self, tag: str, on_progress: Callable[[str, int, int], None] | None = None) -> None:
-        resp = self._request("POST", "/api/pull", {"model": tag, "stream": True}, timeout=None, retries=1, stream=True)
-        for line in resp.iter_lines():
-            if not line:
-                continue
-            data = json.loads(line)
-            if data.get("error"):
-                raise OllamaError(f"pull {tag}: {data['error']}")
-            if on_progress:
-                on_progress(data.get("status", ""), int(data.get("completed", 0) or 0), int(data.get("total", 0) or 0))
+        with self._request("POST", "/api/pull", {"model": tag, "stream": True}, timeout=(30.0, None), retries=1, stream=True) as resp:
+            for line in resp.iter_lines():
+                if not line:
+                    continue
+                data = json.loads(line)
+                if data.get("error"):
+                    raise OllamaError(f"pull {tag}: {data['error']}")
+                if on_progress:
+                    on_progress(data.get("status", ""), int(data.get("completed", 0) or 0), int(data.get("total", 0) or 0))
 
     # ── model lifecycle ───────────────────────────────────────────────────
     def _options(self, spec: ModelSpec, **extra) -> dict:

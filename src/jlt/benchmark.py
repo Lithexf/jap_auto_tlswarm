@@ -12,7 +12,7 @@ from .ollama_client import OllamaClient, OllamaError
 from .progress import StageTracker, console, print_summary_table
 from .prompts import translategemma_messages, translator_messages
 from .stages.common import model_session
-from .textutil import clean_model_output, collapse_paragraph, estimate_tokens, normalize_english, parse_tagged
+from .textutil import clean_model_output, collapse_paragraph, estimate_tokens, normalize_english, parse_numbered, parse_tagged
 
 
 def chrf_score(hypotheses: list[str], references: list[str], *, n_max: int = 6, beta: float = 2.0) -> float:
@@ -66,7 +66,7 @@ def run_benchmark(
     *,
     cfg: Config,
     client: OllamaClient,
-    corpus_path: Path,
+    corpus_path: Path | None = None,
     model_aliases: list[str],
     limit: int = 20,
     profile: str = "balanced",
@@ -74,9 +74,30 @@ def run_benchmark(
     report_path: Path | None = None,
 ) -> dict:
     """Benchmark multiple local models on the same JP/EN pairs (stage-major, zero VRAM thrash)."""
-    pairs = load_parallel_csv(corpus_path, limit=limit)
+    pairs: list[tuple[str, str]] = []
+    source_name = ""
+    if corpus_path is not None and corpus_path.suffix.lower() != ".db":
+        if not corpus_path.exists():
+            raise FileNotFoundError(f"Benchmark corpus not found: {corpus_path}")
+        pairs = load_parallel_csv(corpus_path, limit=limit)
+        source_name = corpus_path.name
+    else:
+        from .tm import OfficialTM
+
+        db_path = corpus_path if corpus_path is not None else cfg.resolve_path(
+            cfg.section("tm").get("db_path", "data/knowledge/official_tm.db")
+        )
+        if not db_path or not db_path.exists():
+            raise FileNotFoundError(
+                f"Benchmark corpus not found: {db_path}. Pass --corpus <file.csv> or build Official TM first."
+            )
+        with OfficialTM(db_path) as tm:
+            samples = tm.sample_pairs(limit=limit)
+        pairs = [(s.jp, s.en) for s in samples]
+        source_name = db_path.name
+
     if not pairs:
-        raise ValueError(f"No usable JP/EN pairs found in {corpus_path}")
+        raise ValueError(f"No usable JP/EN pairs found in {source_name}")
 
     jps = [p[0] for p in pairs]
     refs = [p[1] for p in pairs]
@@ -96,6 +117,8 @@ def run_benchmark(
             with StageTracker(f"Bench ({alias})", active.tag, len(pairs)) as bar:
                 for jp in jps:
                     t0 = time.time()
+                    sample_tokens = 0
+                    sample_eval_s = 0.0
                     item = [(1, "para", jp)]
                     if active.prompt_style == "translategemma":
                         msgs = translategemma_messages(style=cfg.style, terms=(), items=item)
@@ -105,19 +128,21 @@ def run_benchmark(
                         res = client.chat(active, msgs, temperature=temperature, num_predict=max(256, estimate_tokens(jp) * 3))
                         cleaned = clean_model_output(res.text)
                         if active.prompt_style != "translategemma":
-                            parsed = parse_tagged(cleaned, [1])
+                            parsed = parse_numbered(cleaned) or parse_tagged(cleaned, [1])
                             en = parsed.get(1) or collapse_paragraph(cleaned)
                         else:
                             en = collapse_paragraph(cleaned)
                         en = normalize_english(en)
-                        tot_tok += res.eval_tokens
-                        tot_eval_s += res.eval_seconds
+                        sample_tokens = res.eval_tokens
+                        sample_eval_s = res.eval_seconds
+                        tot_tok += sample_tokens
+                        tot_eval_s += sample_eval_s
                     except OllamaError as exc:
                         en = f"[ERROR: {exc}]"
                     tot_wall += time.time() - t0
                     flag_count += len(qa.check(jp, en, cfg=cfg.section("qa")))
                     hyps.append(en)
-                    bar.advance(1, eval_tokens=res.eval_tokens if "res" in locals() else 0, eval_seconds=res.eval_seconds if "res" in locals() else 0.0)
+                    bar.advance(1, eval_tokens=sample_tokens, eval_seconds=sample_eval_s)
 
         outputs[alias] = hyps
         score_val = chrf_score(hyps, refs)
@@ -135,11 +160,11 @@ def run_benchmark(
         [m["alias"], m["tag"], f"{m['chrf']:.2f}", f"{m['tps']:.1f} tok/s", f"{m['seconds']:.1f}s", str(m["flags"])]
         for m in sorted(metrics, key=lambda x: -x["chrf"])
     ]
-    print_summary_table(f"Benchmark ({len(pairs)} pairs from {corpus_path.name})", ["Alias", "Model", "chrF ↑", "Speed", "Wall", "QA Flags"], rows)
+    print_summary_table(f"Benchmark ({len(pairs)} pairs from {source_name})", ["Alias", "Model", "chrF ↑", "Speed", "Wall", "QA Flags"], rows)
 
     if report_path:
         lines = [
-            f"# Model Benchmark Report — {corpus_path.name} ({len(pairs)} samples)",
+            f"# Model Benchmark Report — {source_name} ({len(pairs)} samples)",
             "",
             "| Alias | Model | chrF | Speed | Wall | QA Flags |",
             "|---|---|---:|---:|---:|---:|",

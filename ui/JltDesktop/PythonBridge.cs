@@ -86,7 +86,9 @@ public sealed class PythonBridge : IDisposable
         {
             lock (_procLock)
             {
-                return _activeProc is { HasExited: false };
+                try { return _activeProc is { HasExited: false }; }
+                catch (ObjectDisposedException) { return false; }
+                catch (InvalidOperationException) { return false; }
             }
         }
     }
@@ -134,9 +136,11 @@ public sealed class PythonBridge : IDisposable
         }
 
         InspectSummary? result = null;
+        string? errorMsg = null;
         var psi = CreateStartInfo(args);
         using var proc = new Process { StartInfo = psi };
         proc.Start();
+        var stderrTask = proc.StandardError.ReadToEndAsync();
 
         while (await proc.StandardOutput.ReadLineAsync() is { } line)
         {
@@ -145,7 +149,12 @@ public sealed class PythonBridge : IDisposable
             {
                 using var doc = JsonDocument.Parse(line[EventPrefix.Length..]);
                 var root = doc.RootElement;
-                if (root.TryGetProperty("type", out var t) && t.GetString() == "inspect")
+                var evType = root.TryGetProperty("type", out var t) ? t.GetString() : null;
+                if (evType == "error" && root.TryGetProperty("msg", out var m))
+                {
+                    errorMsg = m.GetString();
+                }
+                else if (evType == "inspect")
                 {
                     var chList = new List<ChapterPreview>();
                     if (root.TryGetProperty("chapter_list", out var cl) && cl.ValueKind == JsonValueKind.Array)
@@ -173,7 +182,15 @@ public sealed class PythonBridge : IDisposable
             }
             catch { }
         }
+        var stderrText = await stderrTask;
         await proc.WaitForExitAsync();
+        if (result == null && (proc.ExitCode != 0 || !string.IsNullOrWhiteSpace(errorMsg)))
+        {
+            var detail = !string.IsNullOrWhiteSpace(errorMsg)
+                ? errorMsg
+                : (!string.IsNullOrWhiteSpace(stderrText) ? stderrText.Trim() : $"Inspect exited with code {proc.ExitCode}");
+            throw new InvalidOperationException(detail);
+        }
         return result;
     }
 
@@ -183,6 +200,7 @@ public sealed class PythonBridge : IDisposable
         var psi = CreateStartInfo(new[] { "-u", TranslateScript, "--json-events", "snapshots" });
         using var proc = new Process { StartInfo = psi };
         proc.Start();
+        var stderrTask = proc.StandardError.ReadToEndAsync();
 
         while (await proc.StandardOutput.ReadLineAsync() is { } line)
         {
@@ -244,6 +262,7 @@ public sealed class PythonBridge : IDisposable
             }
             catch { }
         }
+        await stderrTask;
         await proc.WaitForExitAsync();
         return items;
     }
@@ -251,9 +270,11 @@ public sealed class PythonBridge : IDisposable
     public async Task<SnapshotCreatedResult?> CreateSnapshotAsync(string projectOrSnapshotTarget)
     {
         SnapshotCreatedResult? result = null;
+        string? errorMsg = null;
         var psi = CreateStartInfo(new[] { "-u", TranslateScript, "--json-events", "snapshot", projectOrSnapshotTarget });
         using var proc = new Process { StartInfo = psi };
         proc.Start();
+        var stderrTask = proc.StandardError.ReadToEndAsync();
 
         while (await proc.StandardOutput.ReadLineAsync() is { } line)
         {
@@ -262,7 +283,12 @@ public sealed class PythonBridge : IDisposable
             {
                 using var doc = JsonDocument.Parse(line[EventPrefix.Length..]);
                 var root = doc.RootElement;
-                if (root.TryGetProperty("type", out var t) && t.GetString() == "snapshot_created")
+                var evType = root.TryGetProperty("type", out var t) ? t.GetString() : null;
+                if (evType == "error" && root.TryGetProperty("msg", out var m))
+                {
+                    errorMsg = m.GetString();
+                }
+                else if (evType == "snapshot_created")
                 {
                     result = new SnapshotCreatedResult(
                         SnapshotPath: root.TryGetProperty("snapshot_path", out var sp) ? sp.GetString() ?? "" : "",
@@ -275,7 +301,15 @@ public sealed class PythonBridge : IDisposable
             }
             catch { }
         }
+        var stderrText = await stderrTask;
         await proc.WaitForExitAsync();
+        if (result == null && (proc.ExitCode != 0 || !string.IsNullOrWhiteSpace(errorMsg)))
+        {
+            var detail = !string.IsNullOrWhiteSpace(errorMsg)
+                ? errorMsg
+                : (!string.IsNullOrWhiteSpace(stderrText) ? stderrText.Trim() : $"Snapshot export exited with code {proc.ExitCode}");
+            throw new InvalidOperationException(detail);
+        }
         return result;
     }
 
@@ -375,25 +409,31 @@ public sealed class PythonBridge : IDisposable
         };
         proc.Exited += (_, _) =>
         {
-            int code = -1;
-            try { code = proc.ExitCode; } catch { }
-            string? sfToClean = null;
-            lock (_procLock)
+            _ = Task.Run(() =>
             {
-                if (_activeProc == proc)
+                // Ensure BeginOutputReadLine/BeginErrorReadLine finish draining final @@JLT@@ lines before OnExited fires.
+                try { proc.WaitForExit(); } catch { }
+                int code = -1;
+                try { code = proc.ExitCode; } catch { }
+                string? sfToClean = null;
+                lock (_procLock)
                 {
-                    _activeProc = null;
-                    sfToClean = _activeStopFile;
-                    _activeStopFile = null;
+                    if (_activeProc == proc)
+                    {
+                        _activeProc = null;
+                        sfToClean = _activeStopFile;
+                        _activeStopFile = null;
+                    }
                 }
-            }
-            _isStopping = false;
-            _activeModelTag = null;
-            if (!string.IsNullOrEmpty(sfToClean))
-            {
-                try { if (File.Exists(sfToClean)) File.Delete(sfToClean); } catch { }
-            }
-            OnExited?.Invoke(code);
+                _isStopping = false;
+                _activeModelTag = null;
+                try { proc.Dispose(); } catch { }
+                if (!string.IsNullOrEmpty(sfToClean))
+                {
+                    try { if (File.Exists(sfToClean)) File.Delete(sfToClean); } catch { }
+                }
+                OnExited?.Invoke(code);
+            });
         };
 
         lock (_procLock)
@@ -487,14 +527,19 @@ public sealed class PythonBridge : IDisposable
         }
         var tagToUnload = _activeModelTag;
 
-        if (proc != null && !proc.HasExited)
+        if (proc != null)
         {
             try
             {
-                proc.Kill(entireProcessTree: true);
-                using var cts = new CancellationTokenSource(4000);
-                await proc.WaitForExitAsync(cts.Token);
+                if (!proc.HasExited)
+                {
+                    proc.Kill(entireProcessTree: true);
+                    using var cts = new CancellationTokenSource(4000);
+                    await proc.WaitForExitAsync(cts.Token);
+                }
             }
+            catch (ObjectDisposedException) { }
+            catch (InvalidOperationException) { }
             catch (Exception ex)
             {
                 OnLog?.Invoke("ERROR", $"Failed to kill process cleanly: {ex.Message}");
@@ -658,9 +703,16 @@ public sealed class PythonBridge : IDisposable
     {
         lock (_procLock)
         {
-            if (_activeProc is { HasExited: false })
+            if (_activeProc != null)
             {
-                try { _activeProc.Kill(entireProcessTree: true); } catch { }
+                try
+                {
+                    if (!_activeProc.HasExited)
+                        _activeProc.Kill(entireProcessTree: true);
+                }
+                catch { }
+                try { _activeProc.Dispose(); } catch { }
+                _activeProc = null;
             }
         }
     }

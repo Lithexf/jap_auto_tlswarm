@@ -359,12 +359,19 @@ def score(flags: Sequence[Flag]) -> int:
     return sum(SEVERITY.get(f.code, 5) for f in flags)
 
 
-def best_candidate(jp: str, candidates: Sequence[tuple[str, str]], *, kind: str = "para", terms: Sequence = (),
-                   cfg: dict | None = None) -> tuple[str, str]:
+def best_candidate(
+    jp: str,
+    candidates: Sequence[tuple[str, str]],
+    *,
+    kind: str = "para",
+    terms: Sequence = (),
+    cfg: dict | None = None,
+    style: dict | None = None,
+) -> tuple[str, str]:
     """Return (label, text) of the candidate with the fewest/least severe QA flags (ties: earliest)."""
     scored = []
     for idx, (label, text) in enumerate(candidates):
-        scored.append((score(check(jp, text, kind=kind, terms=terms, cfg=cfg)), idx, label, text))
+        scored.append((score(check(jp, text, kind=kind, terms=terms, cfg=cfg, style=style)), idx, label, text))
     scored.sort()
     _, _, label, text = scored[0]
     return label, text

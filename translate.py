@@ -199,7 +199,7 @@ def build_parser() -> argparse.ArgumentParser:
 
     # benchmark
     bm = sub.add_parser("benchmark", help="Score local models OR full pipeline (chrF, glossary hit, honorifics) on official pairs.")
-    bm.add_argument("--corpus", default="data/parallel_corpus/rezero_parallel_corpus_1.csv", help="Parallel CSV (Japanese,English,...)")
+    bm.add_argument("--corpus", default=None, help="Parallel CSV (Japanese,English,...); defaults to Official TM database if omitted")
     bm.add_argument("--models", default=None, help="Comma-separated model aliases or Ollama tags (default: enabled translators)")
     bm.add_argument("--limit", type=int, default=20, help="Number of paragraphs to evaluate")
     bm.add_argument("--profile", default="balanced", choices=["fidelity", "literary", "balanced"])
@@ -464,7 +464,7 @@ def main(argv: list[str] | None = None) -> int:
             run_benchmark(
                 cfg=cfg,
                 client=client,
-                corpus_path=Path(args.corpus),
+                corpus_path=Path(args.corpus) if args.corpus else None,
                 model_aliases=aliases,
                 limit=args.limit,
                 profile=args.profile,

@@ -39,7 +39,11 @@ _HONORIFIC_RE = re.compile(
 )
 _BRACKET_TERM_RE = re.compile(r"『([^『』\n]{2,18})』|《([^《》\n]{2,18})》")
 
-_EN_HONORIFIC_TAIL_RE = re.compile(r"(?:-(?:san|kun|chan|sama|dono|senpai|tan|chin))+$", re.I)
+_EN_HONORIFIC_TAIL_RE = re.compile(
+    r"(?:-(?:san|kun|chan|sama|dono|senpai|sensei|tan|chin|nee-?san|nii-?san|nee-?chan|nii-?chan|nee|nii))+$",
+    re.I,
+)
+_JP_KINSHIP_SUFFIX_RE = re.compile(r"^(.{2,10})(?:姉|兄|姉さん|兄さん|姉ちゃん|兄ちゃん|お姉ちゃん|お兄ちゃん)$")
 
 _STOP_TERMS = {
     "それ", "これ", "あれ", "どれ", "ここ", "そこ", "あそこ", "みんな", "あなた", "わたし", "おれ", "ぼく",
@@ -339,7 +343,7 @@ def build_glossary(
         for r_jp in ruby_readings:
             if r_jp in seen_c or r_jp in glossary.terms or r_jp in _STOP_TERMS or len(r_jp) < 2:
                 continue
-            r_cnt = _count_occurrences(blocks, r_jp)
+            r_cnt = full_jp.count(r_jp)
             if r_cnt >= eff_min_occ:
                 snip = ""
                 for b in blocks:
@@ -397,10 +401,14 @@ def build_glossary(
                 continue
             if has_japanese(en) or (len(jp) == 1 and _KANA1_RE.match(jp)):
                 continue
+            # Skip redundant kinship-suffixed duplicates (e.g. アイシャ姉) when base person (アイシャ) is already locked!
+            km = _JP_KINSHIP_SUFFIX_RE.match(jp)
+            if km and km.group(1) in glossary.terms and glossary.terms[km.group(1)].locked:
+                continue
             # Reject ordinary Japanese pronouns & common nouns/phrases detected by offline SudachiPy dictionary!
             if jp_dict.is_common_word(jp, ruby_readings=ruby_readings):
                 continue
-            cnt = _count_occurrences(blocks, jp)
+            cnt = full_jp.count(jp)
             if cnt < 1:
                 continue
             # Deterministic Hepburn guardrail: if author EPUB <ruby> gave an exact single-word reading for a person,
@@ -450,7 +458,7 @@ def build_glossary(
                 glossary_classify_messages(batch, cfg.style, ruby_readings=reading_hints),
                 temperature=0.1,
                 fmt=GLOSSARY_SCHEMA,
-                num_predict=1536,
+                num_predict=2048,
             )
             data = parse_json_loose(res.text)
             added = ingest_items(data.get("terms") or [], "regex+llm")
@@ -490,29 +498,32 @@ def build_glossary(
             budget.check("Glossary Mining")
         t0 = time.time()
         p_rubies = {k: v for k, v in reading_hints.items() if k in passage} if reading_hints else None
+        p_known = [t.jp for t in glossary.match_text(passage, limit=50)]
         try:
             res = client.chat(
                 spec,
-                glossary_extract_messages(passage, cfg.style, ruby_readings=p_rubies),
+                glossary_extract_messages(passage, cfg.style, ruby_readings=p_rubies, already_known=p_known),
                 temperature=0.1,
                 fmt=GLOSSARY_SCHEMA,
-                num_predict=1024,
+                num_predict=2048,
             )
             data = parse_json_loose(res.text)
             added = ingest_items(data.get("terms") or [], "llm")
             glossary.save_yaml(glossary_path)
             dt = time.time() - t0
+            trunc_note = " [recovered partial JSON]" if res.done_reason == "length" else ""
             preview = ", ".join(f"{t.jp}->{t.en} ({t.kind})" for t in added[:6])
             if len(added) > 6:
                 preview += f", +{len(added) - 6} more"
             events.log_ui(
                 log,
                 "GLOSSARY",
-                "Extract passage %d/%d (%.1fs): +%d term(s)%s",
+                "Extract passage %d/%d (%.1fs): +%d term(s)%s%s",
                 p_idx,
                 len(passages),
                 dt,
                 len(added),
+                trunc_note,
                 f" — {preview}" if preview else "",
             )
             if added:
@@ -532,7 +543,7 @@ def build_glossary(
 
     # Refresh counts; preserve all locked terms and keep up to max_terms highest-frequency mined terms.
     for t in glossary.terms.values():
-        t.count = _count_occurrences(blocks, t.jp)
+        t.count = full_jp.count(t.jp)
     ordered = glossary.all()
     locked_terms = [t for t in ordered if t.locked]
     min_keep_occ = 1 if total_jp_chars < 4000 else max(1, min_occ - 1)

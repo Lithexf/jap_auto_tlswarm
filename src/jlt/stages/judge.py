@@ -123,6 +123,7 @@ def _book_memory_matches(
     prior_pairs: list[tuple[str, str]],
     *,
     limit: int = 2,
+    exact_map: dict[str, str] | None = None,
 ) -> list[tuple[str, str]]:
     """Find up to `limit` earlier finalized lines in THIS SAME BOOK matching recurring catchphrases/chants."""
     if not prior_pairs or limit <= 0:
@@ -131,16 +132,28 @@ def _book_memory_matches(
     seen_jp: set[str] = set()
     for b in chunk_blocks:
         jp = (b.jp or "").strip()
-        if len(jp) < 6 or len(jp) > 70 or jp in seen_jp:
+        jlen = len(jp)
+        if jlen < 6 or jlen > 70 or jp in seen_jp:
+            continue
+        if exact_map is not None and jp in exact_map:
+            seen_jp.add(jp)
+            hits.append((jp, exact_map[jp]))
+            if len(hits) >= limit:
+                break
             continue
         best: tuple[float, str, str] | None = None
+        max_diff = max(6, int(jlen * 0.30))
+        sm = difflib.SequenceMatcher(None, "", jp, autojunk=False)
         for p_jp, p_en in prior_pairs:
             if p_jp == jp:
                 best = (1.0, p_jp, p_en)
                 break
-            if abs(len(p_jp) - len(jp)) > max(6, int(len(jp) * 0.30)):
+            if abs(len(p_jp) - jlen) > max_diff:
                 continue
-            sc = difflib.SequenceMatcher(None, jp, p_jp, autojunk=False).ratio()
+            sm.set_seq1(p_jp)
+            if sm.real_quick_ratio() < 0.78 or sm.quick_ratio() < 0.78:
+                continue
+            sc = sm.ratio()
             if sc >= 0.78 and (best is None or sc > best[0]):
                 best = (sc, p_jp, p_en)
         if best is not None and best[1] not in seen_jp:
@@ -274,6 +287,7 @@ def _judge_chunk(
     total_tokens = 0
     total_eval_s = 0.0
     parsed_by_bid: dict[int, dict] = {}
+    jp_salvage_by_bid: dict[int, dict] = {}
 
     if llm_items:
         translators_legend = [(ltr, prof) for ltr, _ti, _nm, prof, _ in ordered_maps]
@@ -338,6 +352,8 @@ def _judge_chunk(
                     fin = normalize_english(collapse_paragraph(str(row.get("final") or row.get("text") or "")))
                     if fin and not has_japanese(fin):
                         parsed_by_bid.setdefault(blk.id, {**row, "final": fin})
+                    elif fin:
+                        jp_salvage_by_bid.setdefault(blk.id, {**row, "final": fin})
                 if len(parsed_by_bid) == len(llm_items):
                     break
                 hint = f"only got {len(parsed_by_bid)}/{len(llm_items)} valid sentences"
@@ -353,6 +369,9 @@ def _judge_chunk(
             except ValueError as exc:
                 hint = "invalid JSON"
                 log.warning("[Judge] Chunk %d JSON parse failed (attempt %d): %s", chunk_num, attempt + 1, exc)
+
+        for bid_s, row_s in jp_salvage_by_bid.items():
+            parsed_by_bid.setdefault(bid_s, row_s)
 
     finals: dict[int, str] = {}
     issues: dict[int, str] = {}
@@ -426,7 +445,9 @@ def _judge_chunk(
                     chosen = cand_final
 
         if not chosen:
-            best_letter, best_text = qa.best_candidate(b.jp, cands_pairs, kind=b.kind, terms=para_terms, cfg=qa_cfg)
+            best_letter, best_text = qa.best_candidate(
+                b.jp, cands_pairs, kind=b.kind, terms=para_terms, cfg=qa_cfg, style=cfg.style
+            )
             chosen = best_text
             choice_val = "FALLBACK"
             flags.append((b.id, f"judge-fallback: used candidate [{best_letter}]"))
@@ -642,6 +663,9 @@ def run_judge(
         for b in blocks
         if b.id in existing and b.kind != "scene_break" and 6 <= len(b.jp.strip()) <= 70 and existing[b.id].strip()
     ]
+    book_mem_exact: dict[str, str] = {}
+    for p_jp, p_en in book_mem_pairs:
+        book_mem_exact.setdefault(p_jp, p_en)
 
     primary = cfg.model(jcfg["model"])
     fallback = cfg.model(jcfg["fallback_model"]) if jcfg.get("fallback_model") else None
@@ -669,7 +693,7 @@ def run_judge(
                     max_chars=ctx_max_chars,
                     chapter_title=ch_titles.get(chunk.chapter),
                 )
-                c_book_mem = _book_memory_matches(chunk_blocks, book_mem_pairs, limit=2)
+                c_book_mem = _book_memory_matches(chunk_blocks, book_mem_pairs, limit=2, exact_map=book_mem_exact)
                 c_speakers = infer_dialogue_speakers(blocks, chunk.block_ids, glossary)
 
                 finals, issues, choices, flags, eval_tokens, eval_s = _judge_chunk(
@@ -709,8 +733,10 @@ def run_judge(
                 existing.update(finals)
                 for b in chunk_blocks:
                     fin_en = (finals.get(b.id) or "").strip()
-                    if fin_en and 6 <= len(b.jp.strip()) <= 70 and choices.get(b.id) != "FALLBACK":
-                        book_mem_pairs.append((b.jp.strip(), fin_en))
+                    b_jp = b.jp.strip()
+                    if fin_en and 6 <= len(b_jp) <= 70 and choices.get(b.id) != "FALLBACK":
+                        book_mem_pairs.append((b_jp, fin_en))
+                        book_mem_exact.setdefault(b_jp, fin_en)
                 bar.advance(1, eval_tokens=eval_tokens, eval_seconds=eval_s)
                 if events.is_enabled():
                     flag_by_bid: dict[int, list[str]] = {}

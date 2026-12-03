@@ -215,17 +215,65 @@ def split_plain(text: str) -> list[str]:
     return [b for b in blocks if b]
 
 
+def _salvage_truncated_json_array(text: str) -> dict | None:
+    """Recover complete JSON objects from a truncated `{"terms": [{...}, ...` or `{"sentences": [...]}` response."""
+    m = re.search(r'"(terms|sentences|paragraphs)"\s*:\s*\[', text)
+    if not m:
+        return None
+    key = m.group(1)
+    pos = m.end()
+    dec = json.JSONDecoder()
+    items: list[dict] = []
+    n = len(text)
+    while pos < n:
+        while pos < n and text[pos] in " \t\r\n,":
+            pos += 1
+        if pos >= n or text[pos] == "]":
+            break
+        if text[pos] != "{":
+            nxt = text.find("{", pos)
+            if nxt == -1:
+                break
+            pos = nxt
+        try:
+            obj, end_pos = dec.raw_decode(text, pos)
+            if isinstance(obj, dict):
+                items.append(obj)
+            pos = end_pos
+        except json.JSONDecodeError:
+            # Hit truncated final object — keep everything cleanly decoded before it.
+            break
+    return {key: items} if items else None
+
+
 def parse_json_loose(text: str):
-    """Parse JSON from a model response that may contain code fences or stray prose."""
+    """Parse JSON from a model response that may contain code fences, trailing commas, or truncation."""
     text = _THINK_RE.sub("", text or "").strip()
     text = re.sub(r"^```(?:json)?\s*|\s*```$", "", text, flags=re.I)
     try:
         return json.loads(text)
     except json.JSONDecodeError:
-        start, end = text.find("{"), text.rfind("}")
-        if start == -1 or end <= start:
-            raise
-        return json.loads(text[start:end + 1])
+        pass
+
+    # Strip trailing commas before '}' or ']' (very common LLM JSON glitch)
+    cleaned = re.sub(r",\s*([}\]])", r"\1", text)
+    try:
+        return json.loads(cleaned)
+    except json.JSONDecodeError:
+        pass
+
+    start, end = cleaned.find("{"), cleaned.rfind("}")
+    if start != -1 and end > start:
+        try:
+            return json.loads(cleaned[start : end + 1])
+        except json.JSONDecodeError:
+            pass
+
+    # Last resort: salvage every complete item from a truncated JSON array (e.g. hit num_predict mid-object)
+    salvaged = _salvage_truncated_json_array(cleaned)
+    if salvaged is not None:
+        return salvaged
+    raise json.JSONDecodeError("Could not parse JSON object from model output", text, 0)
 
 
 # ── English normalisation and typography ──────────────────────────────────────

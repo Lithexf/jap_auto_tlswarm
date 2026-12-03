@@ -531,8 +531,11 @@ public sealed class SetupEngine
             using var proc = Process.Start(psi);
             if (proc is null) return (-1, "");
             var stdoutTask = proc.StandardOutput.ReadToEndAsync(ct);
-            await proc.WaitForExitAsync(ct);
-            return (proc.ExitCode, await stdoutTask);
+            var stderrTask = proc.StandardError.ReadToEndAsync(ct);
+            await Task.WhenAll(stdoutTask, stderrTask, proc.WaitForExitAsync(ct));
+            var stdout = await stdoutTask;
+            var stderr = await stderrTask;
+            return (proc.ExitCode, !string.IsNullOrWhiteSpace(stdout) ? stdout : stderr);
         }
         catch
         {

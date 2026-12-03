@@ -459,7 +459,8 @@ def run_translator(
                     model=translator.model.tag,
                     seconds=0.0,
                     eval_tokens=0,
-                    block_ids=(),
+                    block_ids=c.block_ids,
+                    clear_missing_texts=True,
                 )
                 continue
         pending.append(c)

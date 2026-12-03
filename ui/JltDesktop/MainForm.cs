@@ -381,6 +381,10 @@ public sealed class MainForm : Form
     private string? _sessionLogPath;
     private StreamWriter? _sessionLogWriter;
     private StreamWriter? _latestLogWriter;
+    private string? _sessionTelemetryPath;
+    private StreamWriter? _sessionTelemetryWriter;
+    private StreamWriter? _latestTelemetryWriter;
+    private DateTime _lastHwTelemetryWriteUtc = DateTime.MinValue;
     private readonly object _logFileLock = new();
     private string? _selectedFile;
     private string? _selectedSnapshotPath;
@@ -428,6 +432,7 @@ public sealed class MainForm : Form
 
     // Live job timing state
     private bool _jobActive;
+    private bool _sawDoneEvent;
     private DateTime? _jobStartedUtc;
     private DateTime? _stageStartedUtc;
     private double? _lastInspectEstSec;
@@ -546,9 +551,21 @@ public sealed class MainForm : Form
         _logsDir = Path.Combine(repoRoot, "logs");
         if (enableFileLogging)
             InitSessionLogFiles();
-        _bridge.OnEvent += evt => BeginInvoke(() => HandleEvent(evt));
-        _bridge.OnLog += (lvl, msg) => BeginInvoke(() => AppendLog(lvl, msg));
-        _bridge.OnExited += code => BeginInvoke(() => HandleProcessExited(code));
+        _bridge.OnEvent += evt =>
+        {
+            if (!IsDisposed && IsHandleCreated)
+                try { BeginInvoke(() => HandleEvent(evt)); } catch (ObjectDisposedException) { }
+        };
+        _bridge.OnLog += (lvl, msg) =>
+        {
+            if (!IsDisposed && IsHandleCreated)
+                try { BeginInvoke(() => AppendLog(lvl, msg)); } catch (ObjectDisposedException) { }
+        };
+        _bridge.OnExited += code =>
+        {
+            if (!IsDisposed && IsHandleCreated)
+                try { BeginInvoke(() => HandleProcessExited(code)); } catch (ObjectDisposedException) { }
+        };
 
         AutoScaleMode = AutoScaleMode.Dpi;
         DoubleBuffered = true;
@@ -559,8 +576,9 @@ public sealed class MainForm : Form
         var wa = Screen.FromPoint(Cursor.Position).WorkingArea;
         int minW = Math.Min(780, Math.Max(640, wa.Width - 20));
         int minH = Math.Min(580, Math.Max(500, wa.Height - 20));
-        int initW = Math.Min(1100, Math.Max(minW, wa.Width - 40));
-        int initH = Math.Min(820, Math.Max(minH, wa.Height - 40));
+        // Default wide enough so settings fit cleanly in 2 rows and tall enough so zero scrolling is needed.
+        int initW = Math.Min(wa.Width - 24, Math.Max(minW, 1240));
+        int initH = Math.Min(wa.Height - 24, Math.Max(minH, 960));
         MinimumSize = new Size(minW, minH);
         Size = new Size(initW, initH);
 
@@ -602,6 +620,7 @@ public sealed class MainForm : Form
 
         Shown += async (_, _) =>
         {
+            AutoFitWindowToAvoidScrolling();
             OnFormResized();
             if (enableFileLogging)
             {
@@ -664,6 +683,8 @@ public sealed class MainForm : Form
             var stamp = DateTime.Now.ToString("yyyyMMdd_HHmmss");
             _sessionLogPath = Path.Combine(_logsDir, $"gui_{stamp}.log");
             var latestPath = Path.Combine(_logsDir, "latest_gui.log");
+            _sessionTelemetryPath = Path.Combine(_logsDir, $"telemetry_{stamp}.jsonl");
+            var latestTelemetryPath = Path.Combine(_logsDir, "latest_telemetry.jsonl");
 
             var utf8 = new System.Text.UTF8Encoding(encoderShouldEmitUTF8Identifier: false);
             _sessionLogWriter = new StreamWriter(
@@ -672,13 +693,24 @@ public sealed class MainForm : Form
             _latestLogWriter = new StreamWriter(
                 new FileStream(latestPath, FileMode.Create, FileAccess.Write, FileShare.ReadWrite), utf8)
             { AutoFlush = true };
+            _sessionTelemetryWriter = new StreamWriter(
+                new FileStream(_sessionTelemetryPath, FileMode.Create, FileAccess.Write, FileShare.ReadWrite), utf8)
+            { AutoFlush = true };
+            _latestTelemetryWriter = new StreamWriter(
+                new FileStream(latestTelemetryPath, FileMode.Create, FileAccess.Write, FileShare.ReadWrite), utf8)
+            { AutoFlush = true };
 
             var header = $"=== JP-EN Book Translator GUI Session started {DateTime.Now:yyyy-MM-dd HH:mm:ss} ===";
             _sessionLogWriter.WriteLine(header);
             _latestLogWriter.WriteLine(header);
+            WriteTelemetryRecord("session_start", new { os = Environment.OSVersion.ToString(), dotnet = Environment.Version.ToString() });
 
-            // Keep the 30 most recent GUI session logs so logs/ stays tidy.
+            // Keep the 30 most recent GUI session logs & telemetry streams so logs/ stays tidy.
             foreach (var old in Directory.GetFiles(_logsDir, "gui_*.log").OrderByDescending(f => f).Skip(30))
+            {
+                try { File.Delete(old); } catch { }
+            }
+            foreach (var old in Directory.GetFiles(_logsDir, "telemetry_*.jsonl").OrderByDescending(f => f).Skip(30))
             {
                 try { File.Delete(old); } catch { }
             }
@@ -692,9 +724,34 @@ public sealed class MainForm : Form
         {
             try { _sessionLogWriter?.Dispose(); } catch { }
             try { _latestLogWriter?.Dispose(); } catch { }
+            try { _sessionTelemetryWriter?.Dispose(); } catch { }
+            try { _latestTelemetryWriter?.Dispose(); } catch { }
             _sessionLogWriter = null;
             _latestLogWriter = null;
+            _sessionTelemetryWriter = null;
+            _latestTelemetryWriter = null;
         }
+    }
+
+    private void WriteTelemetryRecord(string kind, object data)
+    {
+        if (_sessionTelemetryWriter == null && _latestTelemetryWriter == null) return;
+        try
+        {
+            var payload = new Dictionary<string, object?>
+            {
+                ["ts"] = DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss.fff"),
+                ["kind"] = kind,
+                ["data"] = data,
+            };
+            var json = JsonSerializer.Serialize(payload);
+            lock (_logFileLock)
+            {
+                try { _sessionTelemetryWriter?.WriteLine(json); } catch { }
+                try { _latestTelemetryWriter?.WriteLine(json); } catch { }
+            }
+        }
+        catch { }
     }
 
     private void WriteLogToFiles(string fullTimestamp, string normLevel, string message)
@@ -709,6 +766,51 @@ public sealed class MainForm : Form
     }
 
     private int S(int px96) => (int)Math.Round(px96 * (DeviceDpi / 96.0));
+
+    /// <summary>
+    /// Automatically grows the window on first launch so all 6 sections (Load, Settings, Progress, Instruments,
+    /// Workspace Tabs, and Output Files) fit cleanly with zero vertical scrolling whenever the screen allows it.
+    /// </summary>
+    private void AutoFitWindowToAvoidScrolling()
+    {
+        if (IsDisposed || WindowState != FormWindowState.Normal || _container == null) return;
+        try
+        {
+            var wa = Screen.FromControl(this).WorkingArea;
+            int chromeW = Width - ClientSize.Width;
+            int chromeH = Height - ClientSize.Height;
+
+            // Measure natural height of all top groups at the target desktop width.
+            int targetW = Math.Min(wa.Width - 20, Math.Max(Width, S(1240)));
+            int clientW = Math.Max(300, targetW - chromeW);
+            int contentW = Math.Max(300, clientW - _container.Padding.Horizontal);
+            int groupInnerW = Math.Max(260, contentW - S(18));
+            int gbHeader = TextRenderer.MeasureText("Ag", _fontNormal).Height + S(5);
+            int lineH = TextRenderer.MeasureText("Ag", _fontNormal).Height;
+            int monoH = TextRenderer.MeasureText("Ag", _fontMono).Height;
+            int barH = Math.Max(S(18), lineH + 1);
+
+            int topBarH = Math.Max(S(26), MeasureFlowHeight(_topRightFlow, Math.Max(180, contentW - (_lblOllamaStatus.PreferredWidth + S(10)))) + S(2));
+            int loadH = gbHeader + S(38) + S(26) + S(10);
+            int settingsH = gbHeader + MeasureFlowHeight(_settingsFlow, groupInnerW) + MeasureFlowHeight(_actionFlow, groupInnerW) + S(12);
+            int progressH = gbHeader + S(44) + (lineH + S(2)) + (barH + S(4)) * 2 + S(6);
+            int instrumentsH = gbHeader + S(50) + (monoH + S(4)) + (lineH + barH + S(4)) + S(10);
+
+            int naturalTopH = topBarH + loadH + settingsH + progressH + instrumentsH;
+            int desiredBottomH = S(350); // Generous room for Workspace Tabs (~205px) + Output Files (~140px)
+            int neededClientH = naturalTopH + desiredBottomH + _container.Padding.Vertical;
+            int targetH = Math.Min(wa.Height - 20, Math.Max(MinimumSize.Height, neededClientH + chromeH));
+
+            if (targetW != Width || targetH != Height)
+            {
+                Size = new Size(targetW, targetH);
+                Location = new Point(
+                    wa.Left + Math.Max(0, (wa.Width - Width) / 2),
+                    wa.Top + Math.Max(0, (wa.Height - Height) / 2));
+            }
+        }
+        catch { }
+    }
 
     private void OnFormResized()
     {
@@ -1193,7 +1295,7 @@ public sealed class MainForm : Form
 
     private Control BuildSettingsGroup()
     {
-        var box = new GroupBox { Text = "2. Settings & Actions", Height = 92, Padding = new Padding(8, 2, 8, 5) };
+        var box = new GroupBox { Text = "2. Settings && Actions", Height = 92, Padding = new Padding(8, 2, 8, 5) };
 
         _settingsFlow = new FlowLayoutPanel
         {
@@ -1491,7 +1593,7 @@ public sealed class MainForm : Form
 
     private Control BuildInstrumentsGroup()
     {
-        var box = new GroupBox { Text = "4. Instruments & System Monitor", Height = 128, Padding = new Padding(8, 2, 8, 5) };
+        var box = new GroupBox { Text = "4. Instruments && System Monitor", Height = 128, Padding = new Padding(8, 2, 8, 5) };
 
         // Row 1: 6-column classic readout instrument panel
         _instrumentGrid = new TableLayoutPanel
@@ -1603,7 +1705,7 @@ public sealed class MainForm : Form
 
     private Control BuildLogsGroup()
     {
-        var box = new GroupBox { Text = "5. Activity, Live Reading Pane & Telemetry", Dock = DockStyle.Fill, Padding = new Padding(8, 2, 8, 5) };
+        var box = new GroupBox { Text = "5. Activity, Live Reading Pane && Telemetry", Dock = DockStyle.Fill, Padding = new Padding(8, 2, 8, 5) };
 
         _tabWorkspace.Dock = DockStyle.Fill;
         _tabWorkspace.Font = _fontNormal;
@@ -1623,10 +1725,42 @@ public sealed class MainForm : Form
         _readingPane.AttachToolTip(_toolTip);
         tabReading.Controls.Add(_readingPane);
 
-        // Tab 3: Wave Timeline, tok/s Sparkline & VRAM Graph
+        // Tab 3: Wave Timeline, tok/s Sparkline & VRAM Graph + Open Telemetry file button
         var tabCharts = new TabPage("Wave & Graphs") { BackColor = Color.White, Padding = new Padding(3) };
+        var chartBar = new FlowLayoutPanel
+        {
+            Dock = DockStyle.Top,
+            Height = 26,
+            FlowDirection = FlowDirection.RightToLeft,
+            WrapContents = false,
+            BackColor = SystemColors.Control,
+            Padding = new Padding(0, 1, 0, 1)
+        };
+        var btnOpenTelem = new Button
+        {
+            Text = "Open Telemetry Log",
+            AutoSize = true,
+            AutoSizeMode = AutoSizeMode.GrowAndShrink,
+            Padding = new Padding(6, 0, 6, 0),
+            Margin = new Padding(3, 0, 0, 0)
+        };
+        btnOpenTelem.Click += (_, _) =>
+        {
+            var latestT = Path.Combine(_logsDir, "latest_telemetry.jsonl");
+            if (File.Exists(latestT)) OpenPath(latestT);
+            else { Directory.CreateDirectory(_logsDir); OpenPath(_logsDir); }
+        };
+        var lblTelemNote = new Label
+        {
+            Text = "Auto-saved to logs/latest_telemetry.jsonl",
+            AutoSize = true,
+            ForeColor = SystemColors.GrayText,
+            Margin = new Padding(0, 4, 8, 0)
+        };
+        chartBar.Controls.AddRange(new Control[] { btnOpenTelem, lblTelemNote });
         _charts.Dock = DockStyle.Fill;
         tabCharts.Controls.Add(_charts);
+        tabCharts.Controls.Add(chartBar);
 
         // Tab 4: Raw Logs (full colored transcript preserved)
         var tabRawLogs = new TabPage("Raw Logs") { BackColor = Color.White, Padding = new Padding(3) };
@@ -1821,6 +1955,23 @@ public sealed class MainForm : Form
             _lblGpuName.Text = s.GpuName;
             _charts.RecordVram(s.VramUsedGb, s.VramTotalGb);
             _lastTelemetrySummary = $"GPU: {s.GpuName} | CPU {s.CpuPct:F0}% | RAM {s.RamUsedGb:F1}/{s.RamTotalGb:F1} GB | GPU {s.GpuPct:F0}% | VRAM {s.VramUsedGb:F1}/{s.VramTotalGb:F1} GB";
+            var nowUtc = DateTime.UtcNow;
+            int minIntervalSec = _jobActive ? 3 : 15;
+            if ((nowUtc - _lastHwTelemetryWriteUtc).TotalSeconds >= minIntervalSec)
+            {
+                _lastHwTelemetryWriteUtc = nowUtc;
+                WriteTelemetryRecord("hardware", new
+                {
+                    cpu_pct = s.CpuPct,
+                    ram_used_gb = s.RamUsedGb,
+                    ram_total_gb = s.RamTotalGb,
+                    gpu_pct = s.GpuPct,
+                    vram_used_gb = s.VramUsedGb,
+                    vram_total_gb = s.VramTotalGb,
+                    gpu_name = s.GpuName,
+                    job_active = _jobActive,
+                });
+            }
         }
         catch { }
         finally
@@ -2176,6 +2327,7 @@ public sealed class MainForm : Form
 
         var now = DateTime.UtcNow;
         _jobActive = true;
+        _sawDoneEvent = false;
         _jobCompletedOk = false;
         _jobPausedByBudget = false;
         _sessionBudgetSec = null;
@@ -2251,6 +2403,7 @@ public sealed class MainForm : Form
         var now = DateTime.UtcNow;
         double maxHours = glossaryOnly ? 0.0 : ParseTimeLimitHours(_cmbTimeLimit.Text);
         _jobActive = true;
+        _sawDoneEvent = false;
         _jobCompletedOk = false;
         _jobPausedByBudget = false;
         _sessionBudgetSec = maxHours > 0 ? maxHours * 3600.0 : null;
@@ -2617,6 +2770,7 @@ public sealed class MainForm : Form
                     var loadS = GetDbl(d, "load_s");
                     bool reused = d.TryGetProperty("reused", out var rEl) && rEl.ValueKind == JsonValueKind.True;
                     _charts.RecordModelLoad(role, tag, loadS, vram, reused);
+                    WriteTelemetryRecord("model_wave", new { action = "load", role, tag, load_s = loadS, reused, vram_gb = vram, total_gb = tot, gpu_pct = pct, num_ctx = ctx });
                     if (tot > 0)
                     {
                         _lblModel.Text = $"Model: {tag} ({vram:F1}/{tot:F1} GiB, {pct:F0}% GPU, ctx {ctx})";
@@ -2630,6 +2784,7 @@ public sealed class MainForm : Form
                 else
                 {
                     _charts.RecordModelUnload();
+                    WriteTelemetryRecord("model_wave", new { action = "unload", role, tag });
                     _lblModel.Text = "";
                 }
                 break;
@@ -2637,6 +2792,17 @@ public sealed class MainForm : Form
             case "chunk_result":
             {
                 _readingPane.IngestChunkResult(d);
+                WriteTelemetryRecord("chunk_summary", new
+                {
+                    chunk_id = GetInt(d, "chunk_id"),
+                    chunk_num = GetInt(d, "chunk_num"),
+                    total_chunks = GetInt(d, "total_chunks"),
+                    chapter = GetInt(d, "chapter"),
+                    stage = GetStr(d, "stage"),
+                    tps = GetDbl(d, "tps"),
+                    elapsed_s = GetDbl(d, "elapsed_s"),
+                    flag_count = GetInt(d, "flag_count"),
+                });
                 break;
             }
             case "stage_start":
@@ -2687,6 +2853,18 @@ public sealed class MainForm : Form
                 _barOverall.Value = overallPct;
                 TaskbarProgress.SetValue(Handle, overallPct);
                 _charts.RecordTps(tps);
+                WriteTelemetryRecord("stage_progress", new
+                {
+                    stage = label,
+                    done,
+                    total,
+                    stage_pct = stagePct,
+                    overall_pct = overallPct,
+                    tps,
+                    elapsed_s = stageElapsed,
+                    eta_s = stageEta,
+                    total_eta_s = totalEta,
+                });
                 _lastStageDone = done;
                 _lastStageTotal = total;
                 _lastTps = tps;
@@ -2783,6 +2961,7 @@ public sealed class MainForm : Form
             }
             case "done":
             {
+                _sawDoneEvent = true;
                 var ok = d.TryGetProperty("ok", out var okEl) && okEl.GetBoolean();
                 var paused = GetStr(d, "paused");
                 if (_jobStartedUtc.HasValue)
@@ -2864,6 +3043,15 @@ public sealed class MainForm : Form
                     _lblStage.ForeColor = Color.FromArgb(190, 35, 35);
                     ShowTrayAlert("Translation Needs Attention", "Stopped with an error. Open Activity Feed for suggested fixes.", ToolTipIcon.Error);
                 }
+                WriteTelemetryRecord("run_summary", new
+                {
+                    ok,
+                    paused,
+                    elapsed_s = Math.Round(_finalTotalElapsedSec, 1),
+                    overall_pct = Math.Round(_barOverall.Value, 1),
+                    input = _selectedSnapshotPath ?? _selectedFile ?? "",
+                    charts = _charts.BuildDiagnosticsSummary(),
+                });
                 UpdateTimingLabels();
                 UpdateRunButtons();
                 break;
@@ -2873,6 +3061,7 @@ public sealed class MainForm : Form
 
     private void HandleProcessExited(int exitCode)
     {
+        if (IsDisposed) return;
         if (_jobActive && _jobStartedUtc.HasValue)
             _finalTotalElapsedSec = Math.Max(0, (DateTime.UtcNow - _jobStartedUtc.Value).TotalSeconds);
         _jobActive = false;
@@ -2886,10 +3075,18 @@ public sealed class MainForm : Form
             _terminatingRun = false;
             return;
         }
+        if (!_sawDoneEvent)
+        {
+            SleepPreventer.SetActive(false);
+            _charts.RecordModelUnload();
+            TaskbarProgress.SetState(Handle, exitCode != 0 ? TaskbarProgress.State.Error : TaskbarProgress.State.NoProgress);
+        }
         if (exitCode != 0)
         {
             _lblStage.Text = $"Stopped (exit code {exitCode}) - checkpoint saved";
             AppendLog("WARNING", $"Process exited with code {exitCode}. Completed chunks are saved and will resume next time.");
+            if (!_sawDoneEvent)
+                ShowTrayAlert("Translation Interrupted", $"Worker exited unexpectedly (code {exitCode}). Completed chunks are safely checkpointed.", ToolTipIcon.Warning);
         }
     }
 
@@ -3025,6 +3222,8 @@ public sealed class MainForm : Form
         var norm = level.ToUpperInvariant();
         WriteLogToFiles(now.ToString("yyyy-MM-dd HH:mm:ss"), norm, message);
         _activityFeed.AddEntry(norm, message);
+        if (norm is "WARNING" or "ERROR" or "CRITICAL" or "STAGE" or "SUCCESS")
+            WriteTelemetryRecord("activity", new { level = norm, msg = message });
         _logHistory.Add((ts, norm, message));
         if (_logHistory.Count > 15000) _logHistory.RemoveRange(0, 1000);
         if (!MatchesLogFilter(norm))
@@ -3369,8 +3568,10 @@ public sealed class MainForm : Form
                 AppendLog("ERROR", $"Could not launch ollama pull for '{modelTag}'.");
                 return;
             }
-            string stderr = await proc.StandardError.ReadToEndAsync();
-            await proc.WaitForExitAsync();
+            var stdoutTask = proc.StandardOutput.ReadToEndAsync();
+            var stderrTask = proc.StandardError.ReadToEndAsync();
+            await Task.WhenAll(stdoutTask, stderrTask, proc.WaitForExitAsync());
+            string stderr = await stderrTask;
             if (proc.ExitCode == 0)
             {
                 AppendLog("SUCCESS", $"Successfully pulled '{modelTag}'. You can click Start/Resume now.");

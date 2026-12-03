@@ -217,6 +217,7 @@ def _edit_window(
     total_tokens = 0
     total_eval_s = 0.0
     parsed: dict[int, str] = {}
+    partial_salvage: dict[int, str] = {}
     hint = ""
 
     for attempt in range(3):
@@ -252,34 +253,45 @@ def _edit_window(
             continue
         cleaned = clean_model_output(res.text)
         if diff_only and cleaned.strip().upper() in ("UNCHANGED", "NONE", "NO CHANGES", "NO CHANGES NEEDED"):
+            parsed = {}
             break
         got = parse_numbered(cleaned) or parse_tagged(cleaned, expected)
-        for k, v in got.items():
-            if 1 <= k <= len(para_units):
-                parsed.setdefault(k, normalize_english(strip_editor_label(v)))
+        attempt_map = {
+            k: normalize_english(strip_editor_label(v))
+            for k, v in got.items()
+            if 1 <= k <= len(para_units)
+        }
         if diff_only:
-            if parsed or not cleaned.strip():
+            if attempt_map or not cleaned.strip():
+                parsed = attempt_map
                 break
             if len(para_units) == 1 and cleaned:
                 parsed = {1: normalize_english(strip_editor_label(collapse_paragraph(cleaned)))}
                 break
             hint = "use `[n] <revised English text>` lines or `UNCHANGED`"
             continue
-        if len(parsed) == len(para_units):
+        if len(attempt_map) == len(para_units):
+            parsed = attempt_map
             break
         if len(para_units) == 1 and cleaned and not got:
             parsed = {1: normalize_english(strip_editor_label(collapse_paragraph(cleaned)))}
             break
-        hint = f"expected exactly {len(para_units)} numbered paragraphs (got {len(parsed)})"
+        for k, v in attempt_map.items():
+            if v and (k == len(para_units) or (k + 1) in attempt_map):
+                partial_salvage.setdefault(k, v)
+        hint = f"expected exactly {len(para_units)} numbered paragraphs (got {len(attempt_map)})"
         events.log_ui(
             log,
             "QA",
             "[Editor] Window %d attempt %d: alignment incomplete (%d/%d) — retrying.",
             win_num,
             attempt + 1,
-            len(parsed),
+            len(attempt_map),
             len(para_units),
         )
+
+    if not parsed and partial_salvage:
+        parsed = partial_salvage
 
     edited: dict[int, str] = {}
     flags: list[tuple[int, str]] = []

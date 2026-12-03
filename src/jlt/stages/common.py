@@ -196,6 +196,21 @@ def model_session(
             shutdown_guard.set_active(client, None)
 
 
+def _find_block_pos(blocks: list[SBlock], target_id: int) -> int | None:
+    """O(log N) binary search for a block ID in `blocks` (ordered by ascending id)."""
+    lo, hi = 0, len(blocks) - 1
+    while lo <= hi:
+        mid = (lo + hi) // 2
+        bid = blocks[mid].id
+        if bid == target_id:
+            return mid
+        if bid < target_id:
+            lo = mid + 1
+        else:
+            hi = mid - 1
+    return None
+
+
 def rolling_context(
     blocks: list[SBlock],
     current_block_ids: list[int],
@@ -207,33 +222,33 @@ def rolling_context(
 ) -> list[str]:
     """Return the most recent translated lines from the same chapter preceding `current_block_ids`.
 
-    Enforces a character budget (`max_chars`) so the local model always retains scene/speaker
-    continuity across chunk boundaries without ever overflowing `num_ctx`.
+    Uses O(log N + window) binary search + backwards scan so long books never suffer O(N^2) overhead.
     """
-    if window <= 0 or not current_block_ids:
+    if window <= 0 or not current_block_ids or not blocks:
         return []
     first_id = min(current_block_ids)
-    cur_chapter = next((b.chapter for b in blocks if b.id == first_id), None)
-    if cur_chapter is None:
+    start_pos = _find_block_pos(blocks, first_id)
+    if start_pos is None:
         return []
-    prev: list[str] = []
-    for b in blocks:
-        if b.id >= first_id:
-            break
-        if b.chapter != cur_chapter or b.kind == "scene_break":
-            continue
-        t = (translated.get(b.id) or "").strip()
-        if t:
-            prev.append(t)
+    cur_chapter = blocks[start_pos].chapter
 
-    # Walk backwards keeping up to `window` lines within `max_chars` budget.
     kept: list[str] = []
     total_chars = 0
-    for line in reversed(prev[-max(window, 1) :]):
-        if kept and max_chars > 0 and total_chars + len(line) > max_chars:
+    for pos in range(start_pos - 1, -1, -1):
+        b = blocks[pos]
+        if b.chapter != cur_chapter:
             break
-        kept.append(line)
-        total_chars += len(line)
+        if b.kind == "scene_break":
+            continue
+        t = (translated.get(b.id) or "").strip()
+        if not t:
+            continue
+        if kept and max_chars > 0 and total_chars + len(t) > max_chars:
+            break
+        kept.append(t)
+        total_chars += len(t)
+        if len(kept) >= window:
+            break
     kept.reverse()
 
     if chapter_title and chapter_title.strip():
@@ -251,17 +266,17 @@ def rolling_lookahead(
     max_chars: int = 260,
 ) -> list[str]:
     """Return the next 2-3 Japanese sentences in the same chapter & scene for dropped-subject clarity."""
-    if window <= 0 or not current_block_ids:
+    if window <= 0 or not current_block_ids or not blocks:
         return []
     last_id = max(current_block_ids)
-    cur_chapter = next((b.chapter for b in blocks if b.id == last_id), None)
-    if cur_chapter is None:
+    end_pos = _find_block_pos(blocks, last_id)
+    if end_pos is None:
         return []
+    cur_chapter = blocks[end_pos].chapter
     out: list[str] = []
     total = 0
-    for b in blocks:
-        if b.id <= last_id:
-            continue
+    for pos in range(end_pos + 1, len(blocks)):
+        b = blocks[pos]
         if b.chapter != cur_chapter or b.kind == "scene_break":
             break
         txt = (b.jp or "").strip()
@@ -379,10 +394,9 @@ def infer_dialogue_speakers(
         g = getattr(t, "gender", "unknown")
         return f"{t.en} ({g})" if g in ("male", "female") else t.en
 
-    id_to_pos = {b.id: i for i, b in enumerate(blocks)}
     out: dict[int, str] = {}
     for bid in chunk_block_ids:
-        pos = id_to_pos.get(bid)
+        pos = _find_block_pos(blocks, bid)
         if pos is None:
             continue
         b = blocks[pos]
