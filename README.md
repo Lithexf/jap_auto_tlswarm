@@ -116,43 +116,6 @@ Start of Glossary Stage
 
 ---
 
-## Quick Start
-
-### Option 1 — Desktop App (Recommended on Windows)
-1. Install via the Windows installer (`installer/dist/EnKami_Setup.msi`) **or** launch `JP_EN_Translator.exe` directly from the project folder.
-2. Drag and drop an `.epub`, `.pdf`, or `.txt` book (or resume an existing `.jlt_snapshot.json`).
-3. Pick your options (**Chapters**, **GPU Cap**, **Time Limit**, **Review YAML**, **Check online vocab**, optional **Overnight window** and **When done** power action) and click **Start Translation**.
-
-### Option 2 — Command Line (CLI)
-
-Always use the project's virtual environment interpreter (`.\.venv\Scripts\python.exe` on Windows):
-
-```powershell
-# Translate a book (auto budgeted online vocab check enabled)
-.\.venv\Scripts\python.exe translate.py run "books\my_novel.epub" --bilingual
-
-# Translate 100% offline (zero external HTTP requests)
-.\.venv\Scripts\python.exe translate.py --offline run "books\my_novel.epub"
-
-# Rebuild a project's glossary and accept high-authority web spelling fixes
-.\.venv\Scripts\python.exe translate.py glossary my_novel --rebuild --accept-web
-
-# Resume a paused run or portable snapshot right where it left off
-.\.venv\Scripts\python.exe translate.py resume "work\my_novel"
-
-# Re-translate only QA/Judge-flagged chunks
-.\.venv\Scripts\python.exe translate.py redo my_novel
-
-# Inspect local Knowledge Base or undo the last automated KB override
-.\.venv\Scripts\python.exe translate.py knowledge status
-.\.venv\Scripts\python.exe translate.py knowledge undo-last --count 1
-
-# Validate GPU placement and model speeds (Stage 0 bench)
-.\.venv\Scripts\python.exe translate.py bench
-```
-
----
-
 ## Default Local Models (12 GB VRAM Target)
 
 | Role | Config Alias | Model Tag | Context (`num_ctx`) |
