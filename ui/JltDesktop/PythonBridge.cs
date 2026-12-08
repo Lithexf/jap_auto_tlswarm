@@ -329,12 +329,14 @@ public sealed class PythonBridge : IDisposable
         bool glossaryOnly,
         bool forceFresh,
         int maxGpuPct = 80,
-        double maxRuntimeHours = 0)
+        double maxRuntimeHours = 0,
+        bool checkOnlineVocab = true)
     {
         if (IsRunning)
             throw new InvalidOperationException("A translation job is already running.");
 
         var args = new List<string> { "-u", TranslateScript, "--json-events", "--max-gpu-pct", maxGpuPct.ToString() };
+        if (!checkOnlineVocab) args.Add("--offline");
         if (glossaryOnly)
         {
             args.Add("glossary");
@@ -368,16 +370,20 @@ public sealed class PythonBridge : IDisposable
         string? glossaryFile,
         bool bilingualReview,
         int maxGpuPct = 80,
-        double maxRuntimeHours = 0)
+        double maxRuntimeHours = 0,
+        bool checkOnlineVocab = true)
     {
         if (IsRunning)
             throw new InvalidOperationException("A translation job is already running.");
 
         var args = new List<string>
         {
-            "-u", TranslateScript, "--json-events", "--max-gpu-pct", maxGpuPct.ToString(),
-            "resume", snapshotOrProjectPath, "--trust-checkpoints"
+            "-u", TranslateScript, "--json-events", "--max-gpu-pct", maxGpuPct.ToString()
         };
+        if (!checkOnlineVocab) args.Add("--offline");
+        args.Add("resume");
+        args.Add(snapshotOrProjectPath);
+        args.Add("--trust-checkpoints");
         if (glossaryFile != null) { args.Add("--glossary-file"); args.Add(glossaryFile); }
         if (bilingualReview) args.Add("--bilingual");
         if (maxRuntimeHours > 0)

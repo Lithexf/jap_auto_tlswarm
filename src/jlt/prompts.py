@@ -634,6 +634,68 @@ def glossary_classify_messages(
     return [{"role": "system", "content": GLOSSARY_SYSTEM}, {"role": "user", "content": user}]
 
 
+GLOSSARY_WEB_VERIFY_SCHEMA: dict = {
+    "type": "object",
+    "properties": {
+        "decisions": {
+            "type": "array",
+            "items": {
+                "type": "object",
+                "properties": {
+                    "jp": {"type": "string"},
+                    "action": {"type": "string", "enum": ["update", "keep"]},
+                    "en": {"type": "string"},
+                    "reason": {"type": "string"},
+                },
+                "required": ["jp", "action", "en", "reason"],
+            },
+        }
+    },
+    "required": ["decisions"],
+}
+
+
+def glossary_web_verify_messages(
+    items: Sequence[dict],
+    style: dict,
+    *,
+    series_title: str = "",
+) -> list[dict]:
+    """Verify auto-mined glossary terms against fetched online wiki/encyclopedia evidence."""
+    hon_rule = (
+        "NEVER include Japanese honorific suffixes (-san, -sama, -kun, -chan, -nee, -nii) in `en`."
+        if style.get("honorifics", "drop") == "drop"
+        else ""
+    )
+    lines: list[str] = []
+    for i, it in enumerate(items, 1):
+        cands = ", ".join(it.get("web_candidates") or [])
+        lines.append(
+            f"{i}. JP: {it['jp']}\n"
+            f"   Current guess: {it['current_en']} (kind={it.get('kind', 'term')})\n"
+            f"   Book snippet: {it.get('book_snippet', '')[:160]}\n"
+            f"   Web source ({it.get('web_source', 'web')} — {it.get('web_title', '')}): candidates=[{cands}]\n"
+            f"   Web evidence: {it.get('web_snippet', '')[:360]}"
+        )
+    series_hdr = f"Series: {series_title}\n" if series_title else ""
+    user = (
+        f"{series_hdr}"
+        "Verify each Japanese term below against its fetched online wiki/encyclopedia evidence.\n"
+        "RULES:\n"
+        "1. First confirm the web evidence refers to the SAME character, organization, place, item, or concept as the book snippet. "
+        "If the web page is about an unrelated topic or does not clearly match, return action=\"keep\" and keep the current English.\n"
+        "2. When the web evidence DOES match, return action=\"update\" with the official English light novel / localized spelling.\n"
+        "3. CRITICAL: When a wiki lists BOTH a raw Japanese romaji transliteration AND an official English localized name/alias "
+        "(e.g. \"Sukeakoto of Time, also known as Scarecoat of Time\" for 時間のスケアコート), ALWAYS choose the natural localized English "
+        "official spelling (\"Scarecoat of Time\"), NOT the raw romaji (\"Sukeakoto\") and NOT a mistranslation (\"Time Scarecrow\").\n"
+        "4. Match the exact scope of `JP`: if `JP` is a surname only (e.g. グリモル) and the wiki page is a full character name "
+        "(\"Cliff Grimoire\"), return ONLY the surname (\"Grimoire\"), not the full name.\n"
+        f"5. {hon_rule} Return compact JSON only.\n\n"
+        + "\n\n".join(lines)
+    )
+    return [{"role": "system", "content": GLOSSARY_SYSTEM}, {"role": "user", "content": user}]
+
+
 def title_messages(title: str, terms: Sequence = ()) -> list[dict]:
     extra = ""
     if terms:

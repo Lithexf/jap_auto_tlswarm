@@ -486,6 +486,7 @@ public sealed class MainForm : Form
     private readonly ComboBox _cmbGlossary = new();
     private readonly CheckBox _chkBilingual = new();
     private readonly CheckBox _chkFresh = new();
+    private readonly CheckBox _chkOnlineVocab = new();
     private readonly Button _btnStart = new();
     private readonly Button _btnGlossaryOnly = new();
     private readonly Button _btnStop = new();
@@ -1358,7 +1359,13 @@ public sealed class MainForm : Form
 
         _chkFresh.Text = "Fresh";
         _chkFresh.AutoSize = true;
-        _chkFresh.Margin = new Padding(0, 4, 10, 2);
+        _chkFresh.Margin = new Padding(0, 4, 8, 2);
+
+        _chkOnlineVocab.Text = "Check online vocab";
+        _chkOnlineVocab.AutoSize = true;
+        _chkOnlineVocab.Checked = true;
+        _chkOnlineVocab.Margin = new Padding(0, 4, 10, 2);
+        _toolTip.SetToolTip(_chkOnlineVocab, "Budgeted online spelling check (Fandom Wiki / Wikipedia / Wikidata, cached locally). Uncheck for 100% offline mode (--offline).");
 
         _chkPreventSleep.Text = "Prevent sleep";
         _chkPreventSleep.AutoSize = true;
@@ -1391,7 +1398,7 @@ public sealed class MainForm : Form
         {
             lblCh, _txtChapters, lblSkip, _txtSkip, lblGl, _cmbGlossary,
             lblCap, _cmbGpuCap, lblLimit, _cmbTimeLimit,
-            _chkBilingual, _chkFresh,
+            _chkBilingual, _chkFresh, _chkOnlineVocab,
             _chkPreventSleep, _chkScheduleWindow, _txtSchedStart, lblDash, _txtSchedEnd,
             lblWhenDone, _cmbWhenDone
         });
@@ -2445,7 +2452,8 @@ public sealed class MainForm : Form
                     glossaryArg,
                     _chkBilingual.Checked,
                     maxGpuPct,
-                    maxHours
+                    maxHours,
+                    _chkOnlineVocab.Checked
                 );
             }
             else
@@ -2459,7 +2467,8 @@ public sealed class MainForm : Form
                     glossaryOnly,
                     _chkFresh.Checked,
                     maxGpuPct,
-                    maxHours
+                    maxHours,
+                    _chkOnlineVocab.Checked
                 );
             }
             UpdateRunButtons();
@@ -3421,6 +3430,7 @@ public sealed class MainForm : Form
         _cmbGlossary.Enabled = !busy;
         _chkBilingual.Enabled = !busy;
         _chkFresh.Enabled = !busy && !hasSnap;
+        _chkOnlineVocab.Enabled = !busy;
     }
 
     private void UpdateOutputButtons()

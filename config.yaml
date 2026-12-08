@@ -57,11 +57,23 @@ style:
   name_order: western           # western (Given Family) | japanese (Family Given)
   notes: ""                     # free-form notes for every prompt, e.g. "First-person narrator, male, sarcastic."
 
+network:
+  offline: false                # true = force 100% offline mode (zero external HTTP requests; overrides web_lookup/web_mode)
+
 glossary:
   enabled: true
   model: qwen35_9b              # Qwen 3.5 has much stronger CJK kanji/name reading accuracy than Phi-4
   user_file: "auto"             # auto (loads matching series glossary from data/glossaries/ only for that series) | path | null
+  web_mode: "auto"              # off | auto (default: cheapest-first, series-scoped, <=15 reqs/run) | aggressive (<=30 reqs/run)
   web_lookup: true              # auto-fetch official English title & character cast from AniList / Wikipedia JP->EN (cached locally)
+  web_cross_check: true         # cross-check newly mined / unlocked proper nouns against Fandom Wiki, Wikipedia & Wikidata (cached locally)
+  web_max_terms: 10             # max unlocked terms to cross-check online per book in auto mode (25 in aggressive)
+  web_max_requests_per_run: 15  # hard ceiling on total external HTTP requests per run (30 in aggressive)
+  web_timeout_s: 20             # hard wall-clock budget (seconds) for the entire web cross-check stage
+  web_positive_ttl_days: 30     # positive cache TTL (days)
+  web_negative_ttl_days: 7      # negative cache TTL (days) for unlisted series & missed terms
+  web_write_policy: "suggest_on_conflict"  # suggest_on_conflict (safe default) | auto_same_series
+  web_user_agent: "EnKami-JLT/2.0 (https://github.com/Lithexf/; local-first JP-EN literary pipeline) python-requests"
   web_cache_dir: "data/glossaries/web_cache"
   min_occurrences: 3            # a term must appear this often in the book to be kept
   max_terms: 200

@@ -52,6 +52,22 @@ def _apply_stage_overrides(cfg, args) -> None:
         cfg.section("judge")["enabled"] = False
     if getattr(args, "no_edit", False):
         cfg.section("editor")["enabled"] = False
+    if getattr(args, "offline", False):
+        cfg.section("network")["offline"] = True
+        cfg.section("glossary")["web_mode"] = "off"
+        cfg.section("glossary")["web_lookup"] = False
+        cfg.section("glossary")["web_cross_check"] = False
+    if getattr(args, "web_mode", None) is not None and not getattr(args, "offline", False):
+        wm = str(args.web_mode).strip().lower()
+        cfg.section("glossary")["web_mode"] = wm
+        if wm == "off":
+            cfg.section("glossary")["web_lookup"] = False
+            cfg.section("glossary")["web_cross_check"] = False
+        else:
+            cfg.section("glossary")["web_lookup"] = True
+            cfg.section("glossary")["web_cross_check"] = True
+    if getattr(args, "accept_web", False):
+        cfg.section("glossary")["accept_web"] = True
     if getattr(args, "max_gpu_pct", None) is not None:
         pct = max(40, min(100, int(args.max_gpu_pct)))
         hr = cfg.section("gpu_headroom")
@@ -74,6 +90,9 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--verbose", "-v", action="store_true", help="Print detailed logs to stderr")
     p.add_argument("--json-events", action="store_true", help="Emit structured @@JLT@@ NDJSON progress events for GUI frontends")
     p.add_argument("--max-gpu-pct", type=int, default=None, help="Target max GPU duty cycle (40-100; <100 keeps display/browser headroom)")
+    p.add_argument("--offline", action="store_true", help="Force 100%% offline mode (zero external HTTP requests)")
+    p.add_argument("--web-mode", choices=["off", "auto", "aggressive"], default=None, help="Online vocab cross-check mode (default: config.yaml)")
+    p.add_argument("--accept-web", action="store_true", help="Approve applying high-authority same-series web spellings over existing unlocked KB conflicts (audited for undo)")
     sub = p.add_subparsers(dest="cmd", required=True)
 
     # run
@@ -98,6 +117,9 @@ def build_parser() -> argparse.ArgumentParser:
     r.add_argument("--no-pause", action="store_true", help="Do not pause after glossary extraction")
     r.add_argument("--force", action="store_true", help="Re-run chunks even if already checkpointed")
     r.add_argument("--fresh", action="store_true", help="Re-ingest input and wipe existing checkpoints for this project")
+    r.add_argument("--offline", action="store_true", default=argparse.SUPPRESS, help="Force 100%% offline mode (zero external HTTP requests)")
+    r.add_argument("--web-mode", choices=["off", "auto", "aggressive"], default=argparse.SUPPRESS, help="Online vocab cross-check mode")
+    r.add_argument("--accept-web", action="store_true", default=argparse.SUPPRESS, help="Accept high-authority web spelling overrides on KB conflicts")
 
     # resume
     res = sub.add_parser("resume", help="Resume an interrupted/paused project or .jlt_snapshot.json file mid-phase.")
@@ -115,6 +137,9 @@ def build_parser() -> argparse.ArgumentParser:
     res.add_argument("--rebuild-glossary", action="store_true", help="Re-run glossary extraction (keeps locked terms)")
     res.add_argument("--trust-checkpoints", action="store_true", help="Always skip chunks already saved in checkpoint progress")
     res.add_argument("--force", action="store_true", help="Re-run already completed chunks")
+    res.add_argument("--offline", action="store_true", default=argparse.SUPPRESS, help="Force 100%% offline mode (zero external HTTP requests)")
+    res.add_argument("--web-mode", choices=["off", "auto", "aggressive"], default=argparse.SUPPRESS, help="Online vocab cross-check mode")
+    res.add_argument("--accept-web", action="store_true", default=argparse.SUPPRESS, help="Accept high-authority web spelling overrides on KB conflicts")
 
     # snapshot
     sn = sub.add_parser("snapshot", help="Export a partial .docx and portable .jlt_snapshot.json from an existing project checkpoint.")
@@ -131,6 +156,9 @@ def build_parser() -> argparse.ArgumentParser:
     gl.add_argument("--chapters", default=None)
     gl.add_argument("--glossary-file", default=None, help="Override glossary.user_file (path or 'none')")
     gl.add_argument("--rebuild", action="store_true", help="Force re-extraction (keeps locked entries)")
+    gl.add_argument("--offline", action="store_true", default=argparse.SUPPRESS, help="Force 100%% offline mode (zero external HTTP requests)")
+    gl.add_argument("--web-mode", choices=["off", "auto", "aggressive"], default=argparse.SUPPRESS, help="Online vocab cross-check mode")
+    gl.add_argument("--accept-web", action="store_true", default=argparse.SUPPRESS, help="Accept high-authority web spelling overrides on KB conflicts")
 
     # mine-pair
     mp = sub.add_parser("mine-pair", help="Mine an official locked glossary + style notes from a JP/EN book pair.")
@@ -160,6 +188,8 @@ def build_parser() -> argparse.ArgumentParser:
     kb_s = kb_sub.add_parser("sync-outputs", help="Pipe all output/*/*_review.yaml + *_glossary.yaml into knowledge.db with 3-AI verification.")
     kb_s.add_argument("--dir", dest="output_dir", default=None, help="Output folder to scan (default: config paths.output_dir)")
     kb_s.add_argument("--force", action="store_true", help="Re-ingest even unchanged output YAML files")
+    kb_u = kb_sub.add_parser("undo-last", help="Rollback the most recent automated Knowledge Base term override(s) from kb_audit_log.")
+    kb_u.add_argument("--count", type=int, default=1, help="Number of recent overrides to revert (default: 1)")
 
     # tm (Official JP/EN Retrieval Translation Memory)
     tm_p = sub.add_parser("tm", help="Build, inspect, or search the Official JP/EN Retrieval Translation Memory (CPU TF-IDF).")
@@ -266,6 +296,18 @@ def main(argv: list[str] | None = None) -> int:
                 learn_project_into_kb(cfg, args.project)
             elif args.kb_cmd == "sync-outputs":
                 sync_outputs_into_kb(cfg, output_dir=args.output_dir, force=args.force)
+            elif args.kb_cmd == "undo-last":
+                kb = open_knowledge_base(cfg)
+                if kb is not None:
+                    try:
+                        reverted = kb.undo_last_override(count=args.count)
+                        if not reverted:
+                            console.print("[yellow]No audited Knowledge Base overrides to undo.[/yellow]")
+                        else:
+                            for r in reverted:
+                                console.print(f"[green]✓ Reverted[/green] {r['jp']}: {r['reverted_from']} -> {r['restored_en']}")
+                    finally:
+                        kb.close()
             return 0
 
         if args.cmd == "tm":

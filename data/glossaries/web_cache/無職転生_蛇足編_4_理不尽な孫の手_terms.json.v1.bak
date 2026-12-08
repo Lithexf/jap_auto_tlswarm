@@ -1,0 +1,18 @@
+{
+  "エミリア": {
+    "hit": true,
+    "fandom_domain": "mushokutensei.fandom.com",
+    "ts": 1796751096.9478173,
+    "evidence": {
+      "jp": "エミリア",
+      "source": "ja_wikipedia",
+      "page_title": "Emilia",
+      "url": "https://en.wikipedia.org/wiki/Emilia",
+      "official_candidates": [
+        "Emilia"
+      ],
+      "snippet": "Wikipedia JP->EN interlanguage link: エミリア -> Emilia",
+      "exact_jp_match": true
+    }
+  }
+}

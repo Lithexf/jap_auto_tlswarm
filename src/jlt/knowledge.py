@@ -80,6 +80,18 @@ CREATE TABLE IF NOT EXISTS ingested_outputs(
     book_title TEXT DEFAULT '',
     ingested_at TEXT DEFAULT ''
 );
+CREATE TABLE IF NOT EXISTS kb_audit_log(
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    jp TEXT NOT NULL,
+    old_en TEXT NOT NULL,
+    new_en TEXT NOT NULL,
+    old_notes TEXT DEFAULT '',
+    new_notes TEXT DEFAULT '',
+    source TEXT DEFAULT '',
+    reason TEXT DEFAULT '',
+    series TEXT DEFAULT '',
+    created_at TEXT NOT NULL
+);
 """
 
 _PUNCT_ONLY_RE = re.compile(r"^[\s\u3000。、！？!?…‥・―─\-—「」『』（）()\[\].,:;'\"]+$")
@@ -345,6 +357,8 @@ class KnowledgeBase:
         if "verified_passes" not in t_cols:
             self.conn.execute("ALTER TABLE terms ADD COLUMN verified_passes INTEGER DEFAULT 0")
             self.conn.execute("UPDATE terms SET verified_passes=3 WHERE locked=1 OR status IN ('approved', 'verified')")
+        if "series" not in t_cols:
+            self.conn.execute("ALTER TABLE terms ADD COLUMN series TEXT DEFAULT ''")
 
         p_cols = {r["name"] for r in self.conn.execute("PRAGMA table_info(phrases)")}
         if "status" not in p_cols:
@@ -536,7 +550,11 @@ class KnowledgeBase:
         confidence: float = 0.65,
         count: int = 1,
         book_name: str = "",
+        series: str = "",
         prefer_incoming_if_locked: bool = False,
+        force_override_unlocked: bool = False,
+        audit_source: str = "",
+        audit_reason: str = "",
         commit: bool = True,
     ) -> str:
         """Insert or refine a glossary term. Returns 'added' | 'refined' | 'unchanged'."""
@@ -555,9 +573,9 @@ class KnowledgeBase:
         if row is None:
             books = [book_name] if book_name else []
             self.conn.execute(
-                "INSERT INTO terms(jp, en, kind, gender, notes, status, verified_passes, confidence, seen_count, locked, books, alternates, updated_at) "
-                "VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)",
-                (jp, en, kind, gender, notes, eff_status, eff_vp, eff_conf, max(1, count), int(locked), json.dumps(books, ensure_ascii=False), "[]", _now()),
+                "INSERT INTO terms(jp, en, kind, gender, notes, status, verified_passes, confidence, seen_count, locked, books, alternates, updated_at, series) "
+                "VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+                (jp, en, kind, gender, notes, eff_status, eff_vp, eff_conf, max(1, count), int(locked), json.dumps(books, ensure_ascii=False), "[]", _now(), (series or "").strip()),
             )
             if commit:
                 self.conn.commit()
@@ -603,19 +621,39 @@ class KnowledgeBase:
             if locked and prefer_incoming_if_locked:
                 new_en = en
             outcome = "refined"
-        elif locked or t_rank.get(eff_status, 0) > t_rank.get(cur_status, 0) or eff_conf > cur_conf + 0.05:
+        elif locked or force_override_unlocked or t_rank.get(eff_status, 0) > t_rank.get(cur_status, 0) or eff_conf > cur_conf + 0.05:
             if cur_en not in alts:
                 alts.append(cur_en)
+            old_notes = str(row["notes"] or "")
             new_en = en
+            if force_override_unlocked and notes:
+                new_notes = notes
             new_status = eff_status if t_rank.get(eff_status, 0) >= t_rank.get(cur_status, 0) else cur_status
-            new_conf = 1.0 if new_locked else min(0.95, eff_conf)
+            new_conf = 1.0 if new_locked else min(0.95, max(eff_conf, cur_conf if force_override_unlocked else 0.0))
             outcome = "refined"
+            if new_en != cur_en:
+                self.conn.execute(
+                    "INSERT INTO kb_audit_log(jp, old_en, new_en, old_notes, new_notes, source, reason, series, created_at) "
+                    "VALUES(?,?,?,?,?,?,?,?,?)",
+                    (
+                        jp,
+                        cur_en,
+                        new_en,
+                        old_notes,
+                        new_notes,
+                        audit_source or ("override" if force_override_unlocked else "upsert"),
+                        audit_reason or notes[:160],
+                        (series or row["series"] or "").strip(),
+                        _now(),
+                    ),
+                )
         else:
             if en not in alts:
                 alts.append(en)
 
+        eff_series = (row["series"] or "").strip() or (series or "").strip()
         self.conn.execute(
-            "UPDATE terms SET en=?, kind=?, gender=?, notes=?, status=?, verified_passes=?, confidence=?, seen_count=?, locked=?, books=?, alternates=?, updated_at=? WHERE jp=?",
+            "UPDATE terms SET en=?, kind=?, gender=?, notes=?, status=?, verified_passes=?, confidence=?, seen_count=?, locked=?, books=?, alternates=?, updated_at=?, series=? WHERE jp=?",
             (
                 new_en,
                 kind if row["kind"] in ("", "term") else row["kind"],
@@ -629,12 +667,66 @@ class KnowledgeBase:
                 json.dumps(books, ensure_ascii=False),
                 json.dumps(alts[:8], ensure_ascii=False),
                 _now(),
+                eff_series,
                 jp,
             ),
         )
         if commit:
             self.conn.commit()
         return outcome
+
+    def record_term_suggestion(self, *, jp: str, suggested_en: str, commit: bool = True) -> bool:
+        """Append a non-destructive web spelling suggestion to `alternates` without overwriting `en`."""
+        jp = strip_honorific((jp or "").strip())
+        suggested_en = (suggested_en or "").strip()
+        if not jp or not suggested_en or has_japanese(suggested_en):
+            return False
+        row = self.conn.execute("SELECT en, alternates FROM terms WHERE jp=?", (jp,)).fetchone()
+        if row is None:
+            return False
+        if str(row["en"] or "").strip().lower() == suggested_en.lower():
+            return False
+        alts = _json_list(row["alternates"])
+        if suggested_en not in alts:
+            alts.insert(0, suggested_en)
+            self.conn.execute(
+                "UPDATE terms SET alternates=?, updated_at=? WHERE jp=?",
+                (json.dumps(alts[:8], ensure_ascii=False), _now(), jp),
+            )
+            if commit:
+                self.conn.commit()
+            return True
+        return False
+
+    def term_series(self, jp: str) -> str:
+        row = self.conn.execute("SELECT series FROM terms WHERE jp=?", (strip_honorific((jp or "").strip()),)).fetchone()
+        return str(row["series"] or "").strip() if row else ""
+
+    def undo_last_override(self, count: int = 1) -> list[dict[str, str]]:
+        """Rollback the most recent `count` entries in `kb_audit_log`, restoring prior `en` and `notes`."""
+        rows = self.conn.execute(
+            "SELECT * FROM kb_audit_log ORDER BY id DESC LIMIT ?",
+            (max(1, int(count)),),
+        ).fetchall()
+        restored: list[dict[str, str]] = []
+        if not rows:
+            return restored
+        with self.conn:
+            for r in rows:
+                jp = str(r["jp"])
+                old_en = str(r["old_en"])
+                old_notes = str(r["old_notes"] or "")
+                cur = self.conn.execute("SELECT locked FROM terms WHERE jp=?", (jp,)).fetchone()
+                if cur is not None and not bool(cur["locked"]):
+                    self.conn.execute(
+                        "UPDATE terms SET en=?, notes=?, updated_at=? WHERE jp=?",
+                        (old_en, old_notes, _now(), jp),
+                    )
+                    restored.append({"jp": jp, "reverted_from": str(r["new_en"]), "restored_en": old_en})
+                self.conn.execute("DELETE FROM kb_audit_log WHERE id=?", (r["id"],))
+        if restored:
+            self.export_yaml()
+        return restored
 
     def upsert_phrase(
         self,
@@ -864,8 +956,11 @@ class KnowledgeBase:
                         gender=r["gender"] or "unknown",
                         notes=r["notes"] or "",
                         source="knowledge_base",
-                        locked=bool(r["locked"] or (r["status"] in ("approved", "verified"))),
+                        locked=bool(r["locked"]),
                         count=int(r["seen_count"] or 1),
+                        kb_status=str(r["status"] or ""),
+                        kb_confidence=float(r["confidence"] or 0.0),
+                        kb_seen=int(r["seen_count"] or 1),
                     )
                 )
         return matched

@@ -402,6 +402,19 @@ class FakeOllama:
 
 
 class TestEndToEndMockedPipeline(unittest.TestCase):
+    def setUp(self) -> None:
+        from jlt.web_glossary import set_default_transport
+
+        def _forbid_live_network(method, url, **kwargs):
+            raise AssertionError(f"Unit test attempted unmocked live HTTP {method} {url}")
+
+        set_default_transport(_forbid_live_network)
+
+    def tearDown(self) -> None:
+        from jlt.web_glossary import set_default_transport
+
+        set_default_transport(None)
+
     def test_full_pipeline_stage_major_and_resume(self):
         cfg = load_config("config.yaml")
         cfg.section("glossary")["web_lookup"] = False
@@ -772,6 +785,7 @@ class TestEndToEndMockedPipeline(unittest.TestCase):
         )
 
         cfg = load_config("config.yaml")
+        cfg.section("glossary")["web_lookup"] = False
         sample_jp = "第一章　始まり\n\nエミリアは静かに窓の外を見つめていた。"
         book = load_text(sample_jp, title="無職転生 ～蛇足編～ 4")
 
@@ -779,6 +793,7 @@ class TestEndToEndMockedPipeline(unittest.TestCase):
             proj = Path(td) / "work" / "無職転生_蛇足編_4_理不尽な孫の手"
             cfg.section("paths")["output_dir"] = str(Path(td) / "out")
             cfg.section("knowledge")["dir"] = str(Path(td) / "kb")
+            cfg.section("glossary")["web_cache_dir"] = str(Path(td) / "web_cache")
             fake = FakeOllama()
             with patch("jlt.pipeline.OllamaClient.from_config", return_value=fake):
                 final_path = run_project(cfg=cfg, proj_dir=proj, book=book, out_path=None, bilingual=True)
@@ -1956,6 +1971,360 @@ class TestEndToEndMockedPipeline(unittest.TestCase):
             with KnowledgeBase(kb_dir) as kb2:
                 kb2.sync_from_yaml()
                 self.assertEqual(kb2.summary()["terms_total"], 50)
+
+    def test_online_term_cross_check_fandom_ranking_sanitizer_and_kb_healing(self):
+        """Regression tests for online term cross-check (Fandom wikitext parsing, romaji guard, sanitizer & KB healing)."""
+        from jlt.glossary import _apply_locked_component_fixes, _sanitize_unlocked_terms, _web_cross_check_glossary
+        from jlt.knowledge import KnowledgeBase
+        from jlt.web_glossary import SeriesWebContext, TermWebEvidence, clean_series_queries, extract_fandom_evidence
+
+        # 1. clean_series_queries strips trailing parenthesized author names + volume numbers
+        qs = clean_series_queries("無職転生 ~蛇足編~4 (理不尽な孫の手)")
+        self.assertIn("無職転生", qs)
+        self.assertTrue(any("蛇足編" in q and "理不尽な孫の手" not in q for q in qs))
+
+        # 2. Fandom wikitext extraction: prefers localized "Scarecoat of Time" over raw romaji "Sukeakoto of Time"
+        sukeakoto_wiki = (
+            "{{Character Infobox\n"
+            "|Name = Sukeakoto\n"
+            "|Epithet = Sukeakoto of Time\n"
+            "|kanji = 時間のスケアコート\n"
+            "}}\n"
+            "'''Sukeakoto of Time''', also known as '''Scarecoat of Time''' is one of the 12 servants of [[Perugius Dola|Perugius]].\n"
+        )
+        ev_sc = extract_fandom_evidence("時間のスケアコート", "Sukeakoto", sukeakoto_wiki, "mushokutensei.fandom.com")
+        self.assertIsNotNone(ev_sc)
+        self.assertTrue(ev_sc.exact_jp_match)
+        self.assertEqual(ev_sc.best_en(), "Scarecoat of Time")
+
+        # 3. {{Nihongo|...}} extraction for organizations
+        rude_wiki = "{{Nihongo|'''Rude Mercenary Company'''|ルード傭兵団|Rūdo yōhei-dan}} is an organization in [[Sharia]]."
+        ev_rm = extract_fandom_evidence("ルード傭兵団", "Rude Mercenary Company", rude_wiki, "mushokutensei.fandom.com")
+        self.assertIsNotNone(ev_rm)
+        self.assertEqual(ev_rm.best_en(), "Rude Mercenary Company")
+
+        # 4. Component extraction for standalone surname (グリモル on Cliff Grimoire page)
+        cliff_wiki = "{{Character Infobox\n|Name = Cliff Grimoire\n|kanji = クリフ・グリモル\n}}\n'''Cliff Grimoire''' is a mage."
+        ev_gr = extract_fandom_evidence("グリモル", "Cliff Grimoire", cliff_wiki, "mushokutensei.fandom.com")
+        self.assertIsNotNone(ev_gr)
+        self.assertEqual(ev_gr.best_en(), "Grimoire")
+
+        # 5. Unlocked-term sanitizer + locked component consistency guard
+        gl = Glossary([
+            GlossaryTerm("アイシャ", "Aisha", kind="person", locked=True),
+            GlossaryTerm("オルステッド", "Orsted", kind="person", locked=True),
+            GlossaryTerm("クライブ・グリモル", "Clive Grimoire", kind="person", locked=True),
+            GlossaryTerm("アイシャ姉", "Aisha-nee", kind="title", locked=False),
+            GlossaryTerm("オルステッド様", "Orstead-sama", kind="title", locked=False),
+            GlossaryTerm("首席", "Vice President", kind="title", locked=False),
+            GlossaryTerm("グリモル", "Grimor", kind="person", locked=False),
+            GlossaryTerm("時間のスケアコート", "Time Scarecrow", kind="person", locked=False, count=2),
+        ])
+        removed = _sanitize_unlocked_terms(gl, drop_hon=True, ruby_readings={})
+        self.assertGreaterEqual(removed, 3)
+        self.assertNotIn("アイシャ姉", gl.terms)
+        self.assertNotIn("オルステッド様", gl.terms)
+        self.assertNotIn("首席", gl.terms)
+        self.assertIn("アイシャ", gl.terms)
+
+        comp_fixes = _apply_locked_component_fixes(gl)
+        self.assertEqual(gl.terms["グリモル"].en, "Grimoire")
+        self.assertEqual(len(comp_fixes), 1)
+
+        # 6. End-to-end _web_cross_check_glossary with romaji guard + KB healing of stale verified guess
+        with tempfile.TemporaryDirectory() as td:
+            cfg = load_config("config.yaml")
+            cfg.section("glossary")["web_lookup"] = True
+            cfg.section("glossary")["web_cross_check"] = True
+            cfg.section("glossary")["accept_web"] = True
+            cfg.section("glossary")["web_cache_dir"] = str(Path(td) / "web_cache")
+            store = Store(Path(td) / "project.db")
+            try:
+                store.set_meta("title", "無職転生 ～蛇足編～4")
+                kb_dir = Path(td) / "kb"
+                with KnowledgeBase(kb_dir) as kb:
+                    # Seed stale wrong guess in KB with high confidence (simulating self-reinforced error)
+                    kb.upsert_term(
+                        jp="時間のスケアコート",
+                        en="Time Scarecrow",
+                        kind="person",
+                        status="verified",
+                        verified_passes=3,
+                        confidence=0.95,
+                        locked=False,
+                    )
+                    ctx = SeriesWebContext(
+                        series_query="無職転生",
+                        title_en="Mushoku Tensei: Jobless Reincarnation",
+                        fandom_domain="mushokutensei.fandom.com",
+                        fandom_name="Mushoku Tensei Wiki",
+                    )
+
+                    class _RomajiReturningClient:
+                        """Simulates an LLM returning raw romaji 'Sukeakoto of Time' — guard must upgrade to 'Scarecoat of Time'."""
+                        def chat(self, *args, **kwargs):
+                            from jlt.ollama_client import ChatResult
+                            return ChatResult(
+                                text='{"decisions":[{"jp":"時間のスケアコート","action":"update","en":"Sukeakoto of Time","reason":"wiki match"}]}',
+                                eval_tokens=20,
+                                eval_seconds=0.1,
+                                prompt_tokens=100,
+                                done_reason="stop",
+                            )
+
+                    blks = [SBlock(1, 0, 0, "para", 0, "時間のスケアコートだ。")]
+                    with patch("jlt.web_glossary.cross_check_terms_online", return_value=(ctx, {"時間のスケアコート": ev_sc})):
+                        corr = _web_cross_check_glossary(
+                            cfg=cfg,
+                            store=store,
+                            client=_RomajiReturningClient(),
+                            spec=cfg.model("qwen35_9b"),
+                            glossary=gl,
+                            blocks=blks,
+                            kb=kb,
+                        )
+                    self.assertEqual(len(corr), 1)
+                    self.assertEqual(gl.terms["時間のスケアコート"].en, "Scarecoat of Time")
+                    self.assertEqual(gl.terms["時間のスケアコート"].source, "web:fandom")
+                    # KB must be healed from "Time Scarecrow" -> "Scarecoat of Time"
+                    kb_row = kb.conn.execute("SELECT en FROM terms WHERE jp=?", ("時間のスケアコート",)).fetchone()
+                    self.assertIsNotNone(kb_row)
+                    self.assertEqual(kb_row["en"], "Scarecoat of Time")
+            finally:
+                store.close()
+
+    def test_web_budget_circuit_breakers_negative_cache_safe_writeback_and_undo(self):
+        """Verify hard budgets, 429/offline circuit breakers, negative cache, corrupt quarantine, safe write-back & KB undo."""
+        import requests as _requests
+        from jlt.glossary import _web_cross_check_glossary
+        from jlt.knowledge import KnowledgeBase
+        from jlt.web_glossary import (
+            SeriesWebContext,
+            TermWebEvidence,
+            WebTelemetry,
+            cross_check_terms_online,
+            extract_fandom_evidence,
+        )
+
+        # 1. Offline circuit breaker: first ConnectionError trips global_offline immediately (<= 1 attempt!)
+        with tempfile.TemporaryDirectory() as td:
+            calls = []
+
+            def offline_transport(method, url, **kwargs):
+                calls.append((method, url))
+                raise _requests.ConnectionError("DNS unreachable")
+
+            telem = WebTelemetry()
+            terms = [GlossaryTerm(f"キャラ{i}", f"Char{i}", kind="person", count=5) for i in range(15)]
+            ctx, evs = cross_check_terms_online(
+                terms=terms,
+                title="架空の物語 1",
+                cache_dir=Path(td),
+                max_terms=10,
+                max_requests_per_run=15,
+                telemetry=telem,
+                transport=offline_transport,
+            )
+            self.assertEqual(ctx.status, "offline")
+            self.assertEqual(evs, {})
+            self.assertEqual(len(calls), 1, f"Expected immediate offline breaker after 1 call, got {len(calls)}")
+            self.assertTrue(any(t.startswith("offline:") for t in telem.circuit_trips))
+
+        # 2. Unlisted web novel negative caching: Run 1 caches status='unlisted_series', Run 2 makes 0 calls!
+        with tempfile.TemporaryDirectory() as td:
+            calls = []
+
+            def empty_online_transport(method, url, **kwargs):
+                calls.append((method, url))
+                if "anilist" in url:
+                    return 200, {"data": {"Page": {"media": []}}}, {}
+                return 200, {"query": {"pages": {}}}, {}
+
+            terms = [GlossaryTerm("オリジナルキャラ", "OriginalChar", kind="person", count=4)]
+            ctx1, evs1 = cross_check_terms_online(
+                terms=terms,
+                title="名もなき異世界転生記 1",
+                cache_dir=Path(td),
+                max_terms=10,
+                max_requests_per_run=15,
+                transport=empty_online_transport,
+            )
+            self.assertEqual(ctx1.status, "unlisted_series")
+            self.assertEqual(evs1, {})
+            first_run_calls = len(calls)
+            self.assertLessEqual(first_run_calls, 4)
+
+            # Second run (same series or Vol. 2) must hit negative cache -> 0 HTTP requests!
+            ctx2, evs2 = cross_check_terms_online(
+                terms=terms,
+                title="名もなき異世界転生記 2",
+                cache_dir=Path(td),
+                max_terms=10,
+                max_requests_per_run=15,
+                transport=empty_online_transport,
+            )
+            self.assertEqual(ctx2.status, "unlisted_series")
+            self.assertEqual(len(calls), first_run_calls)
+
+        # 3. HTTP 429 host circuit breaker + hard max_requests_per_run ceiling (zero retry storms)
+        with tempfile.TemporaryDirectory() as td:
+            fandom_calls = []
+            all_calls = []
+
+            def rate_limit_transport(method, url, **kwargs):
+                all_calls.append(url)
+                if "anilist" in url:
+                    return 200, {
+                        "data": {
+                            "Page": {
+                                "media": [
+                                    {
+                                        "format": "NOVEL",
+                                        "synonyms": ["Mushoku Tensei"],
+                                        "title": {"native": "無職転生", "english": "Mushoku Tensei", "romaji": "Mushoku Tensei"},
+                                        "characters": {"nodes": []},
+                                    }
+                                ]
+                            }
+                        }
+                    }, {}
+                if "ja.wikipedia.org" in url and (kwargs.get("params") or {}).get("generator") == "search":
+                    return 200, {
+                        "query": {
+                            "pages": {
+                                "1": {
+                                    "index": 1,
+                                    "title": "無職転生",
+                                    "langlinks": [{"*": "Mushoku Tensei"}],
+                                    "pageprops": {"wikibase_item": "Q19840456"},
+                                }
+                            }
+                        }
+                    }, {}
+                if "wikidata.org" in url and (kwargs.get("params") or {}).get("action") == "wbgetentities" and "ids" in (kwargs.get("params") or {}):
+                    return 200, {
+                        "entities": {
+                            "Q19840456": {
+                                "claims": {"P6262": [{"mainsnak": {"datavalue": {"value": "mushokutensei:Light_Novel"}}}]}
+                            }
+                        }
+                    }, {}
+                if "mushokutensei.fandom.com" in url:
+                    p = kwargs.get("params") or {}
+                    if p.get("meta") == "siteinfo":
+                        return 200, {"query": {"general": {"lang": "en", "sitename": "Mushoku Tensei Wiki"}, "statistics": {"articles": 800}}}, {}
+                    if "OR" in str(p.get("gsrsearch") or ""):
+                        return 200, {"query": {"pages": {"1": {"revisions": [{"slots": {"main": {"*": "無職転生 ルーデウス"}}}]}}}}, {}
+                    # Simulate Cloudflare 429 on first term lookup -> must trip host breaker immediately!
+                    fandom_calls.append(url)
+                    return 429, None, {"Retry-After": "60"}
+                return 200, {"query": {"pages": {}}}, {}
+
+            telem = WebTelemetry()
+            many_terms = [GlossaryTerm(f"魔術師{i}", f"Mage{i}", kind="person", count=5) for i in range(20)]
+            ctx, _ = cross_check_terms_online(
+                terms=many_terms,
+                title="無職転生 1",
+                cache_dir=Path(td),
+                sample_jp_terms=["ルーデウス"],
+                max_terms=10,
+                max_requests_per_run=15,
+                telemetry=telem,
+                transport=rate_limit_transport,
+            )
+            self.assertEqual(ctx.fandom_domain, "mushokutensei.fandom.com")
+            self.assertEqual(len(fandom_calls), 1, "429 must immediately trip Fandom circuit breaker (no retry storm)")
+            self.assertLessEqual(len(all_calls), 15)
+            self.assertTrue(any("http_429" in t for t in telem.circuit_trips))
+
+        # 4. Corrupt cache quarantine: corrupt JSON is moved to .corrupt.bak without crashing
+        with tempfile.TemporaryDirectory() as td:
+            from jlt.web_glossary import _cache_slug, _read_versioned_json
+
+            bad = Path(td) / f"{_cache_slug('壊れたキャッシュ')}_ctx.json"
+            bad.write_text("{not valid json!!!", encoding="utf-8")
+            self.assertIsNone(_read_versioned_json(bad))
+            self.assertFalse(bad.exists())
+            self.assertTrue(bad.with_name(bad.name + ".corrupt.bak").exists())
+
+        # 5. KB lock decoupling + Safe Write-Back (suggest_on_conflict default vs --accept-web + cross-series + undo_last_override)
+        with tempfile.TemporaryDirectory() as td:
+            cfg = load_config("config.yaml")
+            cfg.section("glossary")["web_mode"] = "aggressive"
+            cfg.section("glossary")["web_write_policy"] = "suggest_on_conflict"
+            cfg.section("glossary")["web_cache_dir"] = str(Path(td) / "web_cache")
+            store = Store(Path(td) / "project.db")
+            try:
+                store.set_meta("title", "無職転生 ～蛇足編～4")
+                kb_dir = Path(td) / "kb"
+                with KnowledgeBase(kb_dir) as kb:
+                    kb.upsert_term(
+                        jp="時間のスケアコート",
+                        en="Time Scarecrow",
+                        kind="person",
+                        status="verified",
+                        verified_passes=3,
+                        confidence=0.95,
+                        count=20,
+                        locked=False,
+                        series="無職転生",
+                    )
+                    # Decoupled lock check: status='verified' with locked=0 MUST stay locked=False!
+                    seeded = kb.matching_glossary_terms("時間のスケアコートだ。")
+                    self.assertEqual(len(seeded), 1)
+                    self.assertFalse(seeded[0].locked)
+                    self.assertEqual(seeded[0].kb_status, "verified")
+
+                    sukeakoto_wiki = (
+                        "{{Character Infobox\n|Name = Sukeakoto\n|kanji = 時間のスケアコート\n}}\n"
+                        "'''Sukeakoto of Time''', also known as '''Scarecoat of Time''' is a spirit.\n"
+                    )
+                    ev_sc = extract_fandom_evidence("時間のスケアコート", "Sukeakoto", sukeakoto_wiki, "mushokutensei.fandom.com")
+                    self.assertEqual(ev_sc.authority, "high")
+                    ctx = SeriesWebContext(
+                        series_query="無職転生",
+                        status="ok",
+                        title_en="Mushoku Tensei",
+                        fandom_domain="mushokutensei.fandom.com",
+                        fandom_name="Mushoku Tensei Wiki",
+                    )
+                    blks = [SBlock(1, 0, 0, "para", 0, "時間のスケアコートだ。")]
+
+                    # A) Default `suggest_on_conflict`: does NOT overwrite verified KB entry; stages suggested_en & preserves spoiler-free notes!
+                    gl_sug = Glossary([seeded[0]])
+                    with patch("jlt.web_glossary.cross_check_terms_online", return_value=(ctx, {"時間のスケアコート": ev_sc})):
+                        corr_a = _web_cross_check_glossary(cfg=cfg, store=store, client=None, spec=None, glossary=gl_sug, blocks=blks, kb=kb)
+                    self.assertEqual(corr_a, [])
+                    self.assertEqual(gl_sug.terms["時間のスケアコート"].en, "Time Scarecrow")
+                    self.assertEqual(gl_sug.terms["時間のスケアコート"].suggested_en, "Scarecoat of Time")
+                    self.assertIn("mushokutensei.fandom.com", gl_sug.terms["時間のスケアコート"].web_provenance)
+                    self.assertEqual(gl_sug.terms["時間のスケアコート"].notes, "")  # no spoiler leaked into prompt notes!
+
+                    # B) Cross-series conflict: even with accept_web=True, different series MUST stay suggest-only!
+                    other_ctx = SeriesWebContext(series_query="別シリーズ", status="ok", fandom_domain="other.fandom.com")
+                    cfg.section("glossary")["accept_web"] = True
+                    seeded_b = kb.matching_glossary_terms("時間のスケアコートだ。")
+                    gl_cross = Glossary([seeded_b[0]])
+                    with patch("jlt.web_glossary.cross_check_terms_online", return_value=(other_ctx, {"時間のスケアコート": ev_sc})):
+                        corr_b = _web_cross_check_glossary(cfg=cfg, store=store, client=None, spec=None, glossary=gl_cross, blocks=blks, kb=kb)
+                    self.assertEqual(corr_b, [])
+                    self.assertEqual(kb.conn.execute("SELECT en FROM terms WHERE jp=?", ("時間のスケアコート",)).fetchone()["en"], "Time Scarecrow")
+
+                    # C) Same-series with accept_web=True: applies cleanly, logs audit entry, and undo_last_override reverts it!
+                    seeded_c = kb.matching_glossary_terms("時間のスケアコートだ。")
+                    gl_acc = Glossary([seeded_c[0]])
+                    with patch("jlt.web_glossary.cross_check_terms_online", return_value=(ctx, {"時間のスケアコート": ev_sc})):
+                        corr_c = _web_cross_check_glossary(cfg=cfg, store=store, client=None, spec=None, glossary=gl_acc, blocks=blks, kb=kb)
+                    self.assertEqual(len(corr_c), 1)
+                    self.assertEqual(gl_acc.terms["時間のスケアコート"].en, "Scarecoat of Time")
+                    self.assertEqual(kb.conn.execute("SELECT en FROM terms WHERE jp=?", ("時間のスケアコート",)).fetchone()["en"], "Scarecoat of Time")
+
+                    reverted = kb.undo_last_override(count=1)
+                    self.assertEqual(len(reverted), 1)
+                    self.assertEqual(reverted[0]["restored_en"], "Time Scarecrow")
+                    self.assertEqual(kb.conn.execute("SELECT en FROM terms WHERE jp=?", ("時間のスケアコート",)).fetchone()["en"], "Time Scarecrow")
+            finally:
+                store.close()
 
 
 if __name__ == "__main__":

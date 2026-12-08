@@ -15,7 +15,13 @@ import yaml
 from . import events, jp_dict
 from .config import Config, ModelSpec
 from .ollama_client import OllamaClient, OllamaError
-from .prompts import GLOSSARY_SCHEMA, glossary_classify_messages, glossary_extract_messages
+from .prompts import (
+    GLOSSARY_SCHEMA,
+    GLOSSARY_WEB_VERIFY_SCHEMA,
+    glossary_classify_messages,
+    glossary_extract_messages,
+    glossary_web_verify_messages,
+)
 from .store import SBlock, Store
 from .textutil import has_japanese, parse_json_loose, similarity
 
@@ -76,6 +82,11 @@ class GlossaryTerm:
     source: str = "auto"
     locked: bool = False
     count: int = 0
+    kb_status: str = ""
+    kb_confidence: float = 0.0
+    kb_seen: int = 0
+    suggested_en: str = ""
+    web_provenance: str = ""
 
     def to_yaml_dict(self) -> dict:
         d = {"jp": self.jp, "en": self.en, "kind": self.kind}
@@ -83,6 +94,12 @@ class GlossaryTerm:
             d["gender"] = self.gender
         if self.notes:
             d["notes"] = self.notes
+        if self.suggested_en:
+            d["suggested_en"] = self.suggested_en
+        if self.web_provenance:
+            d["web_provenance"] = self.web_provenance
+        if self.source and self.source.startswith(("web:", "locked_component")):
+            d["source"] = self.source
         if self.locked:
             d["locked"] = True
         if self.count:
@@ -167,6 +184,8 @@ class Glossary:
                     source=str(item.get("source") or ("user" if force_locked else "yaml")),
                     locked=True if force_locked else bool(item.get("locked", False)),
                     count=int(item.get("count") or 0),
+                    suggested_en=str(item.get("suggested_en") or ""),
+                    web_provenance=str(item.get("web_provenance") or ""),
                 )
             )
         return cls(terms)
@@ -271,6 +290,415 @@ def _count_occurrences(blocks: Sequence[SBlock], term: str) -> int:
     return sum(b.jp.count(term) for b in blocks if b.kind != "scene_break")
 
 
+def _find_snippet(blocks: Sequence[SBlock], jp: str, radius: int = 45) -> str:
+    for b in blocks:
+        if b.kind == "scene_break":
+            continue
+        idx = b.jp.find(jp)
+        if idx >= 0:
+            return b.jp[max(0, idx - radius) : min(len(b.jp), idx + len(jp) + radius)].replace("\n", " ")
+    return ""
+
+
+def _sanitize_unlocked_terms(
+    glossary: Glossary,
+    *,
+    drop_hon: bool,
+    ruby_readings: dict[str, str],
+) -> int:
+    """Clean stale/poisoned unlocked terms seeded from KB or prior glossary.yaml (never touches locked entries)."""
+    removed = 0
+    for jp in list(glossary.terms.keys()):
+        t = glossary.terms.get(jp)
+        if t is None or t.locked:
+            continue
+        clean_jp = strip_honorific(t.jp)
+        if clean_jp != t.jp:
+            del glossary.terms[jp]
+            if clean_jp not in glossary.terms:
+                t.jp = clean_jp
+                glossary.terms[clean_jp] = t
+            else:
+                removed += 1
+            continue
+        if drop_hon:
+            km = _JP_KINSHIP_SUFFIX_RE.match(t.jp)
+            if km and km.group(1) in glossary.terms and glossary.terms[km.group(1)].locked:
+                del glossary.terms[jp]
+                removed += 1
+                continue
+            cleaned_en = _EN_HONORIFIC_TAIL_RE.sub("", t.en).strip()
+            if cleaned_en:
+                t.en = cleaned_en
+        if t.jp in _STOP_TERMS or jp_dict.is_common_word(t.jp, ruby_readings=ruby_readings):
+            del glossary.terms[jp]
+            removed += 1
+    return removed
+
+
+def _apply_locked_component_fixes(glossary: Glossary) -> list[tuple[str, str, str]]:
+    """Ensure standalone unlocked name parts (e.g. グリモル) match locked full names (e.g. クライブ・グリモル -> Clive Grimoire)."""
+    comp_map: dict[str, set[str]] = defaultdict(set)
+    for t in glossary.terms.values():
+        if not t.locked or t.kind != "person":
+            continue
+        jp_parts = [p.strip() for p in re.split(r"[・\s\u3000=＝]+", t.jp) if p.strip()]
+        en_parts = [p.strip() for p in t.en.split() if p.strip()]
+        if len(jp_parts) < 2 or len(jp_parts) != len(en_parts):
+            continue
+        # Only align when same order (Western katakana names with ・/= use Given Family = same order as Western EN)
+        if any(sep in t.jp for sep in ("・", "=", "＝")):
+            for j_p, e_p in zip(jp_parts, en_parts):
+                if len(j_p) >= 2 and e_p and e_p[0].isupper():
+                    comp_map[j_p].add(e_p)
+
+    unambiguous = {jp_p: next(iter(en_set)) for jp_p, en_set in comp_map.items() if len(en_set) == 1}
+    fixed: list[tuple[str, str, str]] = []
+    for jp, t in glossary.terms.items():
+        if t.locked:
+            continue
+        target_en = unambiguous.get(jp)
+        if target_en and t.en.lower() != target_en.lower():
+            old_en = t.en
+            t.en = target_en
+            t.source = "locked_component"
+            t.notes = f"{t.notes}; aligned with locked full name".strip("; ")
+            fixed.append((jp, old_en, target_en))
+    return fixed
+
+
+def _is_grounded_in_evidence(cand_en: str, official_candidates: Sequence[str]) -> bool:
+    """Ensure LLM-selected `en` is grounded in fetched web candidates (prevents hallucinated overrides)."""
+    c = (cand_en or "").strip().lower()
+    if not c or not official_candidates:
+        return False
+    c_words = set(re.findall(r"[a-z0-9]+", c))
+    for oc in official_candidates:
+        o = (oc or "").strip().lower()
+        if not o:
+            continue
+        if c == o or c in o or o in c:
+            return True
+        o_words = set(re.findall(r"[a-z0-9]+", o))
+        if c_words and o_words:
+            overlap = len(c_words & o_words) / max(1, len(c_words))
+            if overlap >= 0.70:
+                return True
+    return False
+
+
+def _web_cross_check_glossary(
+    *,
+    cfg: Config,
+    store: Store,
+    client: OllamaClient | None,
+    spec: ModelSpec | None,
+    glossary: Glossary,
+    blocks: Sequence[SBlock],
+    kb=None,
+    budget=None,
+    transport=None,
+) -> list[tuple[str, str, str]]:
+    """Cheapest-first gated, strictly budgeted online cross-check with safe write-back & telemetry."""
+    from . import web_glossary
+
+    ncfg = cfg.section("network")
+    gcfg = cfg.section("glossary")
+    mode = str(gcfg.get("web_mode") or ("auto" if gcfg.get("web_lookup", True) and gcfg.get("web_cross_check", True) else "off")).strip().lower()
+    if ncfg.get("offline", False) or not gcfg.get("web_lookup", True) or not gcfg.get("web_cross_check", True) or mode == "off":
+        return []
+    if mode not in ("auto", "aggressive"):
+        mode = "auto"
+
+    accept_web = bool(gcfg.get("accept_web", False))
+    write_policy = str(gcfg.get("web_write_policy") or "suggest_on_conflict").strip().lower()
+    max_terms_default = 25 if mode == "aggressive" else 10
+    max_checks = int(gcfg.get("web_max_terms", max_terms_default) or max_terms_default)
+    max_reqs_default = 30 if mode == "aggressive" else 15
+    max_requests = int(gcfg.get("web_max_requests_per_run", max_reqs_default) or max_reqs_default)
+    wall_cap_s = float(gcfg.get("web_timeout_s", 20.0) or 20.0)
+    pos_ttl_days = int(gcfg.get("web_positive_ttl_days", 30) or 30)
+    neg_ttl_days = int(gcfg.get("web_negative_ttl_days", 7) or 7)
+    user_agent = str(gcfg.get("web_user_agent") or web_glossary.DEFAULT_USER_AGENT)
+    min_occ = int(gcfg.get("min_occurrences", 3) or 3)
+    total_jp_chars = sum(len(b.jp) for b in blocks if b.kind != "scene_break")
+    eff_min_occ = 1 if total_jp_chars < 4000 else max(2, min_occ - 1)
+    heading_text = "\n".join(b.jp for b in blocks if b.kind == "heading")
+
+    telem = web_glossary.WebTelemetry(mode=mode)
+    allowed_kinds = {"person", "place", "organization", "skill", "item", "title"} | ({"term"} if mode == "aggressive" else set())
+
+    # Cheapest-first Gatekeeper: filter & rank eligible unlocked terms before touching the network
+    eligible: list[tuple[tuple[int, int, int, str], GlossaryTerm]] = []
+    for t in glossary.all():
+        if t.locked:
+            telem.record_skip("locked")
+            continue
+        if not t.jp or len(t.jp) < 2 or not has_japanese(t.jp):
+            telem.record_skip("trivial")
+            continue
+        if str(t.source or "").startswith("web:"):
+            telem.record_skip("already_web_checked")
+            continue
+        if t.source == "locked_component":
+            telem.record_skip("locked_component")
+            continue
+        if t.kind not in allowed_kinds:
+            telem.record_skip("kind_excluded")
+            continue
+        # In `auto` mode, skip high-confidence local KB-verified terms unless user explicitly asked to audit (`accept_web` / `aggressive`)
+        if mode == "auto" and not accept_web and t.kb_status == "verified" and t.kb_confidence >= 0.85 and t.kb_seen >= 5:
+            telem.record_skip("kb_verified")
+            continue
+        in_heading = bool(heading_text and t.jp in heading_text)
+        if t.count < eff_min_occ and not in_heading:
+            telem.record_skip("low_freq")
+            continue
+        eligible.append(((0 if in_heading else 1, -t.count, -len(t.jp), t.jp), t))
+
+    if not eligible:
+        events.emit("web_telemetry", **telem.to_summary_dict())
+        return []
+
+    eligible.sort(key=lambda pair: pair[0])
+    if len(eligible) > max_checks:
+        telem.record_skip("max_terms_cap", len(eligible) - max_checks)
+    check_candidates = [t for _, t in eligible[:max_checks]]
+
+    cache_dir = cfg.resolve_path(gcfg.get("web_cache_dir", "data/glossaries/web_cache"))
+    web_glossary.migrate_legacy_cache(cache_dir)
+    title = store.get_meta("title") or ""
+    project_name = store.get_meta("project_name") or ""
+    locked_probes = [t.jp for t in glossary.all() if t.locked and len(t.jp) >= 3 and t.kind in ("person", "place", "organization")][:4]
+    sample_probes = locked_probes + [t.jp for t in check_candidates[:4]]
+
+    ctx, evidence_map = web_glossary.cross_check_terms_online(
+        terms=check_candidates,
+        title=title,
+        project_name=project_name,
+        cache_dir=cache_dir,
+        sample_jp_terms=sample_probes,
+        max_terms=max_checks,
+        max_requests_per_run=max_requests,
+        wall_clock_cap_s=wall_cap_s,
+        positive_ttl_days=pos_ttl_days,
+        negative_ttl_days=neg_ttl_days,
+        mode=mode,
+        user_agent=user_agent,
+        telemetry=telem,
+        transport=transport,
+    )
+    if ctx.title_en and not store.get_meta("series_title_en"):
+        store.set_meta("series_title_en", ctx.title_en)
+
+    if not evidence_map:
+        events.emit("web_telemetry", **telem.to_summary_dict())
+        if telem.total_requests > 0 or telem.circuit_trips:
+            events.log_ui(
+                log,
+                "GLOSSARY",
+                "Web cross-check (%s): %d req(s), %d cache hit(s), 0 new matches%s.",
+                mode,
+                telem.total_requests,
+                telem.cache_hits_pos + telem.cache_hits_neg,
+                f" [circuit: {', '.join(telem.circuit_trips)}]" if telem.circuit_trips else "",
+            )
+        return []
+
+    drop_hon = str(cfg.style.get("honorifics", "drop")).lower() == "drop"
+    verify_items: list[dict] = []
+    for t in check_candidates:
+        ev = evidence_map.get(t.jp)
+        if ev is None:
+            continue
+        verify_items.append(
+            {
+                "jp": t.jp,
+                "current_en": t.en,
+                "kind": t.kind,
+                "book_snippet": _find_snippet(blocks, t.jp),
+                "web_source": ev.source,
+                "web_title": ev.page_title,
+                "web_candidates": ev.official_candidates,
+                "web_snippet": ev.snippet,
+            }
+        )
+
+    decisions: dict[str, tuple[str, str, str]] = {}
+    if client is not None and spec is not None and verify_items:
+        for i in range(0, len(verify_items), 15):
+            if budget is not None:
+                budget.check("Glossary Web Cross-Check")
+            batch = verify_items[i : i + 15]
+            try:
+                res = client.chat(
+                    spec,
+                    glossary_web_verify_messages(batch, cfg.style, series_title=ctx.title_en or title),
+                    temperature=0.05,
+                    fmt=GLOSSARY_WEB_VERIFY_SCHEMA,
+                    num_predict=2048,
+                )
+                parsed = parse_json_loose(res.text)
+                for dec in (parsed.get("decisions") or []):
+                    if not isinstance(dec, dict):
+                        continue
+                    d_jp = str(dec.get("jp") or "").strip()
+                    d_act = str(dec.get("action") or "keep").strip().lower()
+                    d_en = str(dec.get("en") or "").strip()
+                    d_reason = str(dec.get("reason") or "").strip()
+                    if d_jp in evidence_map:
+                        decisions[d_jp] = (d_act, d_en, d_reason)
+            except (OllamaError, ValueError) as exc:
+                log.warning("Glossary web-verify LLM call failed: %s (using deterministic web fallback)", exc)
+
+    corrections: list[tuple[str, str, str]] = []
+    suggestions: list[tuple[str, str, str]] = []
+    kb_dirty = False
+    for it in verify_items:
+        jp = it["jp"]
+        t = glossary.terms.get(jp)
+        ev = evidence_map.get(jp)
+        if t is None or t.locked or ev is None:
+            continue
+        dec = decisions.get(jp)
+        chosen_en = ""
+        if dec is not None:
+            act, d_en, _d_reason = dec
+            if act == "update" and d_en and not has_japanese(d_en):
+                best_ev = ev.best_en()
+                if best_ev and web_glossary._looks_like_raw_romaji(d_en, jp) and not web_glossary._looks_like_raw_romaji(best_ev, jp):
+                    chosen_en = best_ev
+                elif _is_grounded_in_evidence(d_en, ev.official_candidates):
+                    chosen_en = d_en
+                elif ev.authority == "high" and best_ev:
+                    chosen_en = best_ev
+            elif act == "keep":
+                t.source = f"web:{ev.source}"
+                continue
+        elif ev.exact_jp_match and ev.authority == "high" and ev.best_en():
+            chosen_en = ev.best_en()
+
+        if not chosen_en or has_japanese(chosen_en):
+            continue
+        if drop_hon:
+            chosen_en = _EN_HONORIFIC_TAIL_RE.sub("", chosen_en).strip()
+        if not chosen_en:
+            continue
+
+        old_en = t.en
+        prov = f"{ev.source}: {ev.page_title}" + (f" ({ev.url})" if ev.url else "")
+        t.source = f"web:{ev.source}"
+        t.web_provenance = prov
+
+        if chosen_en.lower() == old_en.lower():
+            continue
+
+        # Safe Write-Back Policy: separate fresh-term auto-apply vs verified-KB conflict protection
+        kb_status = t.kb_status
+        kb_seen = t.kb_seen
+        kb_series = ""
+        if kb is not None:
+            try:
+                krow = kb.conn.execute("SELECT status, seen_count, series FROM terms WHERE jp=?", (strip_honorific(jp),)).fetchone()
+                if krow is not None:
+                    kb_status = str(krow["status"] or kb_status)
+                    kb_seen = max(kb_seen, int(krow["seen_count"] or 0))
+                    kb_series = str(krow["series"] or "").strip()
+            except Exception:
+                pass
+        is_verified_kb_conflict = bool(kb_status == "verified" and kb_seen >= 1)
+        is_cross_series = bool(kb_series and ctx.series_query and kb_series != ctx.series_query)
+        allow_auto_overwrite = (
+            not is_cross_series
+            and (
+                (not is_verified_kb_conflict and ev.exact_jp_match)
+                or (is_verified_kb_conflict and (accept_web or write_policy == "auto_same_series") and ev.authority == "high")
+            )
+        )
+
+        if not allow_auto_overwrite:
+            # Suggest-only: preserve existing `en`, stage `suggested_en` in glossary.yaml & KB alternates (zero flip-flopping!)
+            t.suggested_en = chosen_en
+            suggestions.append((jp, old_en, chosen_en))
+            telem.suggested_for_review += 1
+            if kb is not None:
+                try:
+                    if kb.record_term_suggestion(jp=jp, suggested_en=chosen_en, commit=False):
+                        kb_dirty = True
+                except Exception as exc:
+                    log.debug("Could not record web suggestion for '%s' in KB: %s", jp, exc)
+            continue
+
+        # Auto-apply (fresh low-confidence term OR user-approved --accept-web same-series high-authority match)
+        t.en = chosen_en
+        t.suggested_en = ""
+        corrections.append((jp, old_en, chosen_en))
+        telem.auto_applied += 1
+        if kb is not None:
+            try:
+                kb.upsert_term(
+                    jp=jp,
+                    en=chosen_en,
+                    kind=t.kind,
+                    gender=t.gender,
+                    notes=t.notes,
+                    status="verified",
+                    verified_passes=3,
+                    locked=False,
+                    confidence=0.92,
+                    count=max(1, t.count),
+                    book_name=title or project_name,
+                    series=ctx.series_query,
+                    force_override_unlocked=is_verified_kb_conflict,
+                    audit_source=f"web:{ev.source}",
+                    audit_reason=prov,
+                    commit=False,
+                )
+                kb_dirty = True
+            except Exception as exc:
+                log.debug("Could not propagate web-verified term '%s' to KB: %s", jp, exc)
+
+    if kb is not None and kb_dirty:
+        try:
+            kb.conn.commit()
+            kb.export_yaml()
+        except Exception as exc:
+            log.debug("Could not commit/export web-verified KB terms: %s", exc)
+
+    events.emit("web_telemetry", **telem.to_summary_dict())
+    host_bits = ", ".join(f"{h}={n}" for h, n in sorted(telem.requests_by_host.items())) or "0"
+    wiki_lbl = f"{ctx.fandom_name or ctx.fandom_domain}" if ctx.fandom_domain else "Wikipedia/Wikidata"
+    events.log_ui(
+        log,
+        "GLOSSARY",
+        "Web cross-check (%s via %s): %d req(s) [%s], %d cache/bulk hit(s), %d applied, %d suggested.",
+        mode,
+        wiki_lbl,
+        telem.total_requests,
+        host_bits,
+        telem.cache_hits_pos + telem.cache_hits_neg + telem.bulk_harvest_hits,
+        len(corrections),
+        len(suggestions),
+    )
+    if corrections:
+        summary = "; ".join(f"{jp}: {old} -> {new}" for jp, old, new in corrections[:8])
+        if len(corrections) > 8:
+            summary += f"; +{len(corrections) - 8} more"
+        events.log_ui(log, "GLOSSARY", "Web cross-check applied %d official spelling(s): %s", len(corrections), summary)
+    if suggestions:
+        sug_summary = "; ".join(f"{jp}: keep '{old}' or accept '{new}'" for jp, old, new in suggestions[:6])
+        if len(suggestions) > 6:
+            sug_summary += f"; +{len(suggestions) - 6} more"
+        events.log_ui(
+            log,
+            "GLOSSARY",
+            "Web suggestions for review (%d conflict(s) with local KB — edit glossary.yaml or re-run with --accept-web): %s",
+            len(suggestions),
+            sug_summary,
+        )
+    return corrections
+
+
 def build_glossary(
     *,
     cfg: Config,
@@ -330,6 +758,11 @@ def build_glossary(
         except Exception:
             pass
 
+    drop_hon = str(cfg.style.get("honorifics", "drop")).lower() == "drop"
+    sanitized_n = _sanitize_unlocked_terms(glossary, drop_hon=drop_hon, ruby_readings=ruby_readings)
+    if sanitized_n:
+        events.log_ui(log, "GLOSSARY", "Sanitized %d stale/common unlocked seed term(s) before mining.", sanitized_n)
+
     min_occ = int(gcfg.get("min_occurrences", 3))
     eff_min_occ = min(min_occ, 2) if total_jp_chars < 4000 else min_occ
     max_terms = int(gcfg.get("max_terms", 200))
@@ -383,7 +816,6 @@ def build_glossary(
         len(passages),
     )
 
-    drop_hon = str(cfg.style.get("honorifics", "drop")).lower() == "drop"
     en_votes: dict[str, Counter] = defaultdict(Counter)
     en_canon: dict[tuple[str, str], GlossaryTerm] = {}
 
@@ -544,6 +976,34 @@ def build_glossary(
     # Refresh counts; preserve all locked terms and keep up to max_terms highest-frequency mined terms.
     for t in glossary.terms.values():
         t.count = full_jp.count(t.jp)
+    comp_fixes = _apply_locked_component_fixes(glossary)
+    if comp_fixes:
+        summary = "; ".join(f"{jp}: {old} -> {new}" for jp, old, new in comp_fixes[:6])
+        events.log_ui(log, "GLOSSARY", "Aligned %d standalone name part(s) with locked glossary: %s", len(comp_fixes), summary)
+        if kb is not None:
+            try:
+                with kb.conn:
+                    for jp, _old, new_en in comp_fixes:
+                        t_c = glossary.terms[jp]
+                        kb.upsert_term(
+                            jp=jp,
+                            en=new_en,
+                            kind=t_c.kind,
+                            gender=t_c.gender,
+                            notes=t_c.notes,
+                            status="verified",
+                            verified_passes=3,
+                            locked=False,
+                            confidence=0.95,
+                            count=max(1, t_c.count),
+                            book_name=store.get_meta("title") or store.get_meta("project_name") or "",
+                            force_override_unlocked=True,
+                            commit=False,
+                        )
+                kb.export_yaml()
+            except Exception as exc:
+                log.debug("Could not sync locked-component fixes to KB: %s", exc)
+
     ordered = glossary.all()
     locked_terms = [t for t in ordered if t.locked]
     min_keep_occ = 1 if total_jp_chars < 4000 else max(1, min_occ - 1)
@@ -553,23 +1013,36 @@ def build_glossary(
     )[:max_terms]
     kept = locked_terms + mined_terms
     glossary = Glossary(kept)
+
+    # Online official spelling cross-check (Fandom Wiki / Wikipedia / Wikidata + Qwen adjudication, cached on disk).
+    _web_cross_check_glossary(
+        cfg=cfg,
+        store=store,
+        client=client,
+        spec=spec,
+        glossary=glossary,
+        blocks=blocks,
+        kb=kb,
+        budget=budget,
+    )
+
     glossary.save_yaml(glossary_path)
     glossary.save_store(store)
-    locked_n = sum(1 for t in kept if t.locked)
+    locked_n = sum(1 for t in glossary.all() if t.locked)
     events.log_ui(
         log,
         "GLOSSARY",
         "Glossary ready: %d term(s) saved (%d locked, %d auto-mined) -> %s",
-        len(kept),
+        len(glossary),
         locked_n,
-        len(kept) - locked_n,
+        len(glossary) - locked_n,
         glossary_path.name,
     )
     events.emit(
         "learning",
         stage="glossary",
-        book_terms=len(kept),
-        mined_terms=len(kept) - locked_n,
+        book_terms=len(glossary),
+        mined_terms=len(glossary) - locked_n,
         locked_terms=locked_n,
     )
     return glossary

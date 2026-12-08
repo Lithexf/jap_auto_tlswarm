@@ -545,7 +545,11 @@ def run_project(
                 store.set_meta("title_en", known_title_en)
                 events.log_ui(log, "KB", "Local Knowledge Base already knows title: %s -> %s", book_title, known_title_en)
 
-        if user_gl_path is None and len(kb_verified_terms) >= 3:
+        is_offline = bool(cfg.section("network").get("offline", False))
+        web_mode = str(gcfg.get("web_mode") or "auto").strip().lower()
+        if is_offline or web_mode == "off":
+            events.log_ui(log, "GLOSSARY", "Offline mode active — skipping all external web lookups (100%% local).")
+        elif user_gl_path is None and len(kb_verified_terms) >= 3:
             events.log_ui(
                 log,
                 "KB",
@@ -569,6 +573,9 @@ def run_project(
                 cache_dir=cache_dir,
                 name_order=str(cfg.style.get("name_order", "western")),
                 ruby_readings=rr_dict,
+                positive_ttl_days=int(gcfg.get("web_positive_ttl_days", 30) or 30),
+                negative_ttl_days=int(gcfg.get("web_negative_ttl_days", 7) or 7),
+                user_agent=str(gcfg.get("web_user_agent") or ""),
             )
             if web_path and web_path.exists():
                 user_gl_path = web_path
