@@ -821,8 +821,9 @@ def _query_wiki_and_wikidata_meta(
     qid = ""
     fandom_slugs: list[str] = []
 
-    # Try base series title first when available (e.g. 無職転生 before 無職転生 ～蛇足編～)
-    ordered = list(dict.fromkeys([queries[-1], queries[0]])) if len(queries) > 1 else queries[:1]
+    # Try shortest base series title FIRST (e.g. "無職転生" before "無職転生 ～蛇足編～" or long filename slugs)
+    by_len = sorted(queries, key=len)
+    ordered = list(dict.fromkeys([by_len[0], queries[0]])) if len(queries) > 1 else queries[:1]
     for q in ordered[:2]:
         data, st = web.get_json(
             JA_WIKI_API,
@@ -980,8 +981,10 @@ def _verify_fandom_wiki(
         for p in probes:
             if p in txt:
                 matched_probes.add(p)
-    # Require >=2 distinct probes for guessed slugs, or >=1 probe when Wikidata P6262 explicitly linked this slug (or only 1 probe existed)
-    min_needed = 1 if (from_p6262 or len(probes) == 1) else 2
+    # Require >=2 distinct probes for guessed slugs, or >=1 probe when Wikidata P6262 explicitly linked this slug (or sitename matches slug cleanly)
+    sn_norm = re.sub(r"[^a-z0-9]+", "", sitename.lower().replace("wiki", ""))
+    slug_norm = re.sub(r"[^a-z0-9]+", "", slug.lower())
+    min_needed = 1 if (from_p6262 or len(probes) == 1 or (sn_norm and sn_norm == slug_norm)) else 2
     if len(matched_probes) >= min_needed:
         return domain, sitename
     return None
@@ -1105,10 +1108,12 @@ def discover_series_web_context(
 
         fandom_domain = ""
         fandom_name = ""
+        series_root = min(queries, key=len)
         if not client.global_offline and (p6262_set or title_en or romaji or synonyms):
             slugs = _candidate_fandom_slugs(wiki_meta["fandom_slugs"], romaji, title_en, synonyms)
             verify_probes: list[str] = []
-            for p in [*reversed(queries), *sample_jp_terms]:
+            # Prioritize shortest base series name + real character/entity terms (never raw filename slugs!)
+            for p in [series_root, *sample_jp_terms, queries[0]]:
                 p_clean = (p or "").strip()
                 if p_clean and has_japanese(p_clean) and len(p_clean) >= 2 and p_clean not in verify_probes:
                     verify_probes.append(p_clean)
@@ -1143,7 +1148,6 @@ def discover_series_web_context(
         else:
             status = "offline"
 
-        series_root = queries[-1] if len(queries) > 1 else queries[0]
         ctx = SeriesWebContext(
             series_query=series_root,
             status=status,

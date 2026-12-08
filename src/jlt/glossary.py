@@ -429,7 +429,8 @@ def _web_cross_check_glossary(
     allowed_kinds = {"person", "place", "organization", "skill", "item", "title"} | ({"term"} if mode == "aggressive" else set())
 
     # Cheapest-first Gatekeeper: filter & rank eligible unlocked terms before touching the network
-    eligible: list[tuple[tuple[int, int, int, str], GlossaryTerm]] = []
+    kind_priority = {"person": 0, "organization": 1, "place": 2, "skill": 3, "title": 4, "item": 5, "term": 6}
+    eligible: list[tuple[tuple[int, int, int, int, str], GlossaryTerm]] = []
     for t in glossary.all():
         if t.locked:
             telem.record_skip("locked")
@@ -454,7 +455,8 @@ def _web_cross_check_glossary(
         if t.count < eff_min_occ and not in_heading:
             telem.record_skip("low_freq")
             continue
-        eligible.append(((0 if in_heading else 1, -t.count, -len(t.jp), t.jp), t))
+        kp = kind_priority.get(t.kind, 6)
+        eligible.append(((kp, 0 if in_heading else 1, -t.count, -len(t.jp), t.jp), t))
 
     if not eligible:
         events.emit("web_telemetry", **telem.to_summary_dict())
