@@ -1,0 +1,106 @@
+{
+  "series_query": "無職転生 蛇足編 4 理不尽な孫の手",
+  "fandom_domain": "",
+  "updated_at": 1796753161.6179378,
+  "entries": {
+    "トーナメント": {
+      "hit": true,
+      "fandom_domain": "",
+      "ts": 1796753161.6179378,
+      "evidence": {
+        "jp": "トーナメント",
+        "source": "ja_wikipedia",
+        "page_title": "Tournament (disambiguation)",
+        "url": "https://en.wikipedia.org/wiki/Tournament_(disambiguation)",
+        "official_candidates": [
+          "Tournament"
+        ],
+        "snippet": "Wikipedia JP->EN interlanguage link: トーナメント -> Tournament (disambiguation)",
+        "exact_jp_match": true,
+        "authority": "high"
+      }
+    },
+    "パパ": {
+      "hit": true,
+      "fandom_domain": "",
+      "ts": 1796753161.6179378,
+      "evidence": {
+        "jp": "パパ",
+        "source": "ja_wikipedia",
+        "page_title": "Papa",
+        "url": "https://en.wikipedia.org/wiki/Papa",
+        "official_candidates": [
+          "Papa"
+        ],
+        "snippet": "Wikipedia JP->EN interlanguage link: パパ -> Papa",
+        "exact_jp_match": true,
+        "authority": "high"
+      }
+    },
+    "ローブ": {
+      "hit": true,
+      "fandom_domain": "",
+      "ts": 1796753161.6179378,
+      "evidence": {
+        "jp": "ローブ",
+        "source": "ja_wikipedia",
+        "page_title": "Robe",
+        "url": "https://en.wikipedia.org/wiki/Robe",
+        "official_candidates": [
+          "Robe"
+        ],
+        "snippet": "Wikipedia JP->EN interlanguage link: ローブ -> Robe",
+        "exact_jp_match": true,
+        "authority": "high"
+      }
+    },
+    "土鍋": {
+      "hit": true,
+      "fandom_domain": "",
+      "ts": 1796753161.6179378,
+      "evidence": {
+        "jp": "土鍋",
+        "source": "ja_wikipedia",
+        "page_title": "Donabe",
+        "url": "https://en.wikipedia.org/wiki/Donabe",
+        "official_candidates": [
+          "Donabe"
+        ],
+        "snippet": "Wikipedia JP->EN interlanguage link: 土鍋 -> Donabe",
+        "exact_jp_match": true,
+        "authority": "high"
+      }
+    },
+    "上級貴族": {
+      "hit": false,
+      "fandom_domain": "",
+      "ts": 1796753161.6179378
+    },
+    "お椀": {
+      "hit": false,
+      "fandom_domain": "",
+      "ts": 1796753161.6179378
+    },
+    "アスラ貴族": {
+      "hit": false,
+      "fandom_domain": "",
+      "ts": 1796753161.6179378
+    },
+    "ルード傭兵団": {
+      "hit": false,
+      "fandom_domain": "",
+      "ts": 1796753161.6179378
+    },
+    "ラノア王国": {
+      "hit": false,
+      "fandom_domain": "",
+      "ts": 1796753161.6179378
+    },
+    "ミリス教徒": {
+      "hit": false,
+      "fandom_domain": "",
+      "ts": 1796753161.6179378
+    }
+  },
+  "schema_version": 2
+}

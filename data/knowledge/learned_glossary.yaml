@@ -10,7 +10,7 @@ terms:
   kind: person
   status: approved
   confidence: 1.0
-  seen: 609
+  seen: 611
   verified_passes: 3
   gender: male
   notes: Clive Grimoire
@@ -20,7 +20,7 @@ terms:
   kind: person
   status: approved
   confidence: 1.0
-  seen: 533
+  seen: 535
   verified_passes: 3
   gender: female
   notes: Lucy Greyrat
@@ -30,7 +30,7 @@ terms:
   kind: person
   status: approved
   confidence: 1.0
-  seen: 526
+  seen: 528
   verified_passes: 3
   gender: female
   notes: Christina Greyrat's nickname
@@ -40,7 +40,7 @@ terms:
   kind: place
   status: approved
   confidence: 1.0
-  seen: 428
+  seen: 430
   verified_passes: 3
   notes: Asura Kingdom
   locked: true
@@ -49,7 +49,7 @@ terms:
   kind: person
   status: approved
   confidence: 1.0
-  seen: 378
+  seen: 380
   verified_passes: 3
   gender: male
   notes: protagonist
@@ -59,7 +59,7 @@ terms:
   kind: person
   status: approved
   confidence: 1.0
-  seen: 368
+  seen: 370
   verified_passes: 3
   gender: female
   notes: Rudeus & Roxy's eldest daughter (Lara Greyrat)
@@ -69,7 +69,7 @@ terms:
   kind: person
   status: approved
   confidence: 1.0
-  seen: 248
+  seen: 250
   verified_passes: 3
   gender: female
   notes: Viola Yellowsnake
@@ -79,7 +79,7 @@ terms:
   kind: place
   status: approved
   confidence: 1.0
-  seen: 240
+  seen: 242
   verified_passes: 3
   notes: major human kingdom
   locked: true
@@ -88,7 +88,7 @@ terms:
   kind: person
   status: approved
   confidence: 1.0
-  seen: 200
+  seen: 202
   verified_passes: 3
   gender: female
   notes: Lilia's daughter, Rudeus's half-sister
@@ -98,7 +98,7 @@ terms:
   kind: person
   status: approved
   confidence: 1.0
-  seen: 198
+  seen: 200
   verified_passes: 3
   gender: male
   notes: Armored Dragon King Perugius Dola
@@ -108,7 +108,7 @@ terms:
   kind: place
   status: approved
   confidence: 1.0
-  seen: 154
+  seen: 156
   verified_passes: 3
   notes: Asura Royal Academy
   locked: true
@@ -117,7 +117,7 @@ terms:
   kind: person
   status: approved
   confidence: 1.0
-  seen: 150
+  seen: 152
   verified_passes: 3
   gender: male
   notes: Prince Edward Anemoi Asura
@@ -127,7 +127,7 @@ terms:
   kind: place
   status: approved
   confidence: 1.0
-  seen: 148
+  seen: 150
   verified_passes: 3
   notes: Millis Continent / Holy Country
   locked: true
@@ -136,7 +136,7 @@ terms:
   kind: person
   status: approved
   confidence: 1.0
-  seen: 144
+  seen: 146
   verified_passes: 3
   gender: male
   notes: Rudeus & Eris's son (Ars Greyrat)
@@ -146,7 +146,7 @@ terms:
   kind: place
   status: approved
   confidence: 1.0
-  seen: 134
+  seen: 136
   verified_passes: 3
   notes: Kingdom of Ranoa
   locked: true
@@ -155,7 +155,7 @@ terms:
   kind: place
   status: approved
   confidence: 1.0
-  seen: 128
+  seen: 130
   verified_passes: 3
   notes: royal school in Asura Kingdom
   locked: true
@@ -164,7 +164,7 @@ terms:
   kind: person
   status: approved
   confidence: 1.0
-  seen: 110
+  seen: 112
   verified_passes: 3
   gender: female
   notes: Ariel Anemoi Asura
@@ -174,7 +174,7 @@ terms:
   kind: person
   status: approved
   confidence: 1.0
-  seen: 110
+  seen: 112
   verified_passes: 3
   gender: female
   notes: Elizabeth Topcoat
@@ -184,7 +184,7 @@ terms:
   kind: person
   status: approved
   confidence: 1.0
-  seen: 106
+  seen: 108
   verified_passes: 3
   notes: family surname
   locked: true
@@ -193,7 +193,7 @@ terms:
   kind: place
   status: approved
   confidence: 1.0
-  seen: 104
+  seen: 106
   verified_passes: 3
   notes: magic university
   locked: true
@@ -202,7 +202,7 @@ terms:
   kind: person
   status: approved
   confidence: 1.0
-  seen: 92
+  seen: 94
   verified_passes: 3
   gender: female
   notes: Rudeus's third wife
@@ -212,7 +212,7 @@ terms:
   kind: creature
   status: approved
   confidence: 1.0
-  seen: 84
+  seen: 86
   verified_passes: 3
   gender: male
   notes: Sacred Beast, Greyrat family guardian dog
@@ -222,7 +222,7 @@ terms:
   kind: person
   status: approved
   confidence: 1.0
-  seen: 83
+  seen: 85
   verified_passes: 3
   gender: female
   notes: Shizuka Nanahoshi, Japanese summonee
@@ -232,7 +232,7 @@ terms:
   kind: person
   status: approved
   confidence: 1.0
-  seen: 82
+  seen: 84
   verified_passes: 3
   gender: female
   notes: Rudeus's second wife & magic mentor
@@ -242,7 +242,7 @@ terms:
   kind: person
   status: approved
   confidence: 1.0
-  seen: 78
+  seen: 80
   verified_passes: 3
   gender: female
   notes: Sylphiette's nickname
@@ -252,7 +252,7 @@ terms:
   kind: organization
   status: approved
   confidence: 1.0
-  seen: 70
+  seen: 72
   verified_passes: 3
   notes: Millis religion
   locked: true
@@ -261,7 +261,7 @@ terms:
   kind: person
   status: approved
   confidence: 1.0
-  seen: 68
+  seen: 70
   verified_passes: 3
   gender: male
   notes: Sieghart Saladin Greyrat, Rudeus & Sylphie's son
@@ -271,7 +271,7 @@ terms:
   kind: person
   status: approved
   confidence: 1.0
-  seen: 66
+  seen: 68
   verified_passes: 3
   gender: male
   notes: Zanoba Shirone, Rudeus's friend
@@ -281,7 +281,7 @@ terms:
   kind: person
   status: approved
   confidence: 1.0
-  seen: 62
+  seen: 64
   verified_passes: 3
   gender: female
   notes: Perugius's familiar, Sylvaril of the Void
@@ -291,7 +291,7 @@ terms:
   kind: title
   status: approved
   confidence: 1.0
-  seen: 62
+  seen: 64
   verified_passes: 3
   gender: female
   notes: Nickname for a character, likely a mother figure.
@@ -301,7 +301,7 @@ terms:
   kind: person
   status: approved
   confidence: 1.0
-  seen: 60
+  seen: 62
   verified_passes: 3
   gender: male
   notes: Dragon God
@@ -313,7 +313,7 @@ terms:
   kind: person
   status: approved
   confidence: 1.0
-  seen: 54
+  seen: 56
   verified_passes: 3
   gender: female
   notes: Elinalise Dragonroad, Sylphie's grandmother, Cliff's wife
@@ -323,7 +323,7 @@ terms:
   kind: organization
   status: approved
   confidence: 1.0
-  seen: 52
+  seen: 54
   verified_passes: 3
   notes: noble house
   locked: true
@@ -332,7 +332,7 @@ terms:
   kind: person
   status: approved
   confidence: 1.0
-  seen: 50
+  seen: 52
   verified_passes: 3
   gender: male
   notes: Cliff Grimoire
@@ -342,7 +342,7 @@ terms:
   kind: person
   status: approved
   confidence: 1.0
-  seen: 46
+  seen: 48
   verified_passes: 3
   gender: female
   notes: children's nickname for Roxy
@@ -352,7 +352,7 @@ terms:
   kind: organization
   status: approved
   confidence: 1.0
-  seen: 44
+  seen: 46
   verified_passes: 3
   notes: House Yellowsnake
   locked: true
@@ -361,7 +361,7 @@ terms:
   kind: organization
   status: approved
   confidence: 1.0
-  seen: 42
+  seen: 44
   verified_passes: 3
   notes: House Topcoat
   locked: true
@@ -370,7 +370,7 @@ terms:
   kind: person
   status: approved
   confidence: 1.0
-  seen: 42
+  seen: 44
   verified_passes: 3
   gender: male
   notes: Luke Notos Greyrat, Ariel's knight
@@ -380,7 +380,7 @@ terms:
   kind: person
   status: approved
   confidence: 1.0
-  seen: 40
+  seen: 42
   verified_passes: 3
   gender: male
   notes: enigmatic entity in dreams
@@ -390,7 +390,7 @@ terms:
   kind: person
   status: approved
   confidence: 1.0
-  seen: 40
+  seen: 42
   verified_passes: 3
   gender: female
   notes: Rudeus & Roxy's second daughter (Lily Greyrat)
@@ -400,7 +400,7 @@ terms:
   kind: person
   status: approved
   confidence: 1.0
-  seen: 38
+  seen: 40
   verified_passes: 3
   gender: female
   notes: Greyrat children's nickname for Sylphiette (referring to her white hair)
@@ -410,7 +410,7 @@ terms:
   kind: person
   status: approved
   confidence: 1.0
-  seen: 36
+  seen: 38
   verified_passes: 3
   gender: male
   notes: Carter Yellowsnake
@@ -420,7 +420,7 @@ terms:
   kind: title
   status: approved
   confidence: 1.0
-  seen: 36
+  seen: 38
   verified_passes: 3
   notes: Redundancy Vol. 4 chapter focusing on Lucy Greyrat's marriage to Clive Grimoire
   locked: true
@@ -429,7 +429,7 @@ terms:
   kind: organization
   status: approved
   confidence: 1.0
-  seen: 32
+  seen: 34
   verified_passes: 3
   notes: high noble house managing Asura's treasury
   locked: true
@@ -438,7 +438,7 @@ terms:
   kind: organization
   status: approved
   confidence: 1.0
-  seen: 32
+  seen: 34
   verified_passes: 3
   notes: Asura noble house
   locked: true
@@ -447,7 +447,7 @@ terms:
   kind: title
   status: approved
   confidence: 1.0
-  seen: 31
+  seen: 33
   verified_passes: 3
   notes: Redundancy Vol. 4 chapter told from Nanahoshi's perspective on Chaos Breaker
   locked: true
@@ -456,7 +456,7 @@ terms:
   kind: item
   status: approved
   confidence: 1.0
-  seen: 30
+  seen: 32
   verified_passes: 3
   notes: beverage (NOT green tea)
   locked: true
@@ -465,7 +465,7 @@ terms:
   kind: person
   status: approved
   confidence: 1.0
-  seen: 28
+  seen: 30
   verified_passes: 3
   gender: male
   notes: Leroy Greyrat, Ars & Aisha's son
@@ -475,7 +475,7 @@ terms:
   kind: creature
   status: approved
   confidence: 1.0
-  seen: 28
+  seen: 30
   verified_passes: 3
   notes: A race or group of creatures
   locked: true
@@ -486,7 +486,7 @@ terms:
   kind: item
   status: approved
   confidence: 1.0
-  seen: 26
+  seen: 28
   verified_passes: 3
   notes: breaded pork cutlet sandwich
   locked: true
@@ -495,7 +495,7 @@ terms:
   kind: place
   status: approved
   confidence: 1.0
-  seen: 26
+  seen: 28
   verified_passes: 3
   notes: Perugius's floating fortress
   locked: true
@@ -504,7 +504,7 @@ terms:
   kind: place
   status: approved
   confidence: 1.0
-  seen: 26
+  seen: 28
   verified_passes: 3
   notes: holy nation
   locked: true
@@ -513,7 +513,7 @@ terms:
   kind: person
   status: approved
   confidence: 1.0
-  seen: 26
+  seen: 28
   verified_passes: 3
   gender: female
   notes: Greyrat maid / Aisha's mother
@@ -523,7 +523,7 @@ terms:
   kind: person
   status: approved
   confidence: 1.0
-  seen: 26
+  seen: 28
   verified_passes: 3
   gender: female
   notes: Rudeus & Sylphie's eldest daughter
@@ -533,7 +533,7 @@ terms:
   kind: person
   status: approved
   confidence: 1.0
-  seen: 26
+  seen: 28
   verified_passes: 3
   gender: male
   notes: protagonist
@@ -543,7 +543,7 @@ terms:
   kind: term
   status: approved
   confidence: 1.0
-  seen: 24
+  seen: 26
   verified_passes: 3
   notes: historical war
   locked: true
@@ -552,7 +552,7 @@ terms:
   kind: person
   status: approved
   confidence: 1.0
-  seen: 24
+  seen: 26
   verified_passes: 3
   gender: female
   notes: Protagonist's full name
@@ -562,7 +562,7 @@ terms:
   kind: skill
   status: approved
   confidence: 1.0
-  seen: 24
+  seen: 26
   verified_passes: 3
   notes: magic tier
   locked: true
@@ -571,7 +571,7 @@ terms:
   kind: place
   status: approved
   confidence: 1.0
-  seen: 22
+  seen: 24
   verified_passes: 3
   notes: royal school in Asura Kingdom
   locked: true
@@ -580,7 +580,7 @@ terms:
   kind: person
   status: approved
   confidence: 1.0
-  seen: 22
+  seen: 24
   verified_passes: 3
   gender: female
   notes: Queen/King of the Asura Kingdom
@@ -590,7 +590,7 @@ terms:
   kind: person
   status: approved
   confidence: 1.0
-  seen: 22
+  seen: 24
   verified_passes: 3
   gender: male
   notes: Cliff & Elinalise's son
@@ -600,7 +600,7 @@ terms:
   kind: place
   status: approved
   confidence: 1.0
-  seen: 22
+  seen: 24
   verified_passes: 3
   notes: Fittoa Region
   locked: true
@@ -609,7 +609,7 @@ terms:
   kind: place
   status: approved
   confidence: 1.0
-  seen: 22
+  seen: 24
   verified_passes: 3
   notes: region in Asura Kingdom
   locked: true
@@ -618,7 +618,7 @@ terms:
   kind: creature
   status: approved
   confidence: 1.0
-  seen: 22
+  seen: 24
   verified_passes: 3
   notes: Migurd race
   locked: true
@@ -627,7 +627,7 @@ terms:
   kind: creature
   status: approved
   confidence: 1.0
-  seen: 22
+  seen: 24
   verified_passes: 3
   notes: Roxy's demon race
   locked: true
@@ -636,7 +636,7 @@ terms:
   kind: skill
   status: approved
   confidence: 1.0
-  seen: 22
+  seen: 24
   verified_passes: 3
   notes: magic school
   locked: true
@@ -647,7 +647,7 @@ terms:
   kind: creature
   status: approved
   confidence: 1.0
-  seen: 22
+  seen: 24
   verified_passes: 3
   notes: demon races
   locked: true
@@ -656,7 +656,7 @@ terms:
   kind: person
   status: approved
   confidence: 1.0
-  seen: 20
+  seen: 22
   verified_passes: 3
   gender: male
   notes: Prince of Asura, Ariel's son
@@ -666,7 +666,7 @@ terms:
   kind: person
   status: approved
   confidence: 1.0
-  seen: 20
+  seen: 22
   verified_passes: 3
   gender: female
   notes: noble academy student
@@ -676,7 +676,7 @@ terms:
   kind: person
   status: approved
   confidence: 1.0
-  seen: 20
+  seen: 22
   verified_passes: 3
   gender: male
   notes: head of House Yellowsnake
@@ -686,7 +686,7 @@ terms:
   kind: person
   status: approved
   confidence: 1.0
-  seen: 20
+  seen: 22
   verified_passes: 3
   gender: female
   notes: Rudeus & Eris's youngest daughter
@@ -696,7 +696,7 @@ terms:
   kind: person
   status: approved
   confidence: 1.0
-  seen: 20
+  seen: 22
   verified_passes: 3
   gender: male
   notes: Rudeus's nickname
@@ -706,7 +706,7 @@ terms:
   kind: person
   status: approved
   confidence: 1.0
-  seen: 20
+  seen: 22
   verified_passes: 3
   gender: female
   notes: valedictorian, Edward's fiancée
@@ -716,7 +716,7 @@ terms:
   kind: skill
   status: approved
   confidence: 1.0
-  seen: 20
+  seen: 22
   verified_passes: 3
   notes: magic tier
   locked: true
@@ -725,7 +725,7 @@ terms:
   kind: skill
   status: approved
   confidence: 1.0
-  seen: 20
+  seen: 22
   verified_passes: 3
   notes: magic tier
   locked: true
@@ -734,7 +734,7 @@ terms:
   kind: creature
   status: approved
   confidence: 1.0
-  seen: 20
+  seen: 22
   verified_passes: 3
   notes: elf race
   locked: true
@@ -743,7 +743,7 @@ terms:
   kind: term
   status: approved
   confidence: 1.0
-  seen: 20
+  seen: 22
   verified_passes: 3
   notes: magical energy used to cast spells and fuel magic items
   locked: true
@@ -752,7 +752,7 @@ terms:
   kind: item
   status: approved
   confidence: 1.0
-  seen: 20
+  seen: 22
   verified_passes: 3
   notes: Rudeus's mana-powered armor
   locked: true
@@ -761,7 +761,7 @@ terms:
   kind: person
   status: approved
   confidence: 1.0
-  seen: 18
+  seen: 20
   verified_passes: 3
   gender: male
   notes: Rudeus's friend, Elinalise's husband
@@ -771,7 +771,7 @@ terms:
   kind: creature
   status: approved
   confidence: 1.0
-  seen: 18
+  seen: 20
   verified_passes: 3
   notes: monster
   locked: true
@@ -780,7 +780,7 @@ terms:
   kind: skill
   status: approved
   confidence: 1.0
-  seen: 18
+  seen: 20
   verified_passes: 3
   notes: fate/prophecy magic
   locked: true
@@ -791,7 +791,7 @@ terms:
   kind: place
   status: approved
   confidence: 1.0
-  seen: 16
+  seen: 18
   verified_passes: 3
   notes: Magic City of Sharia (short form)
   locked: true
@@ -800,7 +800,7 @@ terms:
   kind: person
   status: approved
   confidence: 1.0
-  seen: 16
+  seen: 18
   verified_passes: 3
   gender: female
   notes: Rudeus's first wife
@@ -810,7 +810,7 @@ terms:
   kind: creature
   status: approved
   confidence: 1.0
-  seen: 16
+  seen: 18
   verified_passes: 3
   notes: Superd race
   locked: true
@@ -819,7 +819,7 @@ terms:
   kind: creature
   status: approved
   confidence: 1.0
-  seen: 16
+  seen: 18
   verified_passes: 3
   notes: demon warrior race
   locked: true
@@ -828,7 +828,7 @@ terms:
   kind: person
   status: approved
   confidence: 1.0
-  seen: 16
+  seen: 18
   verified_passes: 3
   gender: female
   notes: Rudeus's mother
@@ -838,7 +838,7 @@ terms:
   kind: person
   status: approved
   confidence: 1.0
-  seen: 16
+  seen: 18
   verified_passes: 3
   gender: female
   notes: Zenith's daughter, Rudeus's sister
@@ -848,7 +848,7 @@ terms:
   kind: person
   status: approved
   confidence: 1.0
-  seen: 16
+  seen: 18
   verified_passes: 3
   gender: male
   notes: legendary Demon God (also divided into Demon God Laplace and Technique God Laplace)
@@ -858,7 +858,7 @@ terms:
   kind: creature
   status: approved
   confidence: 1.0
-  seen: 16
+  seen: 18
   verified_passes: 3
   notes: humans (also rendered humans)
   locked: true
@@ -867,7 +867,7 @@ terms:
   kind: skill
   status: approved
   confidence: 1.0
-  seen: 16
+  seen: 18
   verified_passes: 3
   notes: unorthodox sword school
   locked: true
@@ -876,7 +876,7 @@ terms:
   kind: skill
   status: approved
   confidence: 1.0
-  seen: 16
+  seen: 18
   verified_passes: 3
   notes: magic category
   locked: true
@@ -885,7 +885,7 @@ terms:
   kind: skill
   status: approved
   confidence: 1.0
-  seen: 14
+  seen: 16
   verified_passes: 3
   notes: basic water spell
   locked: true
@@ -894,7 +894,7 @@ terms:
   kind: creature
   status: approved
   confidence: 1.0
-  seen: 14
+  seen: 16
   verified_passes: 3
   gender: male
   notes: horse
@@ -904,7 +904,7 @@ terms:
   kind: skill
   status: approved
   confidence: 1.0
-  seen: 14
+  seen: 16
   verified_passes: 3
   notes: Saint-tier water spell
   locked: true
@@ -913,7 +913,7 @@ terms:
   kind: person
   status: approved
   confidence: 1.0
-  seen: 14
+  seen: 16
   verified_passes: 3
   gender: female
   notes: Sword King, beastfolk swordswoman
@@ -923,7 +923,7 @@ terms:
   kind: person
   status: approved
   confidence: 1.0
-  seen: 14
+  seen: 16
   verified_passes: 3
   gender: male
   notes: Buena village boy
@@ -933,7 +933,7 @@ terms:
   kind: person
   status: approved
   confidence: 1.0
-  seen: 14
+  seen: 16
   verified_passes: 3
   gender: male
   notes: Rudeus's father
@@ -943,7 +943,7 @@ terms:
   kind: person
   status: approved
   confidence: 1.0
-  seen: 14
+  seen: 16
   verified_passes: 3
   gender: male
   notes: Rudeus's father
@@ -953,7 +953,7 @@ terms:
   kind: skill
   status: approved
   confidence: 1.0
-  seen: 14
+  seen: 16
   verified_passes: 3
   notes: healing spell
   locked: true
@@ -962,7 +962,7 @@ terms:
   kind: place
   status: approved
   confidence: 1.0
-  seen: 14
+  seen: 16
   verified_passes: 3
   notes: Buena Village
   locked: true
@@ -971,7 +971,7 @@ terms:
   kind: place
   status: approved
   confidence: 1.0
-  seen: 14
+  seen: 16
   verified_passes: 3
   notes: village in Fittoa Region
   locked: true
@@ -980,7 +980,7 @@ terms:
   kind: place
   status: approved
   confidence: 1.0
-  seen: 14
+  seen: 16
   verified_passes: 3
   notes: capital city of Fittoa Region
   locked: true
@@ -989,7 +989,7 @@ terms:
   kind: title
   status: approved
   confidence: 1.0
-  seen: 14
+  seen: 16
   verified_passes: 3
   notes: in-world storybook
   locked: true
@@ -998,7 +998,7 @@ terms:
   kind: skill
   status: approved
   confidence: 1.0
-  seen: 14
+  seen: 16
   verified_passes: 3
   notes: magic tier
   locked: true
@@ -1007,7 +1007,7 @@ terms:
   kind: place
   status: approved
   confidence: 1.0
-  seen: 14
+  seen: 16
   verified_passes: 3
   notes: main continent
   locked: true
@@ -1016,7 +1016,7 @@ terms:
   kind: skill
   status: approved
   confidence: 1.0
-  seen: 14
+  seen: 16
   verified_passes: 3
   notes: magic tier
   locked: true
@@ -1025,7 +1025,7 @@ terms:
   kind: skill
   status: approved
   confidence: 1.0
-  seen: 14
+  seen: 16
   verified_passes: 3
   notes: magic tier
   locked: true
@@ -1034,7 +1034,7 @@ terms:
   kind: skill
   status: approved
   confidence: 1.0
-  seen: 14
+  seen: 16
   verified_passes: 3
   notes: offensive sword school
   locked: true
@@ -1043,7 +1043,7 @@ terms:
   kind: skill
   status: approved
   confidence: 1.0
-  seen: 14
+  seen: 16
   verified_passes: 3
   notes: magic school
   locked: true
@@ -1052,7 +1052,7 @@ terms:
   kind: skill
   status: approved
   confidence: 1.0
-  seen: 14
+  seen: 16
   verified_passes: 3
   notes: defensive sword school
   locked: true
@@ -1061,7 +1061,7 @@ terms:
   kind: skill
   status: approved
   confidence: 1.0
-  seen: 14
+  seen: 16
   verified_passes: 3
   notes: magic school
   locked: true
@@ -1072,7 +1072,7 @@ terms:
   kind: skill
   status: approved
   confidence: 1.0
-  seen: 14
+  seen: 16
   verified_passes: 3
   notes: combined-element magic
   locked: true
@@ -1081,7 +1081,7 @@ terms:
   kind: person
   status: approved
   confidence: 1.0
-  seen: 12
+  seen: 14
   verified_passes: 3
   gender: female
   notes: Counter Arrow archer who adventured with Rudeus in the northern territories
@@ -1091,7 +1091,7 @@ terms:
   kind: person
   status: approved
   confidence: 1.0
-  seen: 9
+  seen: 11
   verified_passes: 3
   gender: female
   notes: Hitagi Senjogahara's given name
@@ -1101,7 +1101,7 @@ terms:
   kind: place
   status: approved
   confidence: 1.0
-  seen: 9
+  seen: 11
   verified_passes: 3
   notes: Senjogahara's former middle school
   locked: true
@@ -1110,7 +1110,7 @@ terms:
   kind: person
   status: approved
   confidence: 1.0
-  seen: 9
+  seen: 11
   verified_passes: 3
   gender: male
   notes: Meme Oshino's family name (read Oshino)
@@ -1120,7 +1120,7 @@ terms:
   kind: person
   status: approved
   confidence: 1.0
-  seen: 9
+  seen: 11
   verified_passes: 3
   gender: female
   notes: Hitagi's family name (read Senjogahara)
@@ -1130,7 +1130,7 @@ terms:
   kind: person
   status: approved
   confidence: 1.0
-  seen: 9
+  seen: 11
   verified_passes: 3
   gender: female
   notes: Koyomi's sharp-tongued classmate afflicted by the Heavy Crab
@@ -1140,7 +1140,7 @@ terms:
   kind: place
   status: approved
   confidence: 1.0
-  seen: 9
+  seen: 11
   verified_passes: 3
   notes: Senjogahara's former middle school
   locked: true
@@ -1149,7 +1149,7 @@ terms:
   kind: person
   status: approved
   confidence: 1.0
-  seen: 9
+  seen: 11
   verified_passes: 3
   gender: female
   notes: Tsubasa's family name (read Hanekawa)
@@ -1159,7 +1159,7 @@ terms:
   kind: person
   status: approved
   confidence: 1.0
-  seen: 9
+  seen: 11
   verified_passes: 3
   gender: female
   notes: class president of Koyomi's class, model student
@@ -1169,7 +1169,7 @@ terms:
   kind: person
   status: approved
   confidence: 1.0
-  seen: 9
+  seen: 11
   verified_passes: 3
   gender: male
   notes: protagonist's family name (read Araragi)
@@ -1179,7 +1179,7 @@ terms:
   kind: title
   status: approved
   confidence: 1.0
-  seen: 8
+  seen: 10
   verified_passes: 3
   notes: God-tier supreme master of the North God Style (e.g., Kalman II/III)
   locked: true
@@ -1188,7 +1188,7 @@ terms:
   kind: title
   status: approved
   confidence: 1.0
-  seen: 8
+  seen: 10
   verified_passes: 3
   notes: Saint-tier rank in the Water God Style
   locked: true
@@ -1197,7 +1197,7 @@ terms:
   kind: skill
   status: approved
   confidence: 1.0
-  seen: 8
+  seen: 10
   verified_passes: 3
   notes: defensive ward and barrier magic school
   locked: true
@@ -1206,7 +1206,7 @@ terms:
   kind: place
   status: approved
   confidence: 1.0
-  seen: 8
+  seen: 10
   verified_passes: 3
   notes: capital city of Ranoa and location of the Greyrat family residence
   locked: true
@@ -1215,7 +1215,7 @@ terms:
   kind: person
   status: approved
   confidence: 1.0
-  seen: 6
+  seen: 8
   verified_passes: 3
   gender: male
   notes: Philip Boreas Greyrat (given name)
@@ -1225,7 +1225,7 @@ terms:
   kind: person
   status: approved
   confidence: 1.0
-  seen: 6
+  seen: 8
   verified_passes: 3
   gender: female
   notes: Rudeus & Roxy's eldest daughter; Migurd-blooded savior prophesied by the Sacred Beast
@@ -1235,7 +1235,7 @@ terms:
   kind: person
   status: approved
   confidence: 1.0
-  seen: 6
+  seen: 8
   verified_passes: 3
   gender: male
   notes: Ruijerd Superdia (given name)
@@ -1245,7 +1245,7 @@ terms:
   kind: skill
   status: approved
   confidence: 1.0
-  seen: 6
+  seen: 8
   verified_passes: 3
   notes: Rudeus's right Demon Eye allowing him to see a few seconds into the future
   locked: true
@@ -1254,7 +1254,7 @@ terms:
   kind: title
   status: approved
   confidence: 1.0
-  seen: 6
+  seen: 8
   verified_passes: 3
   notes: King-tier rank in the Water God Style
   locked: true
@@ -1263,7 +1263,7 @@ terms:
   kind: skill
   status: approved
   confidence: 1.0
-  seen: 6
+  seen: 8
   verified_passes: 3
   notes: short form for voiceless incantation
   locked: true
@@ -1272,7 +1272,7 @@ terms:
   kind: skill
   status: approved
   confidence: 1.0
-  seen: 6
+  seen: 8
   verified_passes: 3
   notes: casting spells without spoken chants (mastered by Rudeus and Sylphiette)
   locked: true
@@ -1281,7 +1281,7 @@ terms:
   kind: skill
   status: approved
   confidence: 1.0
-  seen: 6
+  seen: 8
   verified_passes: 3
   notes: 4th magic tier
   locked: true
@@ -1290,7 +1290,7 @@ terms:
   kind: place
   status: approved
   confidence: 1.0
-  seen: 6
+  seen: 8
   verified_passes: 3
   notes: harsh continent inhabited primarily by demonic races
   locked: true
@@ -1299,7 +1299,7 @@ terms:
   kind: title
   status: approved
   confidence: 1.0
-  seen: 6
+  seen: 8
   verified_passes: 3
   notes: supreme title of the Dragon Folk and First/Second of the Seven Great Powers (Orsted)
   locked: true
@@ -1308,7 +1308,7 @@ terms:
   kind: title
   status: approved
   confidence: 1.0
-  seen: 5
+  seen: 7
   verified_passes: 3
   notes: Redundancy Vol. 4 final chapter depicting the Greyrat children's independence
   locked: true
@@ -1317,7 +1317,7 @@ terms:
   kind: person
   status: approved
   confidence: 1.0
-  seen: 4
+  seen: 6
   verified_passes: 3
   gender: male
   notes: Third Prince of the Shirone Kingdom, Blessed Child of Superhuman Strength, and Rudeus's disciple/friend
@@ -1327,7 +1327,7 @@ terms:
   kind: person
   status: approved
   confidence: 1.0
-  seen: 4
+  seen: 6
   verified_passes: 3
   gender: female
   notes: Juliette's nickname
@@ -1337,7 +1337,7 @@ terms:
   kind: person
   status: approved
   confidence: 1.0
-  seen: 4
+  seen: 6
   verified_passes: 3
   gender: male
   notes: Eris's father and mayor of Roa
@@ -1347,7 +1347,7 @@ terms:
   kind: person
   status: approved
   confidence: 1.0
-  seen: 4
+  seen: 6
   verified_passes: 3
   gender: female
   notes: Linia Dedoldia; Doldia beastfolk girl and Rudeus's subordinate at Ranoa University of Magic
@@ -1357,7 +1357,7 @@ terms:
   kind: person
   status: approved
   confidence: 1.0
-  seen: 4
+  seen: 6
   verified_passes: 3
   gender: male
   notes: Ariel's personal knight and Rudeus's cousin
@@ -1367,7 +1367,7 @@ terms:
   kind: person
   status: approved
   confidence: 1.0
-  seen: 4
+  seen: 6
   verified_passes: 3
   gender: female
   notes: Rudeus's second wife and childhood magic mentor; Water King-tier magician
@@ -1377,7 +1377,7 @@ terms:
   kind: organization
   status: approved
   confidence: 1.0
-  seen: 4
+  seen: 6
   verified_passes: 3
   notes: the seven strongest entities in the Six-Faced World ranked on stone monuments
   locked: true
@@ -1386,7 +1386,7 @@ terms:
   kind: creature
   status: approved
   confidence: 1.0
-  seen: 4
+  seen: 6
   verified_passes: 3
   notes: divine guardian beast (such as Leo)
   locked: true
@@ -1395,7 +1395,7 @@ terms:
   kind: title
   status: approved
   confidence: 1.0
-  seen: 4
+  seen: 6
   verified_passes: 3
   notes: Perugius Dola's title
   locked: true
@@ -1404,7 +1404,7 @@ terms:
   kind: term
   status: approved
   confidence: 1.0
-  seen: 4
+  seen: 6
   verified_passes: 3
   notes: catastrophic mana disaster that teleported the Fittoa Region across the world
   locked: true
@@ -1413,7 +1413,7 @@ terms:
   kind: title
   status: verified
   confidence: 0.95
-  seen: 442
+  seen: 444
   verified_passes: 3
   gender: male
   notes: Nickname for a character, likely a father figure.
@@ -1422,7 +1422,7 @@ terms:
   kind: person
   status: verified
   confidence: 0.95
-  seen: 178
+  seen: 180
   verified_passes: 3
   gender: female
   notes: Aisha (姉 = older sister)
@@ -1433,7 +1433,7 @@ terms:
   kind: organization
   status: verified
   confidence: 0.95
-  seen: 76
+  seen: 78
   verified_passes: 3
   notes: The competition Lucy won
 - jp: 魔術
@@ -1441,7 +1441,7 @@ terms:
   kind: skill
   status: verified
   confidence: 0.95
-  seen: 70
+  seen: 72
   verified_passes: 3
   notes: A skill or ability
 - jp: 生徒会
@@ -1449,7 +1449,7 @@ terms:
   kind: organization
   status: verified
   confidence: 0.95
-  seen: 66
+  seen: 68
   verified_passes: 3
   notes: The student government of the school
 - jp: ルーシー姉
@@ -1457,7 +1457,7 @@ terms:
   kind: title
   status: verified
   confidence: 0.95
-  seen: 60
+  seen: 62
   verified_passes: 3
   gender: female
   notes: Nickname for a character, likely a sister figure.
@@ -1466,7 +1466,7 @@ terms:
   kind: place
   status: verified
   confidence: 0.95
-  seen: 52
+  seen: 54
   verified_passes: 3
   notes: The event taking place in the passage
 - jp: 上級貴族
@@ -1474,7 +1474,7 @@ terms:
   kind: title
   status: verified
   confidence: 0.95
-  seen: 48
+  seen: 50
   verified_passes: 3
   notes: Social rank/title.
 - jp: お椀
@@ -1482,7 +1482,7 @@ terms:
   kind: item
   status: verified
   confidence: 0.95
-  seen: 44
+  seen: 46
   verified_passes: 3
   notes: Invented item
 - jp: 味噌煮込みうどん
@@ -1490,7 +1490,7 @@ terms:
   kind: item
   status: verified
   confidence: 0.95
-  seen: 42
+  seen: 44
   verified_passes: 3
   notes: Invented food item
 - jp: 梅
@@ -1498,28 +1498,28 @@ terms:
   kind: item
   status: verified
   confidence: 0.95
-  seen: 40
+  seen: 42
   verified_passes: 3
 - jp: 焼きおにぎり
   en: grilled rice ball
   kind: item
   status: verified
   confidence: 0.95
-  seen: 38
+  seen: 40
   verified_passes: 3
 - jp: おかか
   en: okaka (dried bonito flakes)
   kind: item
   status: verified
   confidence: 0.95
-  seen: 34
+  seen: 36
   verified_passes: 3
 - jp: 首席
   en: Vice President
   kind: title
   status: verified
   confidence: 0.95
-  seen: 34
+  seen: 36
   verified_passes: 3
   notes: Lucy's position in the student council
 - jp: ルード傭兵団
@@ -1527,22 +1527,32 @@ terms:
   kind: organization
   status: verified
   confidence: 0.95
-  seen: 32
+  seen: 34
   verified_passes: 3
   notes: Mercenary group, possibly a subordinate organization of Orstead-sama.
+- jp: 土鍋
+  en: Donabe
+  kind: item
+  status: verified
+  confidence: 0.95
+  seen: 34
+  verified_passes: 3
+  notes: Invented item
+  alternates:
+  - Earthenware Pot
 - jp: アスラ貴族
   en: Asura nobility
   kind: organization
   status: verified
   confidence: 0.95
-  seen: 30
+  seen: 32
   verified_passes: 3
 - jp: 喧嘩
   en: Kenka
   kind: term
   status: verified
   confidence: 0.95
-  seen: 30
+  seen: 32
   verified_passes: 3
   notes: Specific term for fighting/brawl; furigana reading provided as Kenka.
 - jp: 麺
@@ -1550,23 +1560,15 @@ terms:
   kind: item
   status: verified
   confidence: 0.95
-  seen: 30
+  seen: 32
   verified_passes: 3
   notes: Invented food item
-- jp: 土鍋
-  en: Earthenware Pot
-  kind: item
-  status: verified
-  confidence: 0.95
-  seen: 28
-  verified_passes: 3
-  notes: Invented item
 - jp: 当主
   en: Head of the Family
   kind: title
   status: verified
   confidence: 0.95
-  seen: 28
+  seen: 30
   verified_passes: 3
   notes: Title for the head of a family or clan.
 - jp: ラノア王国
@@ -1574,14 +1576,14 @@ terms:
   kind: place
   status: verified
   confidence: 0.95
-  seen: 26
+  seen: 28
   verified_passes: 3
 - jp: 転移魔術
   en: Dimensional Transfer Magic
   kind: skill
   status: verified
   confidence: 0.95
-  seen: 24
+  seen: 26
   verified_passes: 3
   notes: Magic for transferring between worlds
 - jp: 剣術
@@ -1589,7 +1591,7 @@ terms:
   kind: skill
   status: verified
   confidence: 0.95
-  seen: 22
+  seen: 24
   verified_passes: 3
   notes: A skill or ability
 - jp: おたま
@@ -1597,7 +1599,7 @@ terms:
   kind: item
   status: verified
   confidence: 0.95
-  seen: 20
+  seen: 22
   verified_passes: 3
   notes: Invented item
 - jp: チャンピオン
@@ -1605,7 +1607,7 @@ terms:
   kind: title
   status: verified
   confidence: 0.95
-  seen: 20
+  seen: 22
   verified_passes: 3
   notes: Lucy's title after winning the tournament
 - jp: 時間のスケアコート
@@ -1613,7 +1615,7 @@ terms:
   kind: person
   status: verified
   confidence: 0.95
-  seen: 20
+  seen: 22
   verified_passes: 3
   gender: male
   notes: Pergius's subordinate with time-stopping ability
@@ -1622,7 +1624,7 @@ terms:
   kind: item
   status: verified
   confidence: 0.95
-  seen: 20
+  seen: 22
   verified_passes: 3
   notes: Invented item
 - jp: 七輪
@@ -1630,14 +1632,14 @@ terms:
   kind: item
   status: verified
   confidence: 0.95
-  seen: 18
+  seen: 20
   verified_passes: 3
 - jp: 儀式
   en: Ritual
   kind: term
   status: verified
   confidence: 0.95
-  seen: 16
+  seen: 18
   verified_passes: 3
   notes: A ceremony or ritual Lala will undergo
 - jp: 救世主
@@ -1645,7 +1647,7 @@ terms:
   kind: title
   status: verified
   confidence: 0.95
-  seen: 16
+  seen: 18
   verified_passes: 3
   notes: A title or role Lala is destined for
 - jp: 時間停止能力
@@ -1653,15 +1655,25 @@ terms:
   kind: skill
   status: verified
   confidence: 0.95
-  seen: 16
+  seen: 18
   verified_passes: 3
   notes: Ability to stop time
+- jp: グリモル
+  en: Grimoire
+  kind: person
+  status: verified
+  confidence: 0.95
+  seen: 16
+  verified_passes: 3
+  notes: Surname; aligned with locked full name
+  alternates:
+  - Grimor
 - jp: 幼馴染
   en: Childhood Friend
   kind: term
   status: verified
   confidence: 0.95
-  seen: 8
+  seen: 10
   verified_passes: 3
   notes: Recurring special term (Osananajimi)
 - jp: 邁進
@@ -1669,7 +1681,7 @@ terms:
   kind: term
   status: verified
   confidence: 0.95
-  seen: 8
+  seen: 10
   verified_passes: 3
   notes: Recurring special term (Maishin)
 - jp: 鰹節
@@ -1677,7 +1689,7 @@ terms:
   kind: item
   status: verified
   confidence: 0.95
-  seen: 8
+  seen: 10
   verified_passes: 3
   notes: Specific named food item (dried bonito flakes), using author-provided reading
 - jp: 化物語 （上）
@@ -1685,15 +1697,23 @@ terms:
   kind: title
   status: verified
   confidence: 0.95
-  seen: 7
+  seen: 9
   verified_passes: 3
   notes: verified book title from translated output
+- jp: ローブ
+  en: Robe
+  kind: item
+  status: verified
+  confidence: 0.95
+  seen: 8
+  verified_passes: 3
+  notes: Specific item (clothing) being discussed for purchase.
 - jp: 生徒会役員
   en: Student Council Member
   kind: title
   status: verified
   confidence: 0.95
-  seen: 6
+  seen: 8
   verified_passes: 3
   gender: male
   notes: Role title (referring to the narrator)
@@ -1702,7 +1722,7 @@ terms:
   kind: organization
   status: verified
   confidence: 0.95
-  seen: 6
+  seen: 8
   verified_passes: 3
   notes: Type of specific school mentioned in context of the Capital City.
 - jp: 無職転生　～蛇足編～4
@@ -1710,31 +1730,15 @@ terms:
   kind: title
   status: verified
   confidence: 0.95
-  seen: 4
-  verified_passes: 3
-  notes: verified book title from translated output
-- jp: グリモル
-  en: Grimor
-  kind: person
-  status: verified
-  confidence: 0.88
-  seen: 7
-  verified_passes: 3
-  notes: surname
-- jp: ローブ
-  en: Robe
-  kind: item
-  status: verified
-  confidence: 0.88
   seen: 6
   verified_passes: 3
-  notes: Specific item (clothing) being discussed for purchase.
+  notes: verified book title from translated output
 - jp: ミリス教徒
   en: Milis Faithful
   kind: title
   status: verified
-  confidence: 0.88
-  seen: 3
+  confidence: 0.95
+  seen: 5
   verified_passes: 3
   notes: Religious affiliation/title.
 - jp: シオーヌのセカンドフラッシュ
@@ -1742,6 +1746,6 @@ terms:
   kind: skill
   status: candidate
   confidence: 0.62
-  seen: 6
+  seen: 8
   verified_passes: 2
   notes: Magic skill name

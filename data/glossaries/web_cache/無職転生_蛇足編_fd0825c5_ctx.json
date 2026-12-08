@@ -1,0 +1,302 @@
+{
+  "series_query": "無職転生 蛇足編 4 理不尽な孫の手",
+  "status": "ok",
+  "title_en": "Mushoku Tensei: Redundant Reincarnation",
+  "romaji": "Mushoku Tensei: Dasoku-hen",
+  "synonyms": [],
+  "fandom_domain": "",
+  "fandom_name": "",
+  "en_wiki_title": "",
+  "wikidata_qid": "",
+  "harvested_terms": {
+    "無職転生 ～蛇足編～": {
+      "en": "Mushoku Tensei: Redundant Reincarnation",
+      "kind": "title",
+      "gender": "unknown",
+      "source": "anilist",
+      "page_title": "Mushoku Tensei: Redundant Reincarnation"
+    },
+    "ロキシー・ミグルディア": {
+      "en": "Roxy Migurdia",
+      "kind": "person",
+      "gender": "female",
+      "source": "anilist",
+      "page_title": "Mushoku Tensei: Redundant Reincarnation"
+    },
+    "ミグルディア": {
+      "en": "Migurdia",
+      "kind": "person",
+      "gender": "female",
+      "source": "anilist",
+      "page_title": "Mushoku Tensei: Redundant Reincarnation"
+    },
+    "ロキシー": {
+      "en": "Roxy",
+      "kind": "person",
+      "gender": "female",
+      "source": "anilist",
+      "page_title": "Mushoku Tensei: Redundant Reincarnation"
+    },
+    "ルーデウス・グレイラット": {
+      "en": "Rudeus Greyrat",
+      "kind": "person",
+      "gender": "male",
+      "source": "anilist",
+      "page_title": "Mushoku Tensei: Redundant Reincarnation"
+    },
+    "グレイラット": {
+      "en": "Greyrat",
+      "kind": "person",
+      "gender": "male",
+      "source": "anilist",
+      "page_title": "Mushoku Tensei: Redundant Reincarnation"
+    },
+    "ルーデウス": {
+      "en": "Rudeus",
+      "kind": "person",
+      "gender": "male",
+      "source": "anilist",
+      "page_title": "Mushoku Tensei: Redundant Reincarnation"
+    },
+    "エリス・ボレアス・グレイラット": {
+      "en": "Eris Boreas Greyrat",
+      "kind": "person",
+      "gender": "female",
+      "source": "anilist",
+      "page_title": "Mushoku Tensei: Redundant Reincarnation"
+    },
+    "シルフィエット": {
+      "en": "Sylphiette",
+      "kind": "person",
+      "gender": "female",
+      "source": "anilist",
+      "page_title": "Mushoku Tensei: Redundant Reincarnation"
+    },
+    "ルイジェルド・スペルディア": {
+      "en": "Ruijerd Superdia",
+      "kind": "person",
+      "gender": "male",
+      "source": "anilist",
+      "page_title": "Mushoku Tensei: Redundant Reincarnation"
+    },
+    "スペルディア": {
+      "en": "Superdia",
+      "kind": "person",
+      "gender": "male",
+      "source": "anilist",
+      "page_title": "Mushoku Tensei: Redundant Reincarnation"
+    },
+    "ルイジェルド": {
+      "en": "Ruijerd",
+      "kind": "person",
+      "gender": "male",
+      "source": "anilist",
+      "page_title": "Mushoku Tensei: Redundant Reincarnation"
+    },
+    "ギレーヌ・デドルディア": {
+      "en": "Ghislaine Dedoldia",
+      "kind": "person",
+      "gender": "female",
+      "source": "anilist",
+      "page_title": "Mushoku Tensei: Redundant Reincarnation"
+    },
+    "デドルディア": {
+      "en": "Dedoldia",
+      "kind": "person",
+      "gender": "female",
+      "source": "anilist",
+      "page_title": "Mushoku Tensei: Redundant Reincarnation"
+    },
+    "ギレーヌ": {
+      "en": "Ghislaine",
+      "kind": "person",
+      "gender": "female",
+      "source": "anilist",
+      "page_title": "Mushoku Tensei: Redundant Reincarnation"
+    },
+    "オルステッド": {
+      "en": "Orsted",
+      "kind": "person",
+      "gender": "male",
+      "source": "anilist",
+      "page_title": "Mushoku Tensei: Redundant Reincarnation"
+    },
+    "ノルン・グレイラット": {
+      "en": "Norn Greyrat",
+      "kind": "person",
+      "gender": "female",
+      "source": "anilist",
+      "page_title": "Mushoku Tensei: Redundant Reincarnation"
+    },
+    "ノルン": {
+      "en": "Norn",
+      "kind": "person",
+      "gender": "female",
+      "source": "anilist",
+      "page_title": "Mushoku Tensei: Redundant Reincarnation"
+    },
+    "ザノバ・シーローン": {
+      "en": "Zanoba Shirone",
+      "kind": "person",
+      "gender": "male",
+      "source": "anilist",
+      "page_title": "Mushoku Tensei: Redundant Reincarnation"
+    },
+    "シーローン": {
+      "en": "Shirone",
+      "kind": "person",
+      "gender": "male",
+      "source": "anilist",
+      "page_title": "Mushoku Tensei: Redundant Reincarnation"
+    },
+    "ザノバ": {
+      "en": "Zanoba",
+      "kind": "person",
+      "gender": "male",
+      "source": "anilist",
+      "page_title": "Mushoku Tensei: Redundant Reincarnation"
+    },
+    "ララ・グレイラット": {
+      "en": "Lara Greyrat",
+      "kind": "person",
+      "gender": "female",
+      "source": "anilist",
+      "page_title": "Mushoku Tensei: Redundant Reincarnation"
+    },
+    "ララ": {
+      "en": "Lara",
+      "kind": "person",
+      "gender": "female",
+      "source": "anilist",
+      "page_title": "Mushoku Tensei: Redundant Reincarnation"
+    },
+    "ルーシー・グレイラット": {
+      "en": "Lucy Greyrat",
+      "kind": "person",
+      "gender": "female",
+      "source": "anilist",
+      "page_title": "Mushoku Tensei: Redundant Reincarnation"
+    },
+    "ルーシー": {
+      "en": "Lucy",
+      "kind": "person",
+      "gender": "female",
+      "source": "anilist",
+      "page_title": "Mushoku Tensei: Redundant Reincarnation"
+    },
+    "イゾルテ・クルーエル": {
+      "en": "Isolte Cruel",
+      "kind": "person",
+      "gender": "female",
+      "source": "anilist",
+      "page_title": "Mushoku Tensei: Redundant Reincarnation"
+    },
+    "クルーエル": {
+      "en": "Cruel",
+      "kind": "person",
+      "gender": "female",
+      "source": "anilist",
+      "page_title": "Mushoku Tensei: Redundant Reincarnation"
+    },
+    "イゾルテ": {
+      "en": "Isolte",
+      "kind": "person",
+      "gender": "female",
+      "source": "anilist",
+      "page_title": "Mushoku Tensei: Redundant Reincarnation"
+    },
+    "ジークハルト・サラディン・グレイラット": {
+      "en": "Sieghardt Greyrat",
+      "kind": "person",
+      "gender": "male",
+      "source": "anilist",
+      "page_title": "Mushoku Tensei: Redundant Reincarnation"
+    },
+    "アルス・グレイラット": {
+      "en": "Ars Greyrat",
+      "kind": "person",
+      "gender": "male",
+      "source": "anilist",
+      "page_title": "Mushoku Tensei: Redundant Reincarnation"
+    },
+    "アルス": {
+      "en": "Ars",
+      "kind": "person",
+      "gender": "male",
+      "source": "anilist",
+      "page_title": "Mushoku Tensei: Redundant Reincarnation"
+    },
+    "クリスティーナ・グレイラット": {
+      "en": "Christina Greyrat",
+      "kind": "person",
+      "gender": "female",
+      "source": "anilist",
+      "page_title": "Mushoku Tensei: Redundant Reincarnation"
+    },
+    "クリスティーナ": {
+      "en": "Christina",
+      "kind": "person",
+      "gender": "female",
+      "source": "anilist",
+      "page_title": "Mushoku Tensei: Redundant Reincarnation"
+    },
+    "リリ・グレイラット": {
+      "en": "Lily Greyrat",
+      "kind": "person",
+      "gender": "female",
+      "source": "anilist",
+      "page_title": "Mushoku Tensei: Redundant Reincarnation"
+    },
+    "リリ": {
+      "en": "Lily",
+      "kind": "person",
+      "gender": "female",
+      "source": "anilist",
+      "page_title": "Mushoku Tensei: Redundant Reincarnation"
+    },
+    "ジノ・ブリッツ": {
+      "en": "Jino Britts",
+      "kind": "person",
+      "gender": "male",
+      "source": "anilist",
+      "page_title": "Mushoku Tensei: Redundant Reincarnation"
+    },
+    "ブリッツ": {
+      "en": "Britts",
+      "kind": "person",
+      "gender": "male",
+      "source": "anilist",
+      "page_title": "Mushoku Tensei: Redundant Reincarnation"
+    },
+    "ジノ": {
+      "en": "Jino",
+      "kind": "person",
+      "gender": "male",
+      "source": "anilist",
+      "page_title": "Mushoku Tensei: Redundant Reincarnation"
+    },
+    "ゼニス・グレイラット": {
+      "en": "Zenith Greyrat",
+      "kind": "person",
+      "gender": "female",
+      "source": "anilist",
+      "page_title": "Mushoku Tensei: Redundant Reincarnation"
+    },
+    "ゼニス": {
+      "en": "Zenith",
+      "kind": "person",
+      "gender": "female",
+      "source": "anilist",
+      "page_title": "Mushoku Tensei: Redundant Reincarnation"
+    },
+    "リーリャ": {
+      "en": "Lilia",
+      "kind": "person",
+      "gender": "female",
+      "source": "anilist",
+      "page_title": "Mushoku Tensei: Redundant Reincarnation"
+    }
+  },
+  "updated_at": 1796753159.2283416,
+  "schema_version": 2
+}
