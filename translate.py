@@ -107,7 +107,7 @@ def build_parser() -> argparse.ArgumentParser:
     r.add_argument("--glossary-file", default=None, help="Override glossary.user_file (path or 'none')")
     r.add_argument("--out", "-o", default=None, help="Output .docx path")
     r.add_argument("--stop-after", choices=["ingest", "glossary", "translate", "judge", "edit"], default=None)
-    r.add_argument("--bilingual", action="store_true", default=None, help="Also export a readable YAML/JSON review trace")
+    r.add_argument("--bilingual", action=argparse.BooleanOptionalAction, default=None, help="Export or disable a readable YAML/JSON review trace")
     r.add_argument("--max-hours", type=float, default=None, help="Maximum session runtime in hours (0 = unlimited; pauses cleanly between chunks)")
     r.add_argument("--max-minutes", type=float, default=None, help="Maximum session runtime in minutes (overrides --max-hours)")
     r.add_argument("--translators", default=None, help="Comma-separated translator names to enable (overrides config)")
@@ -126,7 +126,7 @@ def build_parser() -> argparse.ArgumentParser:
     res.add_argument("project", help="Project name (under work/), project folder, or .jlt_snapshot.json file")
     res.add_argument("--out", "-o", default=None, help="Output .docx path")
     res.add_argument("--stop-after", choices=["glossary", "translate", "judge", "edit"], default=None)
-    res.add_argument("--bilingual", action="store_true", default=None, help="Also export a readable YAML/JSON review trace")
+    res.add_argument("--bilingual", action=argparse.BooleanOptionalAction, default=None, help="Export or disable a readable YAML/JSON review trace")
     res.add_argument("--max-hours", type=float, default=None, help="Maximum session runtime in hours (0 = unlimited; pauses cleanly between chunks)")
     res.add_argument("--max-minutes", type=float, default=None, help="Maximum session runtime in minutes (overrides --max-hours)")
     res.add_argument("--translators", default=None, help="Comma-separated translator names to enable")
@@ -154,6 +154,7 @@ def build_parser() -> argparse.ArgumentParser:
     gl.add_argument("target", help="Input file (.epub/.pdf/.txt) or existing project name")
     gl.add_argument("--project", "-p", default=None)
     gl.add_argument("--chapters", default=None)
+    gl.add_argument("--skip", default=None, help='Comma-separated chapter numbers/ranges to skip, e.g. "1,2"')
     gl.add_argument("--glossary-file", default=None, help="Override glossary.user_file (path or 'none')")
     gl.add_argument("--rebuild", action="store_true", help="Force re-extraction (keeps locked entries)")
     gl.add_argument("--offline", action="store_true", default=argparse.SUPPRESS, help="Force 100%% offline mode (zero external HTTP requests)")
@@ -174,7 +175,7 @@ def build_parser() -> argparse.ArgumentParser:
     ex = sub.add_parser("export", help="Export a project's current translations to .docx + readable review trace without calling Ollama.")
     ex.add_argument("project", help="Project name (under work/) or path to project folder")
     ex.add_argument("--out", "-o", default=None, help="Output .docx path")
-    ex.add_argument("--bilingual", action="store_true", default=None)
+    ex.add_argument("--bilingual", action=argparse.BooleanOptionalAction, default=None)
     ex.add_argument("--review-format", choices=["yaml", "json", "both"], default=None)
     ex.add_argument("--stage", default=None, help="Force a specific stage (edit | judge | translate:<name>)")
 
@@ -212,7 +213,7 @@ def build_parser() -> argparse.ArgumentParser:
     rd.add_argument("--flagged", action="store_true", default=True, help="Re-run all flagged chunks (default)")
     rd.add_argument("--model", default=None, help="Optional Judge model alias override (e.g. qwen35_9b, gemma4_12b)")
     rd.add_argument("--out", "-o", default=None, help="Output .docx path")
-    rd.add_argument("--bilingual", action="store_true", default=None)
+    rd.add_argument("--bilingual", action=argparse.BooleanOptionalAction, default=None)
 
     # inspect
     ins = sub.add_parser("inspect", help="Inspect a document's chapters, chunks, and estimated runtime (no GPU needed).")
@@ -391,6 +392,7 @@ def main(argv: list[str] | None = None) -> int:
                 proj_dir=pdir,
                 book=book,
                 chapters_spec=args.chapters,
+                skip_spec=args.skip,
                 stop_after="glossary",
                 rebuild_glossary=args.rebuild,
                 verbose=args.verbose,

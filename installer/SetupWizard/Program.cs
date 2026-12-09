@@ -13,7 +13,19 @@ internal static class Program
         {
             if (args[i].Equals("--install-dir", StringComparison.OrdinalIgnoreCase) && i + 1 < args.Length)
             {
-                installDir = args[++i].Trim().Trim('"');
+                var raw = args[++i].Trim().Trim('"');
+                if (!string.IsNullOrWhiteSpace(raw))
+                {
+                    try
+                    {
+                        var norm = Path.GetFullPath(raw);
+                        installDir = norm.Length > 3 ? norm.TrimEnd('\\', '/') : norm;
+                    }
+                    catch
+                    {
+                        installDir = raw;
+                    }
+                }
             }
             else if (args[i].Equals("--test-layout", StringComparison.OrdinalIgnoreCase))
             {
@@ -21,7 +33,11 @@ internal static class Program
             }
         }
 
-        installDir ??= AppContext.BaseDirectory.TrimEnd('\\', '/');
+        if (string.IsNullOrWhiteSpace(installDir))
+        {
+            var baseDir = Path.GetFullPath(AppContext.BaseDirectory);
+            installDir = baseDir.Length > 3 ? baseDir.TrimEnd('\\', '/') : baseDir;
+        }
         using var form = new SetupWizardForm(installDir);
         if (testLayout)
         {

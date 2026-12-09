@@ -22,6 +22,7 @@ from ..textutil import (
     parse_numbered,
     parse_tagged,
     similarity,
+    term_in_text,
 )
 from .common import model_session, rolling_context
 
@@ -402,7 +403,7 @@ def run_editor(
     tm_ed_k = int(tm_cfg.get("editor_exemplars", 2)) if tm_cfg.get("enabled", True) else 0
     tm_min_sim = float(tm_cfg.get("min_sim", 0.11))
 
-    drafts = store.translations("judge", "")
+    drafts = store.translations("judge", "") if cfg.section("judge").get("enabled", True) else {}
     if not drafts:
         drafts = store.translations("translate", cfg.translators[0].name)
     existing = store.translations("edit", "")
@@ -413,6 +414,8 @@ def run_editor(
     pending_windows: list[tuple[int, list[Chunk]]] = []
 
     for idx, w in enumerate(windows, 1):
+        if not force and trust_checkpoints and all(c.id in done_map for c in w):
+            continue
         w_bids = [bid for c in w for bid in c.block_ids]
         w_blocks = [bmap[bid] for bid in w_bids]
         w_jp = "\n".join(b.jp for b in w_blocks)
@@ -457,7 +460,7 @@ def run_editor(
         with StageTracker("Editorial Pass", active.tag, len(chunks)) as bar:
             already_done = len(chunks) - sum(len(w) for _, w in pending_windows)
             if already_done > 0:
-                bar.set_done(already_done)
+                bar.set_done(already_done, is_resume=True)
                 events.log_ui(log, "EDIT", "[Editor] Resuming from checkpoint (%d/%d chunks done, %d window(s) remaining).", already_done, len(chunks), len(pending_windows))
 
             for win_idx, win in pending_windows:
@@ -522,19 +525,27 @@ def run_editor(
                         c_blocks = [bmap[bid] for bid in c.block_ids]
                         sent_rows = []
                         c_flag_cnt = 0
-                        for p_num, b in enumerate(c_blocks, 1):
-                            ed_txt = (edited.get(b.id) or "").strip()
-                            if not ed_txt and b.join_prev:
-                                continue
-                            orig_d = (drafts.get(b.id) or "").strip()
-                            b_flags = flag_by_bid.get(b.id, [])
+                        # Group sentence blocks into paragraphs so multi-sentence edited paragraphs compare
+                        # against the full original paragraph rather than only sentence 1.
+                        p_groups: list[list[SBlock]] = []
+                        for b in c_blocks:
+                            if b.join_prev and p_groups and p_groups[-1][0].chapter == b.chapter and p_groups[-1][0].kind == "para" and b.kind == "para":
+                                p_groups[-1].append(b)
+                            else:
+                                p_groups.append([b])
+                        for p_num, grp in enumerate(p_groups, 1):
+                            lead = grp[0]
+                            ed_txt = " ".join(s for pb in grp if (s := (edited.get(pb.id) or "").strip()))
+                            orig_para = " ".join(s for pb in grp if (s := (drafts.get(pb.id) or "").strip()))
+                            para_jp = "".join(pb.jp for pb in grp)
+                            b_flags = [fl for pb in grp for fl in flag_by_bid.get(pb.id, [])]
                             c_flag_cnt += len(b_flags)
-                            gl_hits = [tm_i.en for tm_i in w_terms if tm_i.jp and tm_i.en and tm_i.jp in b.jp]
+                            gl_hits = [tm_i.en for tm_i in w_terms if tm_i.jp and tm_i.en and term_in_text(tm_i.jp, para_jp)]
                             sent_rows.append({
-                                "sid": b.sent_id or f"L{p_num}",
-                                "jp": b.jp,
-                                "final": ed_txt or orig_d,
-                                "choice": "EDIT" if (ed_txt and orig_d and ed_txt != orig_d) else "",
+                                "sid": lead.sent_id or f"L{p_num}",
+                                "jp": para_jp,
+                                "final": ed_txt or orig_para,
+                                "choice": "EDIT" if (ed_txt and orig_para and ed_txt != orig_para) else "",
                                 "flags": b_flags,
                                 "glossary": gl_hits,
                             })

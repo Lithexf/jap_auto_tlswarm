@@ -229,20 +229,24 @@ public sealed class SnapshotBrowserDialog : Form
 
     private async Task RefreshAsync()
     {
+        if (IsDisposed) return;
         _btnRefresh.Enabled = false;
         _lblDetail.Text = "Scanning output/ and work/ for snapshots and resumable checkpoints...";
         try
         {
             _items = await _bridge.ListSnapshotsAsync();
+            if (IsDisposed) return;
             PopulateList();
         }
         catch (Exception ex)
         {
-            _lblDetail.Text = $"Could not scan snapshots: {ex.Message}";
+            if (!IsDisposed)
+                _lblDetail.Text = $"Could not scan snapshots: {ex.Message}";
         }
         finally
         {
-            _btnRefresh.Enabled = true;
+            if (!IsDisposed)
+                _btnRefresh.Enabled = true;
         }
     }
 
@@ -351,13 +355,15 @@ public sealed class SnapshotBrowserDialog : Form
     private async Task ExportSelectedSnapshotAsync()
     {
         var it = CurrentItem();
-        if (it == null) return;
+        if (it == null || IsDisposed) return;
         _btnExportPartial.Enabled = false;
         _lblDetail.Text = "Exporting partial DOCX and writing portable .jlt_snapshot.json...";
         try
         {
             var res = await _bridge.CreateSnapshotAsync(it.Target);
+            if (IsDisposed) return;
             await RefreshAsync();
+            if (IsDisposed) return;
             if (res != null && !string.IsNullOrWhiteSpace(res.PartialDocx))
             {
                 MessageBox.Show(
@@ -372,11 +378,13 @@ public sealed class SnapshotBrowserDialog : Form
         }
         catch (Exception ex)
         {
-            MessageBox.Show($"Snapshot export failed:\n{ex.Message}", "Error", MessageBoxButtons.OK, MessageBoxIcon.Error);
+            if (!IsDisposed)
+                MessageBox.Show($"Snapshot export failed:\n{ex.Message}", "Error", MessageBoxButtons.OK, MessageBoxIcon.Error);
         }
         finally
         {
-            UpdateSelectionUi();
+            if (!IsDisposed)
+                UpdateSelectionUi();
         }
     }
 
@@ -384,7 +392,14 @@ public sealed class SnapshotBrowserDialog : Form
     {
         var it = CurrentItem();
         if (it == null || string.IsNullOrWhiteSpace(it.PartialDocx) || !File.Exists(it.PartialDocx)) return;
-        Process.Start(new ProcessStartInfo(it.PartialDocx) { UseShellExecute = true });
+        try
+        {
+            using var _ = Process.Start(new ProcessStartInfo(it.PartialDocx) { UseShellExecute = true });
+        }
+        catch (Exception ex)
+        {
+            MessageBox.Show($"Could not open file:\n{it.PartialDocx}\n\n{ex.Message}", "Open Failed", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+        }
     }
 
     private async Task DeleteSelectedSnapshotAsync()

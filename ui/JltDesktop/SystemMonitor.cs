@@ -34,6 +34,7 @@ public sealed class SystemMonitor : IDisposable
     private ulong _prevUserTicks;
     private bool _hasPrevCpu;
 
+    private readonly object _pdhLock = new();
     private IntPtr _pdhQuery;
     private IntPtr _gpuEngineCounter;
     private IntPtr _gpuMemCounter;
@@ -153,50 +154,53 @@ public sealed class SystemMonitor : IDisposable
 
     private (double GpuPct, double VramUsedGb) ReadGpuPdh()
     {
-        if (!_pdhReady || _pdhQuery == IntPtr.Zero)
-            return (0, 0);
-
-        if (PdhCollectQueryData(_pdhQuery) != 0)
-            return (0, 0);
-
-        // Task Manager GPU %: sum utilization per physical engine (eng_X), then take the max engine.
-        double gpuPct = 0.0;
-        if (_gpuEngineCounter != IntPtr.Zero)
+        lock (_pdhLock)
         {
-            var perEngine = new Dictionary<string, double>(StringComparer.OrdinalIgnoreCase);
-            foreach (var (name, val) in ReadFormattedArray(_gpuEngineCounter))
-            {
-                if (val <= 0) continue;
-                if (_luidToken != null && !name.Contains(_luidToken, StringComparison.OrdinalIgnoreCase))
-                    continue;
-                // Extract "luid_..._phys_0_eng_5" key so compute/3D/copy engines stay separate.
-                int idx = name.IndexOf("luid_", StringComparison.OrdinalIgnoreCase);
-                string key = idx >= 0 ? name[idx..] : name;
-                perEngine[key] = perEngine.GetValueOrDefault(key) + val;
-            }
-            if (perEngine.Count > 0)
-                gpuPct = Math.Min(100.0, perEngine.Values.Max());
-        }
+            if (_disposed || !_pdhReady || _pdhQuery == IntPtr.Zero)
+                return (0, 0);
 
-        double vramBytes = 0.0;
-        if (_gpuMemCounter != IntPtr.Zero)
-        {
-            foreach (var (name, val) in ReadFormattedArray(_gpuMemCounter))
-            {
-                if (_luidToken != null && !name.Contains(_luidToken, StringComparison.OrdinalIgnoreCase))
-                    continue;
-                if (val > vramBytes)
-                    vramBytes = val;
-            }
-            // Fallback if LUID format differed: pick highest dedicated memory adapter.
-            if (vramBytes == 0 && _luidToken != null)
-            {
-                foreach (var (_, val) in ReadFormattedArray(_gpuMemCounter))
-                    if (val > vramBytes) vramBytes = val;
-            }
-        }
+            if (PdhCollectQueryData(_pdhQuery) != 0)
+                return (0, 0);
 
-        return (gpuPct, vramBytes / BytesPerGb);
+            // Task Manager GPU %: sum utilization per physical engine (eng_X), then take the max engine.
+            double gpuPct = 0.0;
+            if (_gpuEngineCounter != IntPtr.Zero)
+            {
+                var perEngine = new Dictionary<string, double>(StringComparer.OrdinalIgnoreCase);
+                foreach (var (name, val) in ReadFormattedArray(_gpuEngineCounter))
+                {
+                    if (val <= 0) continue;
+                    if (_luidToken != null && !name.Contains(_luidToken, StringComparison.OrdinalIgnoreCase))
+                        continue;
+                    // Extract "luid_..._phys_0_eng_5" key so compute/3D/copy engines stay separate.
+                    int idx = name.IndexOf("luid_", StringComparison.OrdinalIgnoreCase);
+                    string key = idx >= 0 ? name[idx..] : name;
+                    perEngine[key] = perEngine.GetValueOrDefault(key) + val;
+                }
+                if (perEngine.Count > 0)
+                    gpuPct = Math.Min(100.0, perEngine.Values.Max());
+            }
+
+            double vramBytes = 0.0;
+            if (_gpuMemCounter != IntPtr.Zero)
+            {
+                foreach (var (name, val) in ReadFormattedArray(_gpuMemCounter))
+                {
+                    if (_luidToken != null && !name.Contains(_luidToken, StringComparison.OrdinalIgnoreCase))
+                        continue;
+                    if (val > vramBytes)
+                        vramBytes = val;
+                }
+                // Fallback if LUID format differed: pick highest dedicated memory adapter.
+                if (vramBytes == 0 && _luidToken != null)
+                {
+                    foreach (var (_, val) in ReadFormattedArray(_gpuMemCounter))
+                        if (val > vramBytes) vramBytes = val;
+                }
+            }
+
+            return (gpuPct, vramBytes / BytesPerGb);
+        }
     }
 
     private static List<(string Name, double Value)> ReadFormattedArray(IntPtr counter)
@@ -282,12 +286,18 @@ public sealed class SystemMonitor : IDisposable
 
     public void Dispose()
     {
-        if (_disposed) return;
-        _disposed = true;
-        if (_pdhQuery != IntPtr.Zero)
+        lock (_pdhLock)
         {
-            PdhCloseQuery(_pdhQuery);
-            _pdhQuery = IntPtr.Zero;
+            if (_disposed) return;
+            _disposed = true;
+            _pdhReady = false;
+            if (_pdhQuery != IntPtr.Zero)
+            {
+                PdhCloseQuery(_pdhQuery);
+                _pdhQuery = IntPtr.Zero;
+                _gpuEngineCounter = IntPtr.Zero;
+                _gpuMemCounter = IntPtr.Zero;
+            }
         }
     }
 

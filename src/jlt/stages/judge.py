@@ -23,6 +23,7 @@ from ..textutil import (
     parse_json_loose,
     similarity,
     strip_japanese,
+    term_in_text,
 )
 from .common import infer_dialogue_speakers, model_session, rolling_context, rolling_lookahead
 
@@ -98,7 +99,7 @@ def _post_judge_repair(
         fl.message
         for fl in rem_flags
         if fl.code == "honorific"
-        or (fl.code == "glossary" and any(getattr(t, "locked", False) and t.jp in jp and t.en in fl.message for t in terms))
+        or (fl.code == "glossary" and any(getattr(t, "locked", False) and term_in_text(t.jp, jp) and t.en in fl.message for t in terms))
     ]
     if not locked_misses:
         return repaired, applied, 0, 0.0
@@ -218,7 +219,7 @@ def _judge_chunk(
 
     for idx, b in enumerate(chunk_blocks, 1):
         sid = b.sent_id or f"L{idx}"
-        para_terms = [t for t in terms if t.jp in b.jp]
+        para_terms = [t for t in terms if term_in_text(t.jp, b.jp)]
         cands_full: list[tuple[str, int, str]] = []
         p_flags: list[str] = []
         for ltr, t_idx, _name, _prof, cmap in ordered_maps:
@@ -295,6 +296,8 @@ def _judge_chunk(
         num_predict = max(768, sum(estimate_tokens(it["jp"]) for it in llm_items) * 4)
         hint = ""
 
+        best_partial: dict[int, dict] = {}
+        fallback_union: dict[int, dict] = {}
         for attempt in range(3):
             msgs = judge_messages(
                 style=cfg.style,
@@ -325,8 +328,9 @@ def _judge_chunk(
             total_tokens += res.eval_tokens
             total_eval_s += res.eval_seconds
             if res.done_reason == "length":
+                num_predict = int(num_predict * 1.35)
                 hint = "output was cut off; keep JSON concise"
-                events.log_ui(log, "QA", "[Judge] Chunk %d attempt %d: output truncated (done_reason=length) — retrying.", chunk_num, attempt + 1)
+                events.log_ui(log, "QA", "[Judge] Chunk %d attempt %d: output truncated (done_reason=length) — retrying with num_predict=%d.", chunk_num, attempt + 1, num_predict)
                 continue
             try:
                 data = parse_json_loose(res.text)
@@ -335,6 +339,7 @@ def _judge_chunk(
                     hint = "missing 'sentences' JSON array"
                     events.log_ui(log, "QA", "[Judge] Chunk %d attempt %d: %s — retrying.", chunk_num, attempt + 1, hint)
                     continue
+                attempt_parsed: dict[int, dict] = {}
                 for row in rows:
                     if not isinstance(row, dict):
                         continue
@@ -351,25 +356,34 @@ def _judge_chunk(
                         continue
                     fin = normalize_english(collapse_paragraph(str(row.get("final") or row.get("text") or "")))
                     if fin and not has_japanese(fin):
-                        parsed_by_bid.setdefault(blk.id, {**row, "final": fin})
+                        attempt_parsed[blk.id] = {**row, "final": fin}
                     elif fin:
                         jp_salvage_by_bid.setdefault(blk.id, {**row, "final": fin})
-                if len(parsed_by_bid) == len(llm_items):
+                if len(attempt_parsed) == len(llm_items):
+                    parsed_by_bid = attempt_parsed
                     break
-                hint = f"only got {len(parsed_by_bid)}/{len(llm_items)} valid sentences"
+                if len(attempt_parsed) >= len(best_partial):
+                    best_partial = attempt_parsed
+                for bid_k, row_v in attempt_parsed.items():
+                    fallback_union[bid_k] = row_v
+                hint = f"only got {len(attempt_parsed)}/{len(llm_items)} valid sentences"
                 events.log_ui(
                     log,
                     "QA",
-                    "[Judge] Chunk %d attempt %d: partial synthesis (%d/%d lines) — retrying missing lines.",
+                    "[Judge] Chunk %d attempt %d: partial synthesis (%d/%d lines) — retrying.",
                     chunk_num,
                     attempt + 1,
-                    len(parsed_by_bid),
+                    len(attempt_parsed),
                     len(llm_items),
                 )
             except ValueError as exc:
                 hint = "invalid JSON"
                 log.warning("[Judge] Chunk %d JSON parse failed (attempt %d): %s", chunk_num, attempt + 1, exc)
 
+        if not parsed_by_bid:
+            parsed_by_bid = dict(best_partial)
+            for bid_k, row_v in fallback_union.items():
+                parsed_by_bid.setdefault(bid_k, row_v)
         for bid_s, row_s in jp_salvage_by_bid.items():
             parsed_by_bid.setdefault(bid_s, row_s)
 
@@ -383,7 +397,7 @@ def _judge_chunk(
 
     for idx, b in enumerate(chunk_blocks, 1):
         sid = b.sent_id or f"L{idx}"
-        para_terms = [t for t in terms if t.jp in b.jp]
+        para_terms = [t for t in terms if term_in_text(t.jp, b.jp)]
         cands_full = cand_by_bid[b.id]
         cands_pairs = [(ltr, ct) for ltr, _ti, ct in cands_full]
 
@@ -625,6 +639,8 @@ def run_judge(
     chunk_meta: dict[int, tuple[str, list, list, list, list[str]]] = {}
     pending: list[Chunk] = []
     for c in chunks:
+        if not force and trust_checkpoints and c.id in done_map:
+            continue
         c_blocks = [bmap[bid] for bid in c.block_ids]
         c_jp = "\n".join(b.jp for b in c_blocks)
         c_terms = glossary.match_text(c_jp)
@@ -674,7 +690,7 @@ def run_judge(
         with StageTracker("Judge & Synthesize", active.tag, len(chunks)) as bar:
             already_done = len(chunks) - len(pending)
             if already_done:
-                bar.set_done(already_done)
+                bar.set_done(already_done, is_resume=True)
                 events.log_ui(log, "JUDGE", "[Judge] Resuming from checkpoint (%d/%d chunks done, %d remaining).", already_done, len(chunks), len(pending))
 
             chunk_pos = {c.id: idx for idx, c in enumerate(chunks, 1)}

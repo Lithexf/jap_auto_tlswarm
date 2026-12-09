@@ -24,6 +24,7 @@ from ..textutil import (
     similarity,
     split_plain,
     strip_japanese,
+    term_in_text,
 )
 from .common import ensure_chapter_scene_cards, infer_dialogue_speakers, model_session, rolling_context, rolling_lookahead
 
@@ -207,7 +208,7 @@ def _translate_chunk(
 
         # Keep any clean, valid lines parsed so far so per-line repair only fixes problematic ones.
         for k, v in cand_map.items():
-            if 1 <= k <= len(chunk_blocks) and v and not has_japanese(v):
+            if 1 <= k <= len(chunk_blocks) and v and not has_japanese(v) and not qa._has_repetition_loop(v):
                 if k == len(chunk_blocks) or (k + 1) in cand_map:
                     parsed.setdefault(k, v)
         hint = "; ".join(hard_errs)
@@ -229,10 +230,11 @@ def _translate_chunk(
 
     for i, b in enumerate(chunk_blocks, 1):
         en = parsed.get(i, "")
-        para_terms = [tm for tm in terms if tm.jp in b.jp]
+        para_terms = [tm for tm in terms if term_in_text(tm.jp, b.jp)]
         is_bloated = bool(en) and len(en) > max(140, len(b.jp) * max_ratio * 1.25)
-        if not en or has_japanese(en) or is_bloated:
-            reason = "missing" if not en else ("Japanese leak" if has_japanese(en) else "bloated/merged")
+        is_rep = bool(en) and qa._has_repetition_loop(en)
+        if not en or has_japanese(en) or is_bloated or is_rep:
+            reason = "missing" if not en else ("Japanese leak" if has_japanese(en) else ("repetition loop" if is_rep else "bloated/merged"))
             sid = b.sent_id or f"L{i}"
             events.log_ui(
                 log,
@@ -420,6 +422,8 @@ def run_translator(
     pending: list[Chunk] = []
     selective_skipped = 0
     for c in chunks:
+        if not force and trust_checkpoints and c.id in done_map:
+            continue
         c_blocks = [bmap[bid] for bid in c.block_ids]
         c_jp = "\n".join(b.jp for b in c_blocks)
         c_terms = glossary.match_text(c_jp)
@@ -442,8 +446,14 @@ def run_translator(
         c_sc = ch_cards.get(c.chapter, "")
         c_hash = _chunk_prompt_hash(base_hash, c_jp, c_terms, c_phrases, c_tm, c_sc, c_la)
         chunk_hashes[c.id] = (c_hash, c_terms, c_phrases, c_tm, c_la)
-        if not force and (done_map.get(c.id) == c_hash or (trust_checkpoints and c.id in done_map)):
+        saved_h = done_map.get(c.id)
+        if not force and saved_h == c_hash:
             continue
+        # When `--no-glossary` ran T1 (translategemma) before T2 generated chapter scene cards, T1 saved
+        # its checkpoint with scene_card=""; accept that exact pre-card hash on resume so T1 is not invalidated.
+        if not force and c_sc and translator.model.prompt_style == "translategemma" and saved_h:
+            if saved_h == _chunk_prompt_hash(base_hash, c_jp, c_terms, c_phrases, c_tm, "", c_la):
+                continue
         if translator.selective and len(prior_maps) >= 2:
             needs, _msim, _fcnt = _chunk_needs_tiebreaker(
                 c_blocks, prior_maps, c_terms, qa_cfg, cfg.style, translator.disagree_similarity
@@ -521,7 +531,7 @@ def run_translator(
         with StageTracker(label, active.tag, total_for_bar, detail=stage_detail) as bar:
             already_done = 0 if translator.selective else (len(chunks) - len(pending))
             if already_done:
-                bar.set_done(already_done)
+                bar.set_done(already_done, is_resume=True)
                 events.log_ui(log, ui_lvl, "[%s %s] Resuming from checkpoint (%d/%d chunks done, %d remaining).", t_tag, translator.name, already_done, len(chunks), len(pending))
 
             chunk_pos = {c.id: idx for idx, c in enumerate(chunks, 1)}

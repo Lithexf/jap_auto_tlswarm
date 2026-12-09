@@ -112,23 +112,27 @@ class Store:
         return self.get_meta("ingested") == "1"
 
     # ── document ──────────────────────────────────────────────────────────
+    def _write_document_rows(self, *, meta: dict, chapter_titles: list[str | None], blocks: list[SBlock], chunks: list[Chunk]) -> None:
+        """Write chapters, blocks, chunks, and meta inside an active caller-managed transaction."""
+        for table in ("chapters", "blocks", "chunks", "translations", "progress", "flags", "glossary", "meta"):
+            self.conn.execute(f"DELETE FROM {table}")
+        self.conn.executemany(
+            "INSERT INTO chapters(idx, title, title_en, scene_card) VALUES(?, ?, NULL, '')", list(enumerate(chapter_titles))
+        )
+        self.conn.executemany(
+            "INSERT INTO blocks(id, chapter, seq, kind, level, jp, join_prev, sent_id) VALUES(?,?,?,?,?,?,?,?)",
+            [(b.id, b.chapter, b.seq, b.kind, b.level, b.jp, int(b.join_prev), b.sent_id) for b in blocks],
+        )
+        self.conn.executemany(
+            "INSERT INTO chunks(id, chapter, block_ids) VALUES(?,?,?)",
+            [(c.id, c.chapter, json.dumps(c.block_ids)) for c in chunks],
+        )
+        for k, v in {**meta, "ingested": "1"}.items():
+            self.conn.execute("INSERT OR REPLACE INTO meta(key, value) VALUES(?, ?)", (k, None if v is None else str(v)))
+
     def save_document(self, *, meta: dict, chapter_titles: list[str | None], blocks: list[SBlock], chunks: list[Chunk]) -> None:
         with self.conn:
-            for table in ("chapters", "blocks", "chunks", "translations", "progress", "flags", "glossary", "meta"):
-                self.conn.execute(f"DELETE FROM {table}")
-            self.conn.executemany(
-                "INSERT INTO chapters(idx, title, title_en, scene_card) VALUES(?, ?, NULL, '')", list(enumerate(chapter_titles))
-            )
-            self.conn.executemany(
-                "INSERT INTO blocks(id, chapter, seq, kind, level, jp, join_prev, sent_id) VALUES(?,?,?,?,?,?,?,?)",
-                [(b.id, b.chapter, b.seq, b.kind, b.level, b.jp, int(b.join_prev), b.sent_id) for b in blocks],
-            )
-            self.conn.executemany(
-                "INSERT INTO chunks(id, chapter, block_ids) VALUES(?,?,?)",
-                [(c.id, c.chapter, json.dumps(c.block_ids)) for c in chunks],
-            )
-            for k, v in {**meta, "ingested": "1"}.items():
-                self.conn.execute("INSERT OR REPLACE INTO meta(key, value) VALUES(?, ?)", (k, None if v is None else str(v)))
+            self._write_document_rows(meta=meta, chapter_titles=chapter_titles, blocks=blocks, chunks=chunks)
         self._blocks = None
         self._block_map = None
 
@@ -140,31 +144,43 @@ class Store:
         blocks: list[SBlock],
         chunks: list[Chunk],
     ) -> dict[str, int]:
-        """Re-save document (e.g. when expanding chapter selection) while preserving all matching translations & checkpoints."""
-        old_ch_titles = {r["idx"]: (r["title"] or "") for r in self.conn.execute("SELECT idx, title FROM chapters")}
+        """Re-save document (e.g. when expanding chapter selection) atomically while preserving matching progress & scene cards."""
+        old_ch_rows = list(self.conn.execute("SELECT idx, title, title_en, scene_card FROM chapters"))
+        old_ch_titles = {r["idx"]: (r["title"] or "") for r in old_ch_rows}
         old_ch_en = {
-            (r["title"] or ""): r["title_en"]
-            for r in self.conn.execute("SELECT title, title_en FROM chapters")
-            if r["title_en"]
+            r["title"]: r["title_en"]
+            for r in old_ch_rows
+            if r["title"] and r["title_en"]
+        }
+        old_ch_sc = {
+            r["title"]: r["scene_card"]
+            for r in old_ch_rows
+            if r["title"] and r["scene_card"]
         }
         old_blocks = self.blocks()
         old_bmap = {b.id: b for b in old_blocks}
 
-        # Map each old block to a chapter-scoped key AND a global (kind, jp, occ) fallback for re-split chapters
+        new_ch_titles = {idx: (t or "") for idx, t in enumerate(chapter_titles)}
+        new_title_set = set(new_ch_titles.values())
+
+        # Map each old block to a chapter-scoped key AND a global (kind, jp, occ) fallback ONLY for
+        # chapters whose old title disappeared (renamed/re-split), never leaking existing chapters into new ones.
         old_occ: dict[tuple[str, str, str], int] = {}
         old_gocc: dict[tuple[str, str], int] = {}
         old_bid_to_key: dict[int, tuple[str, str, str, int]] = {}
         old_bid_to_gkey: dict[int, tuple[str, str, int]] = {}
         for b in old_blocks:
-            base = (old_ch_titles.get(b.chapter, ""), b.kind, b.jp)
+            ch_t = old_ch_titles.get(b.chapter, "")
+            base = (ch_t, b.kind, b.jp)
             n = old_occ.get(base, 0)
             old_occ[base] = n + 1
             old_bid_to_key[b.id] = (*base, n)
 
-            gbase = (b.kind, b.jp)
-            gn = old_gocc.get(gbase, 0)
-            old_gocc[gbase] = gn + 1
-            old_bid_to_gkey[b.id] = (*gbase, gn)
+            if ch_t not in new_title_set:
+                gbase = (b.kind, b.jp)
+                gn = old_gocc.get(gbase, 0)
+                old_gocc[gbase] = gn + 1
+                old_bid_to_gkey[b.id] = (*gbase, gn)
 
         saved_translations: dict[tuple[str, str, str, int], list[tuple[str, str, str]]] = {}
         saved_gtranslations: dict[tuple[str, str, int], list[tuple[str, str, str]]] = {}
@@ -207,16 +223,14 @@ class Store:
 
         saved_glossary = [dict(r) for r in self.conn.execute("SELECT * FROM glossary")]
         keep_meta: dict[str, str] = {}
-        for mk in ("title_en", "output_name_en", "project_name"):
+        for mk in ("title_en", "output_name_en", "project_name", "user_glossary_file"):
             mv = self.get_meta(mk)
             if mv:
                 keep_meta[mk] = mv
 
         merged_meta = {**keep_meta, **meta}
-        self.save_document(meta=merged_meta, chapter_titles=chapter_titles, blocks=blocks, chunks=chunks)
 
-        # Re-attach preserved chapter titles, block translations, flags, chunk checkpoints, and glossary
-        new_ch_titles = {idx: (t or "") for idx, t in enumerate(chapter_titles)}
+        # Compute all restored rows in memory BEFORE modifying SQLite so wipe + insert + restore is 100% atomic.
         new_occ: dict[tuple[str, str, str], int] = {}
         new_gocc: dict[tuple[str, str], int] = {}
         new_bmap = {b.id: b for b in blocks}
@@ -255,10 +269,18 @@ class Store:
                     prog_rows.append((c.id, stage, variant, chash, model, secs, toks, upd))
 
         with self.conn:
+            self._write_document_rows(meta=merged_meta, chapter_titles=chapter_titles, blocks=blocks, chunks=chunks)
             for idx, title in enumerate(chapter_titles):
-                en_t = old_ch_en.get(title or "")
-                if en_t:
+                if not title:
+                    continue
+                en_t = old_ch_en.get(title)
+                sc_t = old_ch_sc.get(title)
+                if en_t and sc_t:
+                    self.conn.execute("UPDATE chapters SET title_en=?, scene_card=? WHERE idx=?", (en_t, sc_t, idx))
+                elif en_t:
                     self.conn.execute("UPDATE chapters SET title_en=? WHERE idx=?", (en_t, idx))
+                elif sc_t:
+                    self.conn.execute("UPDATE chapters SET scene_card=? WHERE idx=?", (sc_t, idx))
             if trans_rows:
                 self.conn.executemany(
                     "INSERT OR REPLACE INTO translations(block_id, stage, variant, text) VALUES(?,?,?,?)",
@@ -286,6 +308,8 @@ class Store:
                         for r in saved_glossary
                     ],
                 )
+        self._blocks = None
+        self._block_map = None
         return {"restored_blocks": len(restored_blocks), "restored_chunks": len(restored_chunks)}
 
     def chapters(self) -> list[tuple[int, str | None]]:

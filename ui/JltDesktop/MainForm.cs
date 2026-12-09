@@ -393,6 +393,11 @@ public sealed class MainForm : Form
     private bool _isDraggingOver;
     private bool _stoppingGracefully;
     private bool _terminatingRun;
+    private bool _closingAfterStop;
+    private bool _closeStopInProgress;
+    private bool _isBenchRun;
+    private int _inspectSeq;
+    private int _rtbLineCount;
     private readonly HashSet<string> _runEmittedOutputs = new(StringComparer.OrdinalIgnoreCase);
     private readonly Dictionary<string, (bool ExistedBefore, HashSet<string> PreexistingFiles)> _runTrackedOutputDirs = new(StringComparer.OrdinalIgnoreCase);
 
@@ -555,17 +560,17 @@ public sealed class MainForm : Form
         _bridge.OnEvent += evt =>
         {
             if (!IsDisposed && IsHandleCreated)
-                try { BeginInvoke(() => HandleEvent(evt)); } catch (ObjectDisposedException) { }
+                try { BeginInvoke(() => { if (!IsDisposed) HandleEvent(evt); }); } catch (ObjectDisposedException) { } catch (InvalidOperationException) { }
         };
         _bridge.OnLog += (lvl, msg) =>
         {
             if (!IsDisposed && IsHandleCreated)
-                try { BeginInvoke(() => AppendLog(lvl, msg)); } catch (ObjectDisposedException) { }
+                try { BeginInvoke(() => { if (!IsDisposed) AppendLog(lvl, msg); }); } catch (ObjectDisposedException) { } catch (InvalidOperationException) { }
         };
         _bridge.OnExited += code =>
         {
             if (!IsDisposed && IsHandleCreated)
-                try { BeginInvoke(() => HandleProcessExited(code)); } catch (ObjectDisposedException) { }
+                try { BeginInvoke(() => { if (!IsDisposed) HandleProcessExited(code); }); } catch (ObjectDisposedException) { } catch (InvalidOperationException) { }
         };
 
         AutoScaleMode = AutoScaleMode.Dpi;
@@ -632,7 +637,13 @@ public sealed class MainForm : Form
         };
         FormClosing += async (_, e) =>
         {
-            if (_bridge.IsRunning)
+            if (_closingAfterStop && _closeStopInProgress)
+            {
+                // A stop requested from a previous close attempt is still running; keep the window alive until it finishes.
+                e.Cancel = true;
+                return;
+            }
+            if (_bridge.IsRunning && !_closingAfterStop)
             {
                 var ans = MessageBox.Show(
                     "A translation is currently running.\n\n" +
@@ -641,26 +652,64 @@ public sealed class MainForm : Form
                     "• Cancel = Keep running",
                     "Translation Running", MessageBoxButtons.YesNoCancel, MessageBoxIcon.Warning);
                 if (ans == DialogResult.Cancel) { e.Cancel = true; return; }
-                if (ans == DialogResult.Yes)
-                    await _bridge.StopGracefulAsync();
-                else
-                    await _bridge.StopAsync();
+                if (_bridge.IsRunning)
+                {
+                    // Keep the form alive until the stop (partial DOCX export / VRAM unload) actually completes.
+                    e.Cancel = true;
+                    _closingAfterStop = true;
+                    _closeStopInProgress = true;
+                    try
+                    {
+                        if (ans == DialogResult.Yes)
+                        {
+                            _stoppingGracefully = true;
+                            _lblStage.Text = "Closing — Stop & Save in progress (exporting partial DOCX + resume snapshot)...";
+                            UpdateRunButtons();
+                            await _bridge.StopGracefulAsync();
+                        }
+                        else
+                        {
+                            _terminatingRun = true;
+                            _lblStage.Text = "Closing — force stopping and unloading VRAM...";
+                            UpdateRunButtons();
+                            await _bridge.StopAsync();
+                        }
+                    }
+                    catch (Exception ex)
+                    {
+                        AppendLog("ERROR", $"Error while stopping before close: {ex.Message}");
+                    }
+                    finally
+                    {
+                        _closeStopInProgress = false;
+                    }
+                    if (!IsDisposed)
+                    {
+                        try { BeginInvoke(Close); } catch (ObjectDisposedException) { } catch (InvalidOperationException) { }
+                    }
+                    return;
+                }
             }
             _waitingForSchedule = false;
             SleepPreventer.SetActive(false);
-            TaskbarProgress.SetState(Handle, TaskbarProgress.State.NoProgress);
+            try { if (IsHandleCreated) TaskbarProgress.SetState(Handle, TaskbarProgress.State.NoProgress); } catch { }
             _scheduleTimer.Stop();
             _clockTimer.Stop();
             _telemetryTimer.Stop();
-            _sysMon.Dispose();
-            _bridge.Dispose();
         };
         FormClosed += (_, _) =>
         {
+            _scheduleTimer.Stop();
+            _clockTimer.Stop();
+            _telemetryTimer.Stop();
+            try { _bridge.Dispose(); } catch { }
+            try { _sysMon.Dispose(); } catch { }
             CloseSessionLogFiles();
             _trayIcon.Visible = false;
             _trayIcon.Dispose();
             _scheduleTimer.Dispose();
+            _clockTimer.Dispose();
+            _telemetryTimer.Dispose();
             _toolTip.Dispose();
             _fontNormal.Dispose();
             _fontBold.Dispose();
@@ -687,23 +736,16 @@ public sealed class MainForm : Form
             _sessionTelemetryPath = Path.Combine(_logsDir, $"telemetry_{stamp}.jsonl");
             var latestTelemetryPath = Path.Combine(_logsDir, "latest_telemetry.jsonl");
 
-            var utf8 = new System.Text.UTF8Encoding(encoderShouldEmitUTF8Identifier: false);
-            _sessionLogWriter = new StreamWriter(
-                new FileStream(_sessionLogPath, FileMode.Create, FileAccess.Write, FileShare.ReadWrite), utf8)
-            { AutoFlush = true };
-            _latestLogWriter = new StreamWriter(
-                new FileStream(latestPath, FileMode.Create, FileAccess.Write, FileShare.ReadWrite), utf8)
-            { AutoFlush = true };
-            _sessionTelemetryWriter = new StreamWriter(
-                new FileStream(_sessionTelemetryPath, FileMode.Create, FileAccess.Write, FileShare.ReadWrite), utf8)
-            { AutoFlush = true };
-            _latestTelemetryWriter = new StreamWriter(
-                new FileStream(latestTelemetryPath, FileMode.Create, FileAccess.Write, FileShare.ReadWrite), utf8)
-            { AutoFlush = true };
+            // Each writer is opened in isolation so one locked file (e.g. latest_* held by a second instance)
+            // never disables the others. latest_* mirrors use FileShare.Read so a concurrent instance cannot truncate them.
+            _sessionLogWriter = TryOpenWriter(_sessionLogPath, FileShare.ReadWrite);
+            _latestLogWriter = TryOpenWriter(latestPath, FileShare.Read);
+            _sessionTelemetryWriter = TryOpenWriter(_sessionTelemetryPath, FileShare.ReadWrite);
+            _latestTelemetryWriter = TryOpenWriter(latestTelemetryPath, FileShare.Read);
 
             var header = $"=== JP-EN Book Translator GUI Session started {DateTime.Now:yyyy-MM-dd HH:mm:ss} ===";
-            _sessionLogWriter.WriteLine(header);
-            _latestLogWriter.WriteLine(header);
+            try { _sessionLogWriter?.WriteLine(header); } catch { }
+            try { _latestLogWriter?.WriteLine(header); } catch { }
             WriteTelemetryRecord("session_start", new { os = Environment.OSVersion.ToString(), dotnet = Environment.Version.ToString() });
 
             // Keep the 30 most recent GUI session logs & telemetry streams so logs/ stays tidy.
@@ -717,6 +759,19 @@ public sealed class MainForm : Form
             }
         }
         catch { }
+    }
+
+    private static StreamWriter? TryOpenWriter(string path, FileShare share)
+    {
+        try
+        {
+            var utf8 = new System.Text.UTF8Encoding(encoderShouldEmitUTF8Identifier: false);
+            return new StreamWriter(new FileStream(path, FileMode.Create, FileAccess.Write, share), utf8) { AutoFlush = true };
+        }
+        catch
+        {
+            return null;
+        }
     }
 
     private void CloseSessionLogFiles()
@@ -1788,7 +1843,7 @@ public sealed class MainForm : Form
         };
 
         var btnClear = new Button { Text = "Clear", AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink, Padding = new Padding(6, 0, 6, 0), Margin = new Padding(3, 1, 0, 1) };
-        btnClear.Click += (_, _) => { _logHistory.Clear(); _rtbLogs.Clear(); };
+        btnClear.Click += (_, _) => { _logHistory.Clear(); _rtbLogs.Clear(); _rtbLineCount = 0; };
 
         var btnCopy = new Button { Text = "Copy", AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink, Padding = new Padding(6, 0, 6, 0), Margin = new Padding(3, 1, 3, 1) };
         btnCopy.Click += (_, _) => { if (!string.IsNullOrEmpty(_rtbLogs.Text)) Clipboard.SetText(_rtbLogs.Text); };
@@ -2271,6 +2326,7 @@ public sealed class MainForm : Form
 
     private async Task SelectInputFileAsync(string path)
     {
+        int seq = ++_inspectSeq;
         if (IsSnapshotFile(path))
         {
             SelectSnapshotFile(path);
@@ -2294,6 +2350,8 @@ public sealed class MainForm : Form
         try
         {
             var info = await _bridge.InspectFileAsync(path, _txtChapters.Text, _txtSkip.Text);
+            if (IsDisposed || seq != _inspectSeq)
+                return;
             if (info != null)
             {
                 _lastInspectEstSec = info.EstMinutes > 0 ? info.EstMinutes * 60.0 : null;
@@ -2313,6 +2371,8 @@ public sealed class MainForm : Form
         }
         catch (Exception ex)
         {
+            if (IsDisposed || seq != _inspectSeq)
+                return;
             _lblDropSub.Text = path;
             AppendLog("WARNING", $"Inspect failed: {ex.Message}");
         }
@@ -2333,6 +2393,7 @@ public sealed class MainForm : Form
         _lblModel.Text = "";
 
         var now = DateTime.UtcNow;
+        _isBenchRun = true;
         _jobActive = true;
         _sawDoneEvent = false;
         _jobCompletedOk = false;
@@ -2356,8 +2417,10 @@ public sealed class MainForm : Form
         }
         catch (Exception ex)
         {
+            _isBenchRun = false;
             _jobActive = false;
             _clockTimer.Stop();
+            UpdateRunButtons();
             AppendLog("ERROR", ex.Message);
         }
     }
@@ -2385,6 +2448,7 @@ public sealed class MainForm : Form
 
         _waitingForSchedule = false;
         _scheduleStopTriggered = false;
+        _isBenchRun = false;
         _lvOutputs.Items.Clear();
         UpdateOutputButtons();
         _readingPane.ClearAll();
@@ -2477,6 +2541,9 @@ public sealed class MainForm : Form
         {
             _jobActive = false;
             _clockTimer.Stop();
+            SleepPreventer.SetActive(false);
+            try { if (IsHandleCreated) TaskbarProgress.SetState(Handle, TaskbarProgress.State.Error); } catch { }
+            UpdateRunButtons();
             AppendLog("ERROR", ex.Message);
         }
     }
@@ -2522,6 +2589,12 @@ public sealed class MainForm : Form
             MessageBoxIcon.Warning,
             MessageBoxDefaultButton.Button2);
         if (ans != DialogResult.Yes) return;
+        // Re-check after confirmation dialog so an already-finished run's outputs are never deleted.
+        if (!_bridge.IsRunning)
+        {
+            AppendLog("INFO", "Run already finished before Terminate was confirmed — outputs preserved.");
+            return;
+        }
 
         _terminatingRun = true;
         _stoppingGracefully = false;
@@ -2529,7 +2602,17 @@ public sealed class MainForm : Form
         _lblStage.ForeColor = Color.FromArgb(190, 35, 35);
         UpdateRunButtons();
 
-        var deleted = await _bridge.TerminateAndCleanupAsync(_runEmittedOutputs, _runTrackedOutputDirs);
+        List<string> deleted;
+        try
+        {
+            deleted = await _bridge.TerminateAndCleanupAsync(_runEmittedOutputs, _runTrackedOutputDirs);
+        }
+        finally
+        {
+            _terminatingRun = false;
+            if (!IsDisposed) UpdateRunButtons();
+        }
+        if (IsDisposed) return;
 
         // Remove any deleted output paths from the Output Files list view
         var deletedSet = new HashSet<string>(deleted, StringComparer.OrdinalIgnoreCase);
@@ -2979,6 +3062,7 @@ public sealed class MainForm : Form
                 _clockTimer.Stop();
                 _charts.RecordModelUnload();
                 SleepPreventer.SetActive(false);
+                bool shouldTriggerPower = false;
                 if (ok && paused == "user_stop")
                 {
                     var snapPath = GetStr(d, "snapshot_path");
@@ -3009,7 +3093,7 @@ public sealed class MainForm : Form
                         _ = RefreshSnapshotsAsync(snapPath);
                     }
                     if (bySchedule)
-                        TriggerPostRunPowerActionIfConfigured();
+                        shouldTriggerPower = true;
                 }
                 else if (ok && paused == "time_budget")
                 {
@@ -3027,7 +3111,30 @@ public sealed class MainForm : Form
                         _dropPanel.Invalidate();
                         _ = RefreshSnapshotsAsync(snapPath);
                     }
-                    TriggerPostRunPowerActionIfConfigured();
+                    shouldTriggerPower = true;
+                }
+                else if (ok && paused == "glossary")
+                {
+                    _jobCompletedOk = true;
+                    _jobPausedByBudget = false;
+                    TaskbarProgress.SetState(Handle, TaskbarProgress.State.NoProgress);
+                    _lblStage.Text = "Glossary Ready — review glossary.yaml or click Start Translation";
+                    _lblStage.ForeColor = Color.FromArgb(22, 118, 48);
+                    AppendLog("SUCCESS", $"Glossary mining finished in {FormatDuration(_finalTotalElapsedSec)}. Review glossary.yaml and click Start Translation when ready.");
+                    ShowTrayAlert("Glossary Ready", $"Finished in {FormatDuration(_finalTotalElapsedSec)}. Ready for review or translation.", ToolTipIcon.Info);
+                }
+                else if (ok && _isBenchRun)
+                {
+                    _isBenchRun = false;
+                    _jobCompletedOk = true;
+                    _jobPausedByBudget = false;
+                    _barOverall.Value = 100;
+                    _barStage.Value = 100;
+                    TaskbarProgress.SetState(Handle, TaskbarProgress.State.NoProgress);
+                    _lblStage.Text = "GPU Hardware Validation Complete";
+                    _lblStage.ForeColor = Color.FromArgb(22, 118, 48);
+                    AppendLog("SUCCESS", $"GPU hardware validation finished in {FormatDuration(_finalTotalElapsedSec)}.");
+                    ShowTrayAlert("GPU Validation Complete", $"Finished in {FormatDuration(_finalTotalElapsedSec)}.", ToolTipIcon.Info);
                 }
                 else if (ok)
                 {
@@ -3042,10 +3149,11 @@ public sealed class MainForm : Form
                     AppendLog("SUCCESS", $"Translation finished in {FormatDuration(_finalTotalElapsedSec)}.");
                     ShowTrayAlert("Translation Complete", $"Finished in {FormatDuration(_finalTotalElapsedSec)}. Output DOCX is ready!", ToolTipIcon.Info);
                     _ = RefreshSnapshotsAsync();
-                    TriggerPostRunPowerActionIfConfigured();
+                    shouldTriggerPower = true;
                 }
                 else
                 {
+                    _isBenchRun = false;
                     _jobPausedByBudget = false;
                     TaskbarProgress.SetState(Handle, TaskbarProgress.State.Error);
                     _lblStage.Text = "Stopped with errors — see Activity Feed for suggested fix";
@@ -3063,6 +3171,8 @@ public sealed class MainForm : Form
                 });
                 UpdateTimingLabels();
                 UpdateRunButtons();
+                if (shouldTriggerPower && !IsDisposed && IsHandleCreated)
+                    try { BeginInvoke(TriggerPostRunPowerActionIfConfigured); } catch (ObjectDisposedException) { } catch (InvalidOperationException) { }
                 break;
             }
         }
@@ -3074,28 +3184,25 @@ public sealed class MainForm : Form
         if (_jobActive && _jobStartedUtc.HasValue)
             _finalTotalElapsedSec = Math.Max(0, (DateTime.UtcNow - _jobStartedUtc.Value).TotalSeconds);
         _jobActive = false;
+        _isBenchRun = false;
         _stoppingGracefully = false;
         _clockTimer.Stop();
         UpdateTimingLabels();
         UpdateRunButtons();
         _lblModel.Text = "";
         if (_terminatingRun)
-        {
-            _terminatingRun = false;
             return;
-        }
         if (!_sawDoneEvent)
         {
             SleepPreventer.SetActive(false);
             _charts.RecordModelUnload();
             TaskbarProgress.SetState(Handle, exitCode != 0 ? TaskbarProgress.State.Error : TaskbarProgress.State.NoProgress);
-        }
-        if (exitCode != 0)
-        {
-            _lblStage.Text = $"Stopped (exit code {exitCode}) - checkpoint saved";
-            AppendLog("WARNING", $"Process exited with code {exitCode}. Completed chunks are saved and will resume next time.");
-            if (!_sawDoneEvent)
+            if (exitCode != 0)
+            {
+                _lblStage.Text = $"Stopped (exit code {exitCode}) - checkpoint saved";
+                AppendLog("WARNING", $"Process exited with code {exitCode}. Completed chunks are saved and will resume next time.");
                 ShowTrayAlert("Translation Interrupted", $"Worker exited unexpectedly (code {exitCode}). Completed chunks are safely checkpointed.", ToolTipIcon.Warning);
+            }
         }
     }
 
@@ -3226,6 +3333,7 @@ public sealed class MainForm : Form
 
     private void AppendLog(string level, string message)
     {
+        if (IsDisposed) return;
         var now = DateTime.Now;
         var ts = now.ToString("HH:mm:ss");
         var norm = level.ToUpperInvariant();
@@ -3238,8 +3346,8 @@ public sealed class MainForm : Form
         if (!MatchesLogFilter(norm))
             return;
         WriteColoredLog(ts, norm, message);
-        // Trim RichTextBox occasionally on very long books so UI stays snappy
-        if (_rtbLogs.Lines.Length > 12000)
+        // Trim RichTextBox occasionally on very long books using O(1) tracked line count (avoids O(N^2) Lines marshaling).
+        if (_rtbLineCount > 12000)
         {
             _rtbLogs.ReadOnly = false;
             var cutIdx = _rtbLogs.GetFirstCharIndexFromLine(2000);
@@ -3247,6 +3355,7 @@ public sealed class MainForm : Form
             {
                 _rtbLogs.Select(0, cutIdx);
                 _rtbLogs.SelectedText = "";
+                _rtbLineCount = Math.Max(0, _rtbLineCount - 2000);
             }
             _rtbLogs.ReadOnly = true;
         }
@@ -3256,6 +3365,7 @@ public sealed class MainForm : Form
     {
         _rtbLogs.SuspendLayout();
         _rtbLogs.Clear();
+        _rtbLineCount = 0;
         foreach (var (ts, lvl, msg) in _logHistory)
         {
             if (!MatchesLogFilter(lvl))
@@ -3290,6 +3400,9 @@ public sealed class MainForm : Form
         _rtbLogs.AppendText($"[{ts}] ");
         _rtbLogs.SelectionColor = color;
         _rtbLogs.AppendText($"[{lvl}] {msg}{Environment.NewLine}");
+        _rtbLineCount += 1;
+        for (int i = 0; i < msg.Length; i++)
+            if (msg[i] == '\n') _rtbLineCount++;
         if (_chkAutoScroll.Checked)
         {
             _rtbLogs.SelectionStart = _rtbLogs.TextLength;
@@ -3366,7 +3479,7 @@ public sealed class MainForm : Form
     // Helpers
     private void UpdateRunButtons()
     {
-        bool busy = _bridge.IsRunning || _waitingForSchedule;
+        bool busy = _bridge.IsRunning || _waitingForSchedule || _terminatingRun || _stoppingGracefully;
         bool hasSnap = !string.IsNullOrEmpty(_selectedSnapshotPath);
         bool hasFile = !string.IsNullOrEmpty(_selectedFile);
         bool canStart = (hasFile || hasSnap) && !busy;
@@ -3444,7 +3557,29 @@ public sealed class MainForm : Form
     private static void OpenPath(string path)
     {
         if (!File.Exists(path) && !Directory.Exists(path)) return;
-        Process.Start(new ProcessStartInfo(path) { UseShellExecute = true });
+        try
+        {
+            using var _ = Process.Start(new ProcessStartInfo(path) { UseShellExecute = true });
+        }
+        catch (System.ComponentModel.Win32Exception)
+        {
+            if (File.Exists(path))
+            {
+                try
+                {
+                    var psi = new ProcessStartInfo("notepad.exe") { UseShellExecute = false };
+                    psi.ArgumentList.Add(path);
+                    using var _ = Process.Start(psi);
+                    return;
+                }
+                catch { }
+            }
+            MessageBox.Show($"No application is associated with:\n{path}", "Open Failed", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+        }
+        catch (Exception ex)
+        {
+            MessageBox.Show($"Could not open:\n{path}\n\n{ex.Message}", "Open Failed", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+        }
     }
 
     private static string GetStr(JsonElement e, string key, string fallback = "")
@@ -3514,7 +3649,7 @@ public sealed class MainForm : Form
                 _lblStage.Text = $"Scheduled — waiting for {sStart:hh\\:mm} (starts in {(int)wait.TotalHours:D2}:{wait.Minutes:D2})";
             }
         }
-        else if (_bridge.IsRunning && !inside && !_stoppingGracefully && !_scheduleStopTriggered)
+        else if (_bridge.IsRunning && !_isBenchRun && !inside && !_stoppingGracefully && !_scheduleStopTriggered)
         {
             _scheduleStopTriggered = true;
             AppendLog("STAGE", $"Overnight window ended ({sEnd:hh\\:mm}) — stopping gracefully & saving resume snapshot...");
@@ -3566,12 +3701,13 @@ public sealed class MainForm : Form
             var psi = new ProcessStartInfo
             {
                 FileName = FindOllamaExe(),
-                Arguments = $"pull \"{modelTag}\"",
                 UseShellExecute = false,
                 RedirectStandardOutput = true,
                 RedirectStandardError = true,
                 CreateNoWindow = true,
             };
+            psi.ArgumentList.Add("pull");
+            psi.ArgumentList.Add(modelTag.Trim());
             using var proc = Process.Start(psi);
             if (proc == null)
             {

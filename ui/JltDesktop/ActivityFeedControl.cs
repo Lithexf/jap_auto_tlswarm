@@ -278,8 +278,11 @@ internal sealed class ActivityFeedControl : UserControl
         _lblFixHint.Text = e.SuggestedFix;
     }
 
+    private bool _fixBusy;
+
     private async Task TriggerSelectedFixAsync()
     {
+        if (_fixBusy || IsDisposed) return;
         ActivityEntry? e = null;
         if (_lv.SelectedItems.Count > 0 && _lv.SelectedItems[0].Tag is ActivityEntry sel && !string.IsNullOrEmpty(sel.ActionKind))
             e = sel;
@@ -287,6 +290,7 @@ internal sealed class ActivityFeedControl : UserControl
             e = btnE;
         if (e == null) return;
 
+        _fixBusy = true;
         _btnFix.Enabled = false;
         try
         {
@@ -299,7 +303,9 @@ internal sealed class ActivityFeedControl : UserControl
         }
         finally
         {
-            _btnFix.Enabled = true;
+            _fixBusy = false;
+            if (!IsDisposed)
+                _btnFix.Enabled = true;
         }
     }
 

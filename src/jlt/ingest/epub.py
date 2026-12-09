@@ -390,6 +390,19 @@ def _titles_overlap(a: str, b: str) -> bool:
     return ca == cb or ca in cb or cb in ca
 
 
+def _is_heading_like_overlap(toc_t: str, cand: str) -> bool:
+    """Guard _titles_overlap so short TOC titles (e.g. '雨', 'エミリア') never swallow opening prose paragraphs."""
+    c = clean_para(cand)
+    t = clean_para(toc_t)
+    if not c or not t:
+        return False
+    if len(c) > max(75, len(t) + 12):
+        return False
+    if c.endswith("。") and heading_level(c) != 1:
+        return False
+    return _titles_overlap(t, c)
+
+
 def _extract_image_alt_title(body: Tag) -> str | None:
     """Recover a Part/Chapter divider title from <img alt='...'> or <svg><text> on image-only pages."""
     for svg_t in body.find_all("text", limit=4):
@@ -491,7 +504,7 @@ def _collect(
                 if is_leaf:
                     raw_t = _text(child)
                     inline_t = clean_para(raw_t.replace(BR, " "))
-                    if not inline_t or _titles_overlap(toc_t, inline_t):
+                    if not inline_t or _is_heading_like_overlap(toc_t, inline_t):
                         chosen = toc_t if len(toc_t) >= len(inline_t) else inline_t
                         _emit_lines(chosen, blocks, "heading", toc_lvl)
                     elif len(inline_t) <= 75 and not inline_t.endswith("。"):
@@ -511,10 +524,20 @@ def _collect(
                         css_map=css_m,
                         body_classes=b_cls,
                     )
-                    # Drop duplicate inline heading right after the container's TOC anchor heading.
-                    if len(blocks) > start_len + 1 and _titles_overlap(toc_t, blocks[start_len + 1].text):
-                        if len(clean_para(blocks[start_len + 1].text)) <= len(toc_t) + 4:
-                            blocks.pop(start_len + 1)
+                    # Drop duplicate inline heading right after the container's TOC anchor heading,
+                    # without ever popping another TOC split point or desynchronizing higher split_indices.
+                    pop_idx = start_len + 1
+                    if (
+                        len(blocks) > pop_idx
+                        and (split_indices is None or pop_idx not in split_indices)
+                        and _is_heading_like_overlap(toc_t, blocks[pop_idx].text)
+                        and len(clean_para(blocks[pop_idx].text)) <= len(clean_para(toc_t)) + 4
+                    ):
+                        blocks.pop(pop_idx)
+                        if split_indices is not None:
+                            shifted = {idx - 1 if idx > pop_idx else idx for idx in split_indices}
+                            split_indices.clear()
+                            split_indices.update(shifted)
             elif is_leaf:
                 raw_t = _text(child)
                 styled_lvl = _styled_heading_level(child, raw_t, css_m, b_cls)
@@ -733,7 +756,7 @@ def _extract_spine_from_zip(
             root = ET.fromstring(container)
             rf = root.find(".//{*}rootfile")
             if rf is not None:
-                opf_path = rf.attrib.get("full-path", "")
+                opf_path = unquote(rf.attrib.get("full-path", ""))
         if not opf_path:
             opf_path = next((n for n in names if n.lower().endswith(".opf")), "")
         opf_bytes = read_member(opf_path)
@@ -753,10 +776,10 @@ def _extract_spine_from_zip(
         css_texts: list[str] = []
         for item in opf.findall(".//{*}manifest/{*}item"):
             iid = item.attrib.get("id", "")
-            href = item.attrib.get("href", "")
+            href = unquote(item.attrib.get("href", ""))
             mtype = item.attrib.get("media-type", "")
             props = item.attrib.get("properties", "")
-            full = posixpath.normpath(posixpath.join(opf_dir, href)) if opf_dir else href
+            full = posixpath.normpath(posixpath.join(opf_dir, href) if opf_dir else href).lstrip("./")
             manifest[iid] = (full, mtype)
             if mtype == "application/x-dtbncx+xml":
                 ncx_href = full
@@ -803,6 +826,7 @@ def _dedup_adjacent_headings(blocks: list[Block]) -> list[Block]:
             out
             and out[-1].kind == "heading"
             and b.kind in ("heading", "para")
+            and not (b.kind == "para" and clean_para(b.text).endswith("。"))
             and _titles_overlap(out[-1].text, b.text)
             and len(clean_para(b.text)) <= len(clean_para(out[-1].text)) + 6
         ):
@@ -1047,7 +1071,7 @@ def parse_epub(path: str | Path) -> Book:
         heading = next((b for b in blocks if b.kind == "heading"), None)
         if heading is None and toc_title and not _BOILERPLATE_TOC_RE.match(clean_para(toc_title)):
             first = next((b for b in blocks if b.kind == "para" and b.text.strip()), None)
-            if first is not None and _titles_overlap(first.text, toc_title):
+            if first is not None and _is_heading_like_overlap(toc_title, first.text):
                 first.text = toc_title if len(toc_title) >= len(clean_para(first.text)) else first.text
                 first.kind, first.level = "heading", 1
                 heading = first

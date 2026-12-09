@@ -141,13 +141,18 @@ def heading_level(line: str) -> int:
     if HEADING_RE.match(norm):
         return 1
     if len(norm) <= 45 and not is_dramatic_dialogue(norm):
-        if _ROMAN_SUBHEADING_RE.match(s.strip()) or SUBHEADING_RE.match(norm):
+        if _ROMAN_SUBHEADING_RE.match(norm) or SUBHEADING_RE.match(s) or SUBHEADING_RE.match(norm):
             return 2
     return 0
 
 
+_XML_CTRL_RE = re.compile(r"[\x00-\x08\x0b\x0c\x0e-\x1f]")
+
+
 def clean_para(text: str) -> str:
-    text = unicodedata.normalize("NFKC", text or "")
+    # Preserve horizontal/two-dot ellipses (… / ‥) across NFKC so JP sentence splitting & dialogue guards keep working.
+    text = re.sub(r"[^…‥]+", lambda m: unicodedata.normalize("NFKC", m.group(0)), text or "")
+    text = _XML_CTRL_RE.sub("", text)
     text = text.replace("\u00a0", " ").replace("\u200b", "")
     text = re.sub(r"[ \t\r\n\f]+", " ", text)
     text = remove_cjk_gaps(text)

@@ -36,7 +36,7 @@ from .stages.translate import run_ensemble
 from .store import Store
 from .textutil import clean_model_output, has_japanese
 from .tm import OfficialTM, detect_series
-from .web_glossary import fetch_web_glossary
+from .web_glossary import clean_series_queries, fetch_web_glossary, select_series_root
 
 log = logging.getLogger("jlt.pipeline")
 
@@ -324,14 +324,22 @@ def _ensure_glossary(
     if not gcfg.get("enabled", True):
         return Glossary.load_yaml(glossary_path) if glossary_path.exists() else Glossary(), False
 
+    user_gl_sig = str(user_gl_path.resolve()) if (user_gl_path and user_gl_path.exists()) else ""
     if glossary_path.exists() and not rebuild and store.get_meta("glossary_built") == "1":
         gl = Glossary.load_yaml(glossary_path)
-        if user_gl_path and user_gl_path.exists():
+        prev_user_gl = store.get_meta("user_glossary_file") or ""
+        # Only merge user_gl_path on resume when a DIFFERENT --glossary-file was newly specified,
+        # and NEVER overwrite project-level `locked: true` overrides in work/<proj>/glossary.yaml.
+        if user_gl_path and user_gl_path.exists() and user_gl_sig != prev_user_gl:
             added_u = 0
             for t in Glossary.load_yaml(user_gl_path, force_locked=True).all():
-                if t.jp not in gl.terms or gl.terms[t.jp].en != t.en or not gl.terms[t.jp].locked:
-                    gl.upsert(t, prefer_existing_locked=False)
+                existing_t = gl.terms.get(t.jp)
+                if existing_t is not None and existing_t.locked:
+                    continue
+                if existing_t is None or existing_t.en != t.en or not existing_t.locked:
+                    gl.upsert(t, prefer_existing_locked=True)
                     added_u += 1
+            store.set_meta("user_glossary_file", user_gl_sig)
             if added_u:
                 gl.save_yaml(glossary_path)
                 events.log_ui(log, "GLOSSARY", "Merged %d locked term(s) from %s into project glossary.", added_u, user_gl_path.name)
@@ -373,6 +381,7 @@ def _ensure_glossary(
         if cfg.section("chunking").get("scene_card", True) and active.prompt_style != "translategemma":
             ensure_chapter_scene_cards(client, active, store, gl, budget=budget)
     store.set_meta("glossary_built", "1")
+    store.set_meta("user_glossary_file", user_gl_sig)
     console.print(f"[green]✓[/green] Glossary built: [bold]{len(gl)}[/bold] terms saved to {glossary_path}")
     events.emit("output", kind="glossary", path=str(glossary_path), label=f"Glossary ({len(gl)} terms)")
     return gl, True
@@ -538,7 +547,12 @@ def run_project(
         raw_uf = str(gcfg.get("user_file") or "").strip().lower()
 
         # Offline-first KB check: reuse verified local title & skip web lookup if KB already knows this series!
-        kb_verified_terms = kb.matching_glossary_terms(sample_text, verified_only=True) if kb is not None else []
+        series_root = select_series_root(clean_series_queries(book_title, proj_dir.name))
+        kb_verified_terms = kb.matching_glossary_terms(sample_text, verified_only=True, series=series_root) if kb is not None else []
+        kb_series_entities = [
+            t for t in kb_verified_terms
+            if t.kind in ("person", "place", "organization") and len(t.jp) >= 3
+        ]
         if kb is not None and book_title and not store.get_meta("title_en"):
             known_title_en = kb.lookup_known_title(book_title)
             if known_title_en:
@@ -549,12 +563,12 @@ def run_project(
         web_mode = str(gcfg.get("web_mode") or "auto").strip().lower()
         if is_offline or web_mode == "off":
             events.log_ui(log, "GLOSSARY", "Offline mode active — skipping all external web lookups (100%% local).")
-        elif user_gl_path is None and len(kb_verified_terms) >= 3:
+        elif user_gl_path is None and web_mode != "aggressive" and len(kb_series_entities) >= 3:
             events.log_ui(
                 log,
                 "KB",
-                "Local Knowledge Base already has %d 3-pass verified term(s) matching this book — skipping web lookup (100%% offline).",
-                len(kb_verified_terms),
+                "Local Knowledge Base already has %d 3-pass verified entity term(s) matching this series — skipping initial AniList/Wikipedia cast fetch.",
+                len(kb_series_entities),
             )
         elif user_gl_path is None and gcfg.get("enabled", True) and gcfg.get("web_lookup", True) and raw_uf not in ("none", "null", "off"):
             import json as _json
@@ -830,6 +844,7 @@ def redo_flagged_project(
         book=None,
         out_path=out_path,
         bilingual=bilingual,
+        trust_checkpoints=True,
         verbose=verbose,
     )
 

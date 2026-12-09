@@ -23,7 +23,7 @@ from .prompts import (
     glossary_web_verify_messages,
 )
 from .store import SBlock, Store
-from .textutil import has_japanese, parse_json_loose, similarity
+from .textutil import count_term_occurrences, has_japanese, parse_json_loose, similarity, term_in_text
 
 log = logging.getLogger("jlt.glossary")
 
@@ -133,7 +133,7 @@ class Glossary:
         """Return terms occurring in jp_text, longest-first so compound names take priority."""
         if not jp_text or not self.terms:
             return []
-        hits = [t for t in self.terms.values() if t.jp in jp_text]
+        hits = [t for t in self.terms.values() if term_in_text(t.jp, jp_text)]
         hits.sort(key=lambda t: (-len(t.jp), -int(t.locked), -t.count))
         return hits[:limit]
 
@@ -287,7 +287,7 @@ def _sample_passages(blocks: Sequence[SBlock], n_samples: int, chars_per_sample:
 
 
 def _count_occurrences(blocks: Sequence[SBlock], term: str) -> int:
-    return sum(b.jp.count(term) for b in blocks if b.kind != "scene_break")
+    return sum(count_term_occurrences(term, b.jp) for b in blocks if b.kind != "scene_break")
 
 
 def _find_snippet(blocks: Sequence[SBlock], jp: str, radius: int = 45) -> str:
@@ -318,9 +318,10 @@ def _sanitize_unlocked_terms(
             if clean_jp not in glossary.terms:
                 t.jp = clean_jp
                 glossary.terms[clean_jp] = t
+                jp = clean_jp
             else:
                 removed += 1
-            continue
+                continue
         if drop_hon:
             km = _JP_KINSHIP_SUFFIX_RE.match(t.jp)
             if km and km.group(1) in glossary.terms and glossary.terms[km.group(1)].locked:
@@ -412,10 +413,14 @@ def _web_cross_check_glossary(
 
     accept_web = bool(gcfg.get("accept_web", False))
     write_policy = str(gcfg.get("web_write_policy") or "suggest_on_conflict").strip().lower()
-    max_terms_default = 25 if mode == "aggressive" else 10
-    max_checks = int(gcfg.get("web_max_terms", max_terms_default) or max_terms_default)
-    max_reqs_default = 30 if mode == "aggressive" else 15
-    max_requests = int(gcfg.get("web_max_requests_per_run", max_reqs_default) or max_reqs_default)
+    raw_max_terms = gcfg.get("web_max_terms")
+    raw_max_reqs = gcfg.get("web_max_requests_per_run")
+    if mode == "aggressive":
+        max_checks = 25 if raw_max_terms in (None, 10) else int(raw_max_terms)
+        max_requests = 30 if raw_max_reqs in (None, 15) else int(raw_max_reqs)
+    else:
+        max_checks = int(raw_max_terms or 10)
+        max_requests = int(raw_max_reqs or 15)
     wall_cap_s = float(gcfg.get("web_timeout_s", 20.0) or 20.0)
     pos_ttl_days = int(gcfg.get("web_positive_ttl_days", 30) or 30)
     neg_ttl_days = int(gcfg.get("web_negative_ttl_days", 7) or 7)
@@ -451,7 +456,7 @@ def _web_cross_check_glossary(
         if mode == "auto" and not accept_web and t.kb_status == "verified" and t.kb_confidence >= 0.85 and t.kb_seen >= 5:
             telem.record_skip("kb_verified")
             continue
-        in_heading = bool(heading_text and t.jp in heading_text)
+        in_heading = bool(heading_text and term_in_text(t.jp, heading_text))
         if t.count < eff_min_occ and not in_heading:
             telem.record_skip("low_freq")
             continue
@@ -555,7 +560,7 @@ def _web_cross_check_glossary(
 
     corrections: list[tuple[str, str, str]] = []
     suggestions: list[tuple[str, str, str]] = []
-    kb_dirty = False
+    kb_actions: list[tuple[str, dict]] = []
     for it in verify_items:
         jp = it["jp"]
         t = glossary.terms.get(jp)
@@ -624,11 +629,7 @@ def _web_cross_check_glossary(
             suggestions.append((jp, old_en, chosen_en))
             telem.suggested_for_review += 1
             if kb is not None:
-                try:
-                    if kb.record_term_suggestion(jp=jp, suggested_en=chosen_en, commit=False):
-                        kb_dirty = True
-                except Exception as exc:
-                    log.debug("Could not record web suggestion for '%s' in KB: %s", jp, exc)
+                kb_actions.append(("suggest", {"jp": jp, "suggested_en": chosen_en}))
             continue
 
         # Auto-apply (fresh low-confidence term OR user-approved --accept-web same-series high-authority match)
@@ -637,33 +638,42 @@ def _web_cross_check_glossary(
         corrections.append((jp, old_en, chosen_en))
         telem.auto_applied += 1
         if kb is not None:
-            try:
-                kb.upsert_term(
-                    jp=jp,
-                    en=chosen_en,
-                    kind=t.kind,
-                    gender=t.gender,
-                    notes=t.notes,
-                    status="verified",
-                    verified_passes=3,
-                    locked=False,
-                    confidence=0.92,
-                    count=max(1, t.count),
-                    book_name=title or project_name,
-                    series=ctx.series_query,
-                    force_override_unlocked=is_verified_kb_conflict,
-                    audit_source=f"web:{ev.source}",
-                    audit_reason=prov,
-                    commit=False,
+            kb_actions.append(
+                (
+                    "upsert",
+                    {
+                        "jp": jp,
+                        "en": chosen_en,
+                        "kind": t.kind,
+                        "gender": t.gender,
+                        "notes": t.notes,
+                        "status": "verified",
+                        "verified_passes": 3,
+                        "locked": False,
+                        "confidence": 0.92,
+                        "count": max(1, t.count),
+                        "book_name": title or project_name,
+                        "series": ctx.series_query,
+                        "force_override_unlocked": is_verified_kb_conflict,
+                        "audit_source": f"web:{ev.source}",
+                        "audit_reason": prov,
+                    },
                 )
-                kb_dirty = True
-            except Exception as exc:
-                log.debug("Could not propagate web-verified term '%s' to KB: %s", jp, exc)
+            )
 
-    if kb is not None and kb_dirty:
+    if kb is not None and kb_actions:
         try:
-            kb.conn.commit()
-            kb.export_yaml()
+            kb_changed = False
+            with kb.conn:
+                for kind_act, kw in kb_actions:
+                    if kind_act == "suggest":
+                        if kb.record_term_suggestion(commit=False, **kw):
+                            kb_changed = True
+                    else:
+                        kb.upsert_term(commit=False, **kw)
+                        kb_changed = True
+            if kb_changed:
+                kb.export_yaml()
         except Exception as exc:
             log.debug("Could not commit/export web-verified KB terms: %s", exc)
 
@@ -720,24 +730,25 @@ def build_glossary(
     full_jp = "\n".join(b.jp for b in blocks if b.kind != "scene_break")
     total_jp_chars = len(full_jp)
 
-    # 0. Seed from local Knowledge Base (only terms that actually occur in this book!).
+    from . import web_glossary
+
+    book_title = store.get_meta("title") or ""
+    proj_name = store.get_meta("project_name") or ""
+    series_root = web_glossary.select_series_root(web_glossary.clean_series_queries(book_title, proj_name))
+
+    # 0. Seed from local Knowledge Base (only terms that actually occur in this book & match series!).
     kb_count = 0
+    kb_meta_by_jp: dict[str, tuple[str, str, float, int]] = {}
     if kb is not None:
         min_conf = float(cfg.section("knowledge").get("min_confidence", 0.65))
-        for t in kb.matching_glossary_terms(full_jp, min_confidence=min_conf):
+        for t in kb.matching_glossary_terms(full_jp, min_confidence=min_conf, series=series_root):
+            kb_meta_by_jp[t.jp] = (t.en, t.kb_status, t.kb_confidence, t.kb_seen)
             glossary.upsert(t, prefer_existing_locked=False)
             kb_count += 1
         if kb_count:
             events.log_ui(log, "KB", "Seeded %d matching term(s) from local Knowledge Base.", kb_count)
 
-    # 1. Load existing project glossary.yaml (preserves user edits & locks).
-    existing_count = 0
-    if glossary_path.exists():
-        for t in Glossary.load_yaml(glossary_path).all():
-            glossary.upsert(t, prefer_existing_locked=False)
-            existing_count += 1
-
-    # 2. Load optional series/user glossary file (always locked; skip 'auto'/'none' sentinels).
+    # 1. Load optional series/user glossary file BEFORE project glossary.yaml so project-level locked edits always win.
     user_count = 0
     user_file = user_file_path
     if user_file is None:
@@ -748,6 +759,18 @@ def build_glossary(
         for t in Glossary.load_yaml(user_file, force_locked=True).all():
             glossary.upsert(t, prefer_existing_locked=False)
             user_count += 1
+
+    # 2. Load existing project glossary.yaml (preserves user edits & project-level locked overrides over user_file).
+    existing_count = 0
+    if glossary_path.exists():
+        for t in Glossary.load_yaml(glossary_path).all():
+            # Preserve KB metadata from Step 0 when the English rendering still matches the KB term.
+            kb_m = kb_meta_by_jp.get(t.jp)
+            if kb_m is not None and kb_m[0].lower() == t.en.lower():
+                t.kb_status, t.kb_confidence, t.kb_seen = kb_m[1], kb_m[2], kb_m[3]
+            if t.locked or t.jp not in glossary.terms or not glossary.terms[t.jp].locked:
+                glossary.upsert(t, prefer_existing_locked=False)
+                existing_count += 1
 
     # Load author-provided EPUB furigana readings (if ingested from an EPUB with <ruby> tags).
     ruby_readings: dict[str, str] = {}
@@ -842,7 +865,7 @@ def build_glossary(
             # Reject ordinary Japanese pronouns & common nouns/phrases detected by offline SudachiPy dictionary!
             if jp_dict.is_common_word(jp, ruby_readings=ruby_readings):
                 continue
-            cnt = full_jp.count(jp)
+            cnt = count_term_occurrences(jp, full_jp)
             if cnt < 1:
                 continue
             # Deterministic Hepburn guardrail: if author EPUB <ruby> gave an exact single-word reading for a person,
@@ -977,7 +1000,7 @@ def build_glossary(
 
     # Refresh counts; preserve all locked terms and keep up to max_terms highest-frequency mined terms.
     for t in glossary.terms.values():
-        t.count = full_jp.count(t.jp)
+        t.count = count_term_occurrences(t.jp, full_jp)
     comp_fixes = _apply_locked_component_fixes(glossary)
     if comp_fixes:
         summary = "; ".join(f"{jp}: {old} -> {new}" for jp, old, new in comp_fixes[:6])
@@ -998,7 +1021,8 @@ def build_glossary(
                             locked=False,
                             confidence=0.95,
                             count=max(1, t_c.count),
-                            book_name=store.get_meta("title") or store.get_meta("project_name") or "",
+                            book_name=book_title or proj_name,
+                            series=series_root,
                             force_override_unlocked=True,
                             commit=False,
                         )

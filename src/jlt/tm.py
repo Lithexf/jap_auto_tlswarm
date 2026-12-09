@@ -384,7 +384,9 @@ def align_book_pair(
     if glossary_path and glossary_path.exists():
         gl = Glossary.load_yaml(glossary_path)
         seen_en: set[str] = set()
-        for t in gl.all():
+        # Process shortest/single-word entries first so standalone protagonist names (e.g. スバル, グレイラット)
+        # claim their English token ahead of longer full names (e.g. ナツキ・スバル).
+        for t in sorted(gl.all(), key=lambda x: (len((x.en or "").split()), len(x.jp), x.jp)):
             if len(t.jp) >= 2 and t.en:
                 toks = [w.lower() for w in re.findall(r"[A-Za-z]{4,}", t.en)]
                 if toks and toks[0] not in seen_en:

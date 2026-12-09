@@ -71,6 +71,7 @@ public sealed class PythonBridge : IDisposable
     public string OllamaHost { get; set; } = "http://localhost:11434";
 
     private Process? _activeProc;
+    private TaskCompletionSource<int>? _exitTcs;
     private string? _activeModelTag;
     private string? _activeStopFile;
     private volatile bool _isStopping;
@@ -101,10 +102,60 @@ public sealed class PythonBridge : IDisposable
         var venvPy = Path.Combine(repoRoot, ".venv", "Scripts", "python.exe");
         PythonExe = File.Exists(venvPy) ? venvPy : "python";
         TranslateScript = Path.Combine(repoRoot, "translate.py");
+        OllamaHost = ResolveOllamaHost(repoRoot);
+    }
+
+    public static string ResolveOllamaHost(string repoRoot)
+    {
+        // Match Python's config.py precedence: OLLAMA_HOST env -> ollama.host in config.yaml -> http://localhost:11434
+        var envHost = Environment.GetEnvironmentVariable("OLLAMA_HOST")?.Trim();
+        if (!string.IsNullOrWhiteSpace(envHost))
+            return NormalizeOllamaHost(envHost);
+
+        try
+        {
+            var cfgPath = Path.Combine(repoRoot, "config.yaml");
+            if (File.Exists(cfgPath))
+            {
+                bool inOllama = false;
+                foreach (var raw in File.ReadLines(cfgPath))
+                {
+                    var trimmed = raw.Trim();
+                    if (string.IsNullOrEmpty(trimmed) || trimmed.StartsWith('#'))
+                        continue;
+                    if (!char.IsWhiteSpace(raw[0]))
+                    {
+                        inOllama = trimmed.StartsWith("ollama:", StringComparison.Ordinal);
+                        continue;
+                    }
+                    if (inOllama && trimmed.StartsWith("host:", StringComparison.Ordinal))
+                    {
+                        var val = trimmed["host:".Length..].Trim();
+                        var hashIdx = val.IndexOf(" #", StringComparison.Ordinal);
+                        if (hashIdx >= 0) val = val[..hashIdx].Trim();
+                        val = val.Trim('"', '\'');
+                        if (!string.IsNullOrWhiteSpace(val))
+                            return NormalizeOllamaHost(val);
+                    }
+                }
+            }
+        }
+        catch { }
+
+        return "http://localhost:11434";
+    }
+
+    private static string NormalizeOllamaHost(string raw)
+    {
+        var s = raw.Trim().TrimEnd('/');
+        if (!s.Contains("://", StringComparison.Ordinal))
+            s = "http://" + s;
+        return s;
     }
 
     public async Task<(bool Ok, string Info)> CheckOllamaAsync()
     {
+        OllamaHost = ResolveOllamaHost(RepoRoot);
         try
         {
             using var resp = await Http.GetAsync($"{OllamaHost.TrimEnd('/')}/api/version");
@@ -343,6 +394,7 @@ public sealed class PythonBridge : IDisposable
             args.Add(inputPath);
             args.Add("--rebuild");
             if (!string.IsNullOrWhiteSpace(chapters)) { args.Add("--chapters"); args.Add(chapters.Trim()); }
+            if (!string.IsNullOrWhiteSpace(skipChapters)) { args.Add("--skip"); args.Add(skipChapters.Trim()); }
             if (glossaryFile != null) { args.Add("--glossary-file"); args.Add(glossaryFile); }
         }
         else
@@ -352,7 +404,7 @@ public sealed class PythonBridge : IDisposable
             if (!string.IsNullOrWhiteSpace(chapters)) { args.Add("--chapters"); args.Add(chapters.Trim()); }
             if (!string.IsNullOrWhiteSpace(skipChapters)) { args.Add("--skip"); args.Add(skipChapters.Trim()); }
             if (glossaryFile != null) { args.Add("--glossary-file"); args.Add(glossaryFile); }
-            if (bilingualReview) args.Add("--bilingual");
+            args.Add(bilingualReview ? "--bilingual" : "--no-bilingual");
             if (forceFresh) args.Add("--fresh");
             if (maxRuntimeHours > 0)
             {
@@ -385,7 +437,7 @@ public sealed class PythonBridge : IDisposable
         args.Add(snapshotOrProjectPath);
         args.Add("--trust-checkpoints");
         if (glossaryFile != null) { args.Add("--glossary-file"); args.Add(glossaryFile); }
-        if (bilingualReview) args.Add("--bilingual");
+        args.Add(bilingualReview ? "--bilingual" : "--no-bilingual");
         if (maxRuntimeHours > 0)
         {
             args.Add("--max-hours");
@@ -402,6 +454,7 @@ public sealed class PythonBridge : IDisposable
 
         var psi = CreateStartInfo(args, stopFile);
         var proc = new Process { StartInfo = psi, EnableRaisingEvents = true };
+        var exitTcs = new TaskCompletionSource<int>(TaskCreationOptions.RunContinuationsAsynchronously);
 
         proc.OutputDataReceived += (_, e) =>
         {
@@ -427,12 +480,14 @@ public sealed class PythonBridge : IDisposable
                     if (_activeProc == proc)
                     {
                         _activeProc = null;
+                        _exitTcs = null;
                         sfToClean = _activeStopFile;
                         _activeStopFile = null;
                     }
                 }
                 _isStopping = false;
                 _activeModelTag = null;
+                exitTcs.TrySetResult(code);
                 try { proc.Dispose(); } catch { }
                 if (!string.IsNullOrEmpty(sfToClean))
                 {
@@ -445,18 +500,37 @@ public sealed class PythonBridge : IDisposable
         lock (_procLock)
         {
             _activeProc = proc;
+            _exitTcs = exitTcs;
             _activeStopFile = stopFile;
             _isStopping = false;
         }
 
         OnLog?.Invoke("INFO", $"Launching: {Path.GetFileName(PythonExe)} translate.py {string.Join(" ", args.Skip(2))}");
-        proc.Start();
-        if (lowPriority)
+        try
         {
-            try { proc.PriorityClass = ProcessPriorityClass.BelowNormal; } catch { }
+            proc.Start();
+            if (lowPriority)
+            {
+                try { proc.PriorityClass = ProcessPriorityClass.BelowNormal; } catch { }
+            }
+            proc.BeginOutputReadLine();
+            proc.BeginErrorReadLine();
         }
-        proc.BeginOutputReadLine();
-        proc.BeginErrorReadLine();
+        catch
+        {
+            lock (_procLock)
+            {
+                if (_activeProc == proc)
+                {
+                    _activeProc = null;
+                    _exitTcs = null;
+                    _activeStopFile = null;
+                }
+            }
+            exitTcs.TrySetResult(-1);
+            try { proc.Dispose(); } catch { }
+            throw;
+        }
     }
 
     /// <summary>
@@ -465,14 +539,14 @@ public sealed class PythonBridge : IDisposable
     /// </summary>
     public async Task StopGracefulAsync(int timeoutMs = 120_000)
     {
-        Process? proc;
+        TaskCompletionSource<int>? exitTcs;
         string? stopFile;
         lock (_procLock)
         {
-            proc = _activeProc;
+            exitTcs = _exitTcs;
             stopFile = _activeStopFile;
         }
-        if (proc == null || proc.HasExited)
+        if (exitTcs == null || exitTcs.Task.IsCompleted)
             return;
 
         _isStopping = true;
@@ -492,7 +566,7 @@ public sealed class PythonBridge : IDisposable
             try
             {
                 using var cts = new CancellationTokenSource(timeoutMs);
-                await proc.WaitForExitAsync(cts.Token);
+                await exitTcs.Task.WaitAsync(cts.Token);
                 return;
             }
             catch (OperationCanceledException)
@@ -525,27 +599,37 @@ public sealed class PythonBridge : IDisposable
     private async Task ForceKillAndUnloadAsync()
     {
         Process? proc;
+        TaskCompletionSource<int>? exitTcs;
         string? sfToClean;
         lock (_procLock)
         {
             proc = _activeProc;
+            exitTcs = _exitTcs;
             sfToClean = _activeStopFile;
         }
         var tagToUnload = _activeModelTag;
 
-        if (proc != null)
+        if (proc != null && exitTcs != null && !exitTcs.Task.IsCompleted)
         {
             try
             {
-                if (!proc.HasExited)
+                lock (_procLock)
                 {
-                    proc.Kill(entireProcessTree: true);
-                    using var cts = new CancellationTokenSource(4000);
-                    await proc.WaitForExitAsync(cts.Token);
+                    if (_activeProc == proc)
+                    {
+                        try
+                        {
+                            if (!proc.HasExited)
+                                proc.Kill(entireProcessTree: true);
+                        }
+                        catch (ObjectDisposedException) { }
+                        catch (InvalidOperationException) { }
+                    }
                 }
+                using var cts = new CancellationTokenSource(4000);
+                await exitTcs.Task.WaitAsync(cts.Token);
             }
-            catch (ObjectDisposedException) { }
-            catch (InvalidOperationException) { }
+            catch (OperationCanceledException) { }
             catch (Exception ex)
             {
                 OnLog?.Invoke("ERROR", $"Failed to kill process cleanly: {ex.Message}");
@@ -648,6 +732,7 @@ public sealed class PythonBridge : IDisposable
     {
         try
         {
+            OllamaHost = ResolveOllamaHost(RepoRoot);
             var payload = JsonSerializer.Serialize(new { model = modelTag, prompt = "", stream = false, keep_alive = 0 });
             using var content = new StringContent(payload, Encoding.UTF8, "application/json");
             await Http.PostAsync($"{OllamaHost.TrimEnd('/')}/api/generate", content);

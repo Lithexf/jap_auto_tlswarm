@@ -336,10 +336,16 @@ class RateLimitedWebClient:
                     except Exception:
                         payload = None
             except (requests.ConnectionError, requests.Timeout, OSError) as exc:
-                log.debug("Web transport error on %s (%s) — tripping offline circuit breaker", host, exc)
-                self.global_offline = True
-                self.telemetry.record_trip(f"offline:{host}")
-                return None, "offline"
+                if not self.had_any_online_response:
+                    log.debug("Web transport error on %s (%s) — tripping offline circuit breaker", host, exc)
+                    self.global_offline = True
+                    self.telemetry.record_trip(f"offline:{host}")
+                    return None, "offline"
+                log.debug("Host transport error on %s (%s) after online responses — tripping host breaker only", host, exc)
+                self.tripped_hosts.add(host)
+                self.tripped_hosts.add(bucket)
+                self.telemetry.record_trip(f"timeout:{host}")
+                return None, "timeout_or_connect"
             except Exception as exc:
                 log.debug("Unexpected web error on %s: %s", host, exc)
                 return None, "http_error"
@@ -460,6 +466,25 @@ def migrate_legacy_cache(cache_dir: Path) -> int:
 #  Series Query Normalization & AniList Character Splitting
 # ──────────────────────────────────────────────────────────────────────────────
 
+_SUBTITLE_SPLIT_RE = re.compile(r"(?:[～~―—]|[\s\u3000]+[-‐–−－]|(?<=[\u3040-\u9fff])[:：])")
+_TITLE_MATCH_SPLIT_RE = re.compile(r"(?:[～~―—\(（]|[\s\u3000]+[-‐–−－]|(?<=[\u3040-\u9fff])[:：])")
+
+
+def _is_valid_split_main(main: str) -> bool:
+    """Accept split main titles only if long enough to avoid collapsing `Re:Zero` -> `Re` or `86―...` -> `86`."""
+    mk = _norm_key(main)
+    if not mk:
+        return False
+    return (has_japanese(main) and len(mk) >= 3) or (not has_japanese(main) and len(mk) >= 5)
+
+
+def select_series_root(queries: Sequence[str]) -> str:
+    """Pick the canonical shortest Japanese-bearing query as the series root key."""
+    jp_queries = [q for q in queries if q and has_japanese(q)]
+    pool = jp_queries or [q for q in queries if q]
+    return min(pool, key=len) if pool else ""
+
+
 def clean_series_queries(title: str, project_name: str = "") -> list[str]:
     """Derive clean Japanese series search queries from a book title & filename (stripping volume & author markers)."""
     queries: list[str] = []
@@ -477,8 +502,8 @@ def clean_series_queries(title: str, project_name: str = "") -> list[str]:
             s = s2
         if len(s) >= 2 and s not in queries:
             queries.append(s)
-        main = re.split(r"[～~―—:：]", s, maxsplit=1)[0].strip()
-        if len(main) >= 2 and main not in queries:
+        main = _SUBTITLE_SPLIT_RE.split(s, maxsplit=1)[0].strip()
+        if main != s and _is_valid_split_main(main) and main not in queries:
             queries.append(main)
     return queries
 
@@ -502,9 +527,11 @@ def _titles_match(query: str, native_title: str) -> bool:
         return True
     raw_n = unicodedata.normalize("NFKC", native_title or "").strip()
     raw_q = unicodedata.normalize("NFKC", query or "").strip()
-    n_main = _norm_key(re.split(r"[～~―—:：\(（]", raw_n, maxsplit=1)[0])
-    q_main = _norm_key(re.split(r"[～~―—:：\(（]", raw_q, maxsplit=1)[0])
-    if len(q_main) >= 2 and q_main == n_main:
+    n_raw_main = _TITLE_MATCH_SPLIT_RE.split(raw_n, maxsplit=1)[0].strip()
+    q_raw_main = _TITLE_MATCH_SPLIT_RE.split(raw_q, maxsplit=1)[0].strip()
+    n_main = _norm_key(n_raw_main)
+    q_main = _norm_key(q_raw_main)
+    if q_main and q_main == n_main and _is_valid_split_main(q_raw_main) and _is_valid_split_main(n_raw_main):
         return True
     short, long = (q, n) if len(q) <= len(n) else (n, q)
     return len(short) >= 3 and short in long and (len(short) / max(1, len(long))) >= 0.72
@@ -554,7 +581,24 @@ def _split_character_entries(
         jp_fam, jp_giv = "", ""
 
         if len(jp_parts) == 2:
-            if any(sep in jp_raw for sep in ("・", "=", "＝")) and all("\u30a0" <= ch <= "\u30ff" or ch == "ー" for ch in jp_parts[0]):
+            p0_kata = all("\u30a0" <= ch <= "\u30ff" or ch == "ー" for ch in jp_parts[0])
+            p1_kata = all("\u30a0" <= ch <= "\u30ff" or ch == "ー" for ch in jp_parts[1])
+            if p0_kata and p1_kata:
+                from . import jp_dict
+
+                hep0 = jp_dict.kana_to_hepburn(jp_parts[0]) or ""
+                hep1 = jp_dict.kana_to_hepburn(jp_parts[1]) or ""
+                given_first_score = _char_sim(hep0, en_given) + _char_sim(hep1, en_family)
+                family_first_score = _char_sim(hep0, en_family) + _char_sim(hep1, en_given)
+                if given_first_score > family_first_score + 0.05:
+                    jp_giv, jp_fam = jp_parts[0], jp_parts[1]
+                elif family_first_score > given_first_score + 0.05:
+                    jp_fam, jp_giv = jp_parts[0], jp_parts[1]
+                elif any(sep in jp_raw for sep in ("・", "=", "＝")):
+                    jp_giv, jp_fam = jp_parts[0], jp_parts[1]
+                else:
+                    jp_fam, jp_giv = jp_parts[0], jp_parts[1]
+            elif any(sep in jp_raw for sep in ("・", "=", "＝")) and p0_kata:
                 jp_giv, jp_fam = jp_parts[0], jp_parts[1]
             else:
                 jp_fam, jp_giv = jp_parts[0], jp_parts[1]
@@ -808,6 +852,10 @@ def _query_wikipedia_title(
     finally:
         if owns:
             web.close()
+
+
+_ORIG_QUERY_ANILIST = _query_anilist
+_ORIG_QUERY_WIKIPEDIA_TITLE = _query_wikipedia_title
 
 
 def _query_wiki_and_wikidata_meta(
@@ -1070,6 +1118,8 @@ def discover_series_web_context(
     pos_ttl = max(3600.0, float(positive_ttl_days) * 86400.0)
     neg_ttl = max(3600.0, float(negative_ttl_days) * 86400.0)
 
+    # Scan all queries for a fresh positive hit BEFORE accepting any negative hit (prevents spinoff negative-cache shadowing).
+    neg_hit: SeriesWebContext | None = None
     for q in queries:
         cpath = cache_dir / f"{_cache_slug(q)}_ctx.json"
         raw = _read_versioned_json(cpath)
@@ -1081,10 +1131,12 @@ def discover_series_web_context(
             if web is not None:
                 web.telemetry.cache_hits_pos += 1
             return cached
-        if cached.status == "unlisted_series" and age < neg_ttl:
-            if web is not None:
-                web.telemetry.cache_hits_neg += 1
-            return cached
+        if cached.status == "unlisted_series" and age < neg_ttl and neg_hit is None:
+            neg_hit = cached
+    if neg_hit is not None:
+        if web is not None:
+            web.telemetry.cache_hits_neg += 1
+        return neg_hit
 
     owns = web is None
     client = web if web is not None else RateLimitedWebClient(budget=RequestBudget(max_requests=10, read_timeout_s=timeout_s))
@@ -1108,7 +1160,7 @@ def discover_series_web_context(
 
         fandom_domain = ""
         fandom_name = ""
-        series_root = min(queries, key=len)
+        series_root = select_series_root(queries)
         if not client.global_offline and (p6262_set or title_en or romaji or synonyms):
             slugs = _candidate_fandom_slugs(wiki_meta["fandom_slugs"], romaji, title_en, synonyms)
             verify_probes: list[str] = []
@@ -1132,6 +1184,7 @@ def discover_series_web_context(
                 "en": t.en,
                 "kind": t.kind,
                 "gender": t.gender,
+                "notes": t.notes,
                 "source": "anilist",
                 "page_title": title_en or romaji or queries[0],
             }
@@ -1204,7 +1257,10 @@ def fetch_web_glossary(
     pos_ttl = max(3600.0, float(positive_ttl_days) * 86400.0)
     neg_ttl = max(3600.0, float(negative_ttl_days) * 86400.0)
 
-    # 1. Check YAML cache first (both new hash-slugged and legacy plain-slugged files for backwards compatibility)
+    series_root = select_series_root(queries)
+
+    # 1. Check YAML cache across ALL queries for a fresh positive hit BEFORE accepting any negative hit
+    yaml_neg_hit = False
     for q in queries:
         for stem in (_cache_slug(q), re.sub(r"[^\w\-]+", "_", q.strip(), flags=re.U).strip("_").lower()[:60]):
             cpath = cache_dir / f"{stem}.yaml"
@@ -1218,7 +1274,7 @@ def fetch_web_glossary(
                 age = max(0.0, now - ts)
                 if raw.get("status") == "unlisted_series":
                     if age < neg_ttl:
-                        return None, None, 0
+                        yaml_neg_hit = True
                     continue
                 if age < pos_ttl or "updated_at" not in raw:
                     cached_title = str(raw.get("title_en") or "").strip() or None
@@ -1227,29 +1283,102 @@ def fetch_web_glossary(
             except Exception:
                 pass
 
+    # 2. Share discovery via `discover_series_web_context()` so *_ctx.json and *.yaml never double-query AniList/Wikipedia
+    ctx_neg_hit = False
+    for q in queries:
+        raw_ctx = _read_versioned_json(cache_dir / f"{_cache_slug(q)}_ctx.json")
+        if raw_ctx is None:
+            continue
+        cached_ctx = SeriesWebContext.from_dict(raw_ctx)
+        age = max(0.0, now - cached_ctx.updated_at)
+        if cached_ctx.status == "ok" and age < pos_ttl:
+            al_terms = [
+                GlossaryTerm(
+                    jp=jp_k,
+                    en=str(info.get("en") or ""),
+                    kind=str(info.get("kind") or "person"),
+                    gender=str(info.get("gender") or "unknown"),
+                    notes=str(info.get("notes") or "official character name (AniList)"),
+                    source="web:anilist",
+                    locked=True,
+                )
+                for jp_k, info in (cached_ctx.harvested_terms or {}).items()
+                if isinstance(info, dict) and info.get("source") == "anilist" and info.get("en")
+            ]
+            cpath = cache_dir / f"{_cache_slug(series_root or queries[0])}.yaml"
+            if al_terms or cached_ctx.title_en:
+                header = (
+                    f"# Auto-fetched web glossary cache for: {series_root or queries[0]}\n"
+                    "# Source: AniList GraphQL / Wikipedia JP->EN. Edit freely or set `locked: false` to override.\n\n"
+                )
+                payload: dict[str, Any] = {
+                    "schema_version": CACHE_SCHEMA_VERSION,
+                    "source_query": series_root or queries[0],
+                    "status": "ok",
+                    "updated_at": cached_ctx.updated_at or now,
+                    "title_en": cached_ctx.title_en or "",
+                    "terms": [t.to_yaml_dict() for t in al_terms],
+                }
+                _atomic_write_text(cpath, header + yaml.safe_dump(payload, allow_unicode=True, sort_keys=False, width=120))
+                return (cpath if al_terms else None), (cached_ctx.title_en or None), len(al_terms)
+            return None, None, 0
+        if cached_ctx.status == "unlisted_series" and age < neg_ttl:
+            ctx_neg_hit = True
+    if yaml_neg_hit or ctx_neg_hit:
+        return None, None, 0
+
     owns = web is None
     client = web if web is not None else RateLimitedWebClient(
-        budget=RequestBudget(max_requests=6, read_timeout_s=timeout_s),
+        budget=RequestBudget(max_requests=8, read_timeout_s=timeout_s),
         user_agent=user_agent,
     )
     try:
-        title_en, terms = _query_anilist(
-            queries,
-            name_order=name_order,
-            ruby_readings=ruby_readings,
-            timeout_s=timeout_s,
-            client=client,
-        )
-        if not title_en and not client.global_offline:
-            title_en = _query_wikipedia_title(queries, timeout_s=timeout_s, client=client)
+        if _query_anilist is _ORIG_QUERY_ANILIST and _query_wikipedia_title is _ORIG_QUERY_WIKIPEDIA_TITLE:
+            ctx = discover_series_web_context(
+                title=title,
+                project_name=project_name,
+                cache_dir=cache_dir,
+                name_order=name_order,
+                ruby_readings=ruby_readings,
+                positive_ttl_days=positive_ttl_days,
+                negative_ttl_days=negative_ttl_days,
+                web=client,
+                timeout_s=timeout_s,
+            )
+            title_en = ctx.title_en or None
+            terms = [
+                GlossaryTerm(
+                    jp=jp_k,
+                    en=str(info.get("en") or ""),
+                    kind=str(info.get("kind") or "person"),
+                    gender=str(info.get("gender") or "unknown"),
+                    notes=str(info.get("notes") or "official character name (AniList)"),
+                    source="web:anilist",
+                    locked=True,
+                )
+                for jp_k, info in (ctx.harvested_terms or {}).items()
+                if isinstance(info, dict) and info.get("source") == "anilist" and info.get("en")
+            ]
+            ctx_unlisted = ctx.status == "unlisted_series"
+        else:
+            title_en, terms = _query_anilist(
+                queries,
+                name_order=name_order,
+                ruby_readings=ruby_readings,
+                timeout_s=timeout_s,
+                client=client,
+            )
+            if not title_en and not client.global_offline:
+                title_en = _query_wikipedia_title(queries, timeout_s=timeout_s, client=client)
+            ctx_unlisted = False
 
-        cpath = cache_dir / f"{_cache_slug(queries[0])}.yaml"
+        cpath = cache_dir / f"{_cache_slug(series_root or queries[0])}.yaml"
         if not terms and not title_en:
             # Cache negative result if we received valid online responses (prevents unlisted-novel re-query loops)
-            if client.had_any_online_response and not client.global_offline:
+            if ctx_unlisted or (client.had_any_online_response and not client.global_offline):
                 neg_payload = {
                     "schema_version": CACHE_SCHEMA_VERSION,
-                    "source_query": queries[0],
+                    "source_query": series_root or queries[0],
                     "status": "unlisted_series",
                     "updated_at": now,
                     "title_en": "",
@@ -1262,12 +1391,12 @@ def fetch_web_glossary(
             return None, None, 0
 
         header = (
-            f"# Auto-fetched web glossary cache for: {queries[0]}\n"
+            f"# Auto-fetched web glossary cache for: {series_root or queries[0]}\n"
             "# Source: AniList GraphQL / Wikipedia JP->EN. Edit freely or set `locked: false` to override.\n\n"
         )
-        payload: dict[str, Any] = {
+        payload = {
             "schema_version": CACHE_SCHEMA_VERSION,
-            "source_query": queries[0],
+            "source_query": series_root or queries[0],
             "status": "ok",
             "updated_at": now,
             "title_en": title_en or "",
@@ -1605,6 +1734,8 @@ def _batch_lookup_ja_wikipedia(
             if not lls:
                 continue
             en_title = str(lls[0].get("*") or "").strip()
+            if "(disambiguation)" in en_title.lower() or "曖昧さ回避" in pg_t:
+                continue
             en_clean = re.sub(r"\s*\([^)]*\)\s*$", "", en_title).strip()
             if en_clean and not has_japanese(en_clean):
                 out[orig_jp] = TermWebEvidence(
@@ -1615,7 +1746,7 @@ def _batch_lookup_ja_wikipedia(
                     official_candidates=[en_clean],
                     snippet=f"Wikipedia JP->EN interlanguage link: {orig_jp} -> {en_title}",
                     exact_jp_match=True,
-                    authority="high",
+                    authority="medium",
                 )
     return out, last_st
 
@@ -1743,10 +1874,14 @@ def cross_check_terms_online(
     if not candidates:
         return SeriesWebContext(series_query=""), {}
 
+    host_limits = dict(_DEFAULT_HOST_LIMITS)
+    if mode == "aggressive":
+        host_limits["__fandom__"] = min(max_requests_per_run, 22)
     budget = RequestBudget(
         max_requests=max_requests_per_run,
         wall_clock_cap_s=wall_clock_cap_s,
         read_timeout_s=timeout_s,
+        host_limits=host_limits,
     )
     with RateLimitedWebClient(budget=budget, user_agent=user_agent, telemetry=telem, transport=transport) as web:
         ctx = discover_series_web_context(
@@ -1759,7 +1894,7 @@ def cross_check_terms_online(
             web=web,
             timeout_s=timeout_s,
         )
-        if not ctx.series_query or ctx.status == "offline" or web.global_offline:
+        if not ctx.series_query:
             telem.elapsed_s = time.monotonic() - t0
             return ctx, {}
 
@@ -1805,6 +1940,13 @@ def cross_check_terms_online(
                     telem.record_skip("negative_cache")
                     continue
             to_fetch.append(t)
+
+        # Gate ONLY live network fetches on offline state so bulk-harvested & disk-cached hits still return!
+        if ctx.status == "offline" or web.global_offline:
+            if to_fetch:
+                telem.record_skip("offline", len(to_fetch))
+            telem.elapsed_s = time.monotonic() - t0
+            return ctx, evidence_map
 
         # If series is unlisted on AniList/Wikipedia/Fandom, stop in `auto` mode (prevents unscoped global homonym matches!)
         if to_fetch and ctx.status == "unlisted_series" and mode != "aggressive":
@@ -1856,8 +1998,13 @@ def cross_check_terms_online(
                 else:
                     wd_st = "skipped"
 
-                # Write negative cache entries for terms that completed online checks with 0 hits
-                if web.had_any_online_response and not web.global_offline and ja_st in ("ok", "skipped") and wd_st in ("ok", "skipped"):
+                # Write negative cache entries ONLY when every enabled Tier 2 source completed online (never when Wikidata was skipped by budget!)
+                if (
+                    web.had_any_online_response
+                    and not web.global_offline
+                    and ja_st == "ok"
+                    and (not still_missing or wd_st == "ok")
+                ):
                     for t in wiki_eligible:
                         if t.jp not in evidence_map:
                             term_cache[t.jp] = {"hit": False, "fandom_domain": ctx.fandom_domain, "ts": now}

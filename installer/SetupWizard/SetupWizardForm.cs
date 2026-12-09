@@ -447,6 +447,7 @@ public sealed class SetupWizardForm : Form
             Dock = DockStyle.Fill,
             Multiline = true,
             ReadOnly = true,
+            MaxLength = 0,
             ScrollBars = ScrollBars.Vertical,
             Font = _fontMono,
             BackColor = BgSubtle,
@@ -594,8 +595,10 @@ public sealed class SetupWizardForm : Form
 
     private async Task RefreshEnvironmentAsync()
     {
+        if (IsDisposed) return;
         _btnRescan.Enabled = false;
         _btnRefreshModels.Enabled = false;
+        _btnNext.Enabled = false;
         _lblPythonStatus.Text = "Scanning Python installation...";
         _lblOllamaStatus.Text = "Scanning Ollama service...";
 
@@ -603,6 +606,7 @@ public sealed class SetupWizardForm : Form
         {
             var dir = _txtInstallDir.Text.Trim();
             _env = await _engine.DetectEnvironmentAsync(dir);
+            if (IsDisposed) return;
             _models = _engine.LoadRequiredModels(dir, _env.InstalledModels);
 
             if (_env.PythonFound)
@@ -641,8 +645,12 @@ public sealed class SetupWizardForm : Form
         }
         finally
         {
-            _btnRescan.Enabled = true;
-            _btnRefreshModels.Enabled = true;
+            if (!IsDisposed)
+            {
+                _btnRescan.Enabled = true;
+                _btnRefreshModels.Enabled = true;
+                if (_step <= 1) _btnNext.Enabled = true;
+            }
         }
     }
 
@@ -860,7 +868,7 @@ public sealed class SetupWizardForm : Form
             if (IsDisposed) return;
             if (InvokeRequired)
             {
-                try { BeginInvoke(() => SetProgress(taskLabel, stepSubPct)); } catch (ObjectDisposedException) { }
+                try { BeginInvoke(() => SetProgress(taskLabel, stepSubPct)); } catch (ObjectDisposedException) { } catch (InvalidOperationException) { }
                 return;
             }
             _lblCurrentTask.Text = taskLabel;
@@ -934,7 +942,7 @@ public sealed class SetupWizardForm : Form
             _installRunning = false;
             _cts?.Dispose();
             _cts = null;
-            ShowStep(3);
+            if (!IsDisposed) ShowStep(3);
         }
     }
 
@@ -943,7 +951,7 @@ public sealed class SetupWizardForm : Form
         if (IsDisposed) return;
         if (InvokeRequired)
         {
-            try { BeginInvoke(() => AppendLog(line)); } catch (ObjectDisposedException) { }
+            try { BeginInvoke(() => AppendLog(line)); } catch (ObjectDisposedException) { } catch (InvalidOperationException) { }
             return;
         }
         _txtLog.AppendText(line + Environment.NewLine);

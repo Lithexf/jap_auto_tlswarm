@@ -27,7 +27,7 @@ import yaml
 from . import jp_dict
 from .glossary import Glossary, GlossaryTerm, strip_honorific
 from .store import SBlock, Store
-from .textutil import count_japanese, has_japanese, similarity
+from .textutil import count_japanese, has_japanese, similarity, term_in_text
 
 log = logging.getLogger("jlt.knowledge")
 
@@ -87,6 +87,9 @@ CREATE TABLE IF NOT EXISTS kb_audit_log(
     new_en TEXT NOT NULL,
     old_notes TEXT DEFAULT '',
     new_notes TEXT DEFAULT '',
+    old_status TEXT DEFAULT '',
+    old_confidence REAL DEFAULT 0.0,
+    old_verified_passes INTEGER DEFAULT 0,
     source TEXT DEFAULT '',
     reason TEXT DEFAULT '',
     series TEXT DEFAULT '',
@@ -122,6 +125,16 @@ def _clean_phrase_note(note: str) -> str:
     if not s or _META_JUDGE_NOTE_RE.match(s):
         return ""
     return s
+
+
+def _derive_series_root(title: str, book_name: str = "") -> str:
+    """Normalize a book title / filename to its canonical series root key (matches web_glossary)."""
+    try:
+        from .web_glossary import clean_series_queries, select_series_root
+
+        return select_series_root(clean_series_queries(title or "", book_name or ""))
+    except Exception:
+        return ""
 
 
 @dataclass
@@ -185,7 +198,7 @@ def verify_term_across_3_passes(term: GlossaryTerm, decisions: Sequence[dict]) -
 
     Returns `(verified_passes, status)` where status is 'approved' | 'verified' | 'candidate' | 'unused'.
     """
-    matching = [d for d in decisions if term.jp in (d.get("jp") or "")]
+    matching = [d for d in decisions if term_in_text(term.jp, d.get("jp") or "")]
     if not matching:
         return 0, "unused"
 
@@ -370,6 +383,14 @@ class KnowledgeBase:
             self.conn.execute("ALTER TABLE phrases ADD COLUMN verified_passes INTEGER DEFAULT 0")
             self.conn.execute("UPDATE phrases SET verified_passes=3 WHERE locked=1 OR status IN ('official', 'approved', 'verified')")
 
+        a_cols = {r["name"] for r in self.conn.execute("PRAGMA table_info(kb_audit_log)")}
+        if "old_status" not in a_cols:
+            self.conn.execute("ALTER TABLE kb_audit_log ADD COLUMN old_status TEXT DEFAULT ''")
+        if "old_confidence" not in a_cols:
+            self.conn.execute("ALTER TABLE kb_audit_log ADD COLUMN old_confidence REAL DEFAULT 0.0")
+        if "old_verified_passes" not in a_cols:
+            self.conn.execute("ALTER TABLE kb_audit_log ADD COLUMN old_verified_passes INTEGER DEFAULT 0")
+
     def close(self) -> None:
         self.conn.close()
 
@@ -409,7 +430,10 @@ class KnowledgeBase:
                                 verified_passes=int(it.get("verified_passes") or (3 if is_locked or raw_t_status in ("approved", "verified") else 0)),
                                 locked=is_locked,
                                 confidence=float(it.get("confidence") or (1.0 if is_locked else 0.7)),
+                                count=max(1, int(it.get("seen") or 1)),
+                                series=str(it.get("series") or "").strip(),
                                 prefer_incoming_if_locked=True,
+                                from_yaml_sync=True,
                                 commit=False,
                             )
             except Exception as exc:
@@ -439,10 +463,12 @@ class KnowledgeBase:
                                 status=raw_status,
                                 verified_passes=int(it.get("verified_passes") or (3 if is_locked or raw_status in ("official", "approved", "verified") else 0)),
                                 confidence=float(it.get("confidence") or (1.0 if is_locked else (0.92 if raw_status == "official" else (0.85 if raw_status == "verified" else 0.60)))),
+                                confirmed_count=max(1, int(it.get("seen") or it.get("confirmed") or 1)),
                                 source_stage=str(it.get("source") or "yaml"),
                                 notes=_clean_phrase_note(str(it.get("notes") or "")),
                                 locked=is_locked,
                                 prefer_incoming_if_locked=True,
+                                from_yaml_sync=True,
                                 commit=False,
                             )
             except Exception as exc:
@@ -472,6 +498,8 @@ class KnowledgeBase:
                 d["verified_passes"] = vp
             if r["gender"] and r["gender"] not in ("unknown", "n/a"):
                 d["gender"] = r["gender"]
+            if r["series"]:
+                d["series"] = r["series"]
             if r["notes"]:
                 d["notes"] = r["notes"]
             if r["locked"]:
@@ -553,6 +581,7 @@ class KnowledgeBase:
         series: str = "",
         prefer_incoming_if_locked: bool = False,
         force_override_unlocked: bool = False,
+        from_yaml_sync: bool = False,
         audit_source: str = "",
         audit_reason: str = "",
         commit: bool = True,
@@ -567,7 +596,7 @@ class KnowledgeBase:
         if eff_status not in ("approved", "verified", "candidate"):
             eff_status = "candidate"
         eff_vp = 3 if (locked or eff_status in ("approved", "verified")) else max(0, min(3, int(verified_passes)))
-        eff_conf = 1.0 if locked else (min(0.92, max(0.85, confidence)) if eff_status == "verified" else min(0.75, max(0.50, confidence)))
+        eff_conf = 1.0 if locked else (min(0.95 if from_yaml_sync else 0.92, max(0.85, confidence)) if eff_status == "verified" else min(0.75, max(0.50, confidence)))
 
         row = self.conn.execute("SELECT * FROM terms WHERE jp=?", (jp,)).fetchone()
         if row is None:
@@ -587,18 +616,27 @@ class KnowledgeBase:
         cur_en = row["en"]
         cur_conf = float(row["confidence"] or 0.65)
         cur_seen = int(row["seen_count"] or 1)
+        cur_series = (row["series"] or "").strip()
+        eff_series = cur_series or (series or "").strip()
         books = _json_list(row["books"])
+        books_changed = False
         if book_name and book_name not in books:
             books.append(book_name)
+            books_changed = True
         alts = _json_list(row["alternates"])
+        alts_changed = False
+        new_seen = max(cur_seen, max(1, count)) if from_yaml_sync else (cur_seen + max(1, count))
 
         # Locked entries can only be changed by explicit locked/YAML overrides.
         if cur_locked and not (locked and prefer_incoming_if_locked):
             if en != cur_en and en not in alts:
                 alts.append(en)
+                alts_changed = True
+            if from_yaml_sync and not books_changed and not alts_changed and new_seen == cur_seen and eff_series == cur_series:
+                return "unchanged"
             self.conn.execute(
-                "UPDATE terms SET seen_count=?, books=?, alternates=?, updated_at=? WHERE jp=?",
-                (cur_seen + max(1, count), json.dumps(books, ensure_ascii=False), json.dumps(alts[:8], ensure_ascii=False), _now(), jp),
+                "UPDATE terms SET seen_count=?, books=?, alternates=?, updated_at=?, series=? WHERE jp=?",
+                (new_seen, json.dumps(books, ensure_ascii=False), json.dumps(alts[:8], ensure_ascii=False), _now(), eff_series, jp),
             )
             if commit:
                 self.conn.commit()
@@ -609,39 +647,52 @@ class KnowledgeBase:
         new_status = cur_status
         new_vp = max(cur_vp, eff_vp)
         new_locked = cur_locked or locked
-        new_notes = notes if (notes and not row["notes"]) else (row["notes"] or notes)
-        new_gender = gender if (gender not in ("", "unknown", "n/a") and row["gender"] in ("", "unknown", "n/a")) else (row["gender"] or gender)
+        new_kind = kind if row["kind"] in ("", "term") else row["kind"]
+        new_notes = notes if (notes and (from_yaml_sync or not row["notes"])) else (row["notes"] or notes)
+        new_gender = gender if (gender not in ("", "unknown", "n/a") and (from_yaml_sync or row["gender"] in ("", "unknown", "n/a"))) else (row["gender"] or gender)
         outcome = "unchanged"
         t_rank = {"candidate": 0, "verified": 1, "approved": 2}
 
         if en.lower() == cur_en.lower():
             if t_rank.get(eff_status, 0) > t_rank.get(cur_status, 0):
                 new_status = eff_status
-            new_conf = 1.0 if new_locked else min(0.95, max(cur_conf, eff_conf) + (0.04 if eff_status == "verified" else 0.0))
-            if locked and prefer_incoming_if_locked:
-                new_en = en
-            outcome = "refined"
-        elif locked or force_override_unlocked or t_rank.get(eff_status, 0) > t_rank.get(cur_status, 0) or eff_conf > cur_conf + 0.05:
+            if from_yaml_sync:
+                new_conf = 1.0 if new_locked else max(cur_conf, eff_conf)
+                if en != cur_en:
+                    new_en = en
+            else:
+                new_conf = 1.0 if new_locked else min(0.95, max(cur_conf, eff_conf) + (0.04 if eff_status == "verified" else 0.0))
+                if locked and prefer_incoming_if_locked:
+                    new_en = en
+                outcome = "refined"
+        elif locked or force_override_unlocked or from_yaml_sync or t_rank.get(eff_status, 0) > t_rank.get(cur_status, 0) or eff_conf > cur_conf + 0.05:
             if cur_en not in alts:
                 alts.append(cur_en)
+                alts_changed = True
             old_notes = str(row["notes"] or "")
             new_en = en
-            if force_override_unlocked and notes:
+            if (force_override_unlocked or from_yaml_sync) and notes:
                 new_notes = notes
             new_status = eff_status if t_rank.get(eff_status, 0) >= t_rank.get(cur_status, 0) else cur_status
-            new_conf = 1.0 if new_locked else min(0.95, max(eff_conf, cur_conf if force_override_unlocked else 0.0))
+            if from_yaml_sync:
+                new_conf = 1.0 if new_locked else max(cur_conf, eff_conf)
+            else:
+                new_conf = 1.0 if new_locked else min(0.95, max(eff_conf, cur_conf if force_override_unlocked else 0.0))
             outcome = "refined"
             if new_en != cur_en:
                 self.conn.execute(
-                    "INSERT INTO kb_audit_log(jp, old_en, new_en, old_notes, new_notes, source, reason, series, created_at) "
-                    "VALUES(?,?,?,?,?,?,?,?,?)",
+                    "INSERT INTO kb_audit_log(jp, old_en, new_en, old_notes, new_notes, old_status, old_confidence, old_verified_passes, source, reason, series, created_at) "
+                    "VALUES(?,?,?,?,?,?,?,?,?,?,?,?)",
                     (
                         jp,
                         cur_en,
                         new_en,
                         old_notes,
                         new_notes,
-                        audit_source or ("override" if force_override_unlocked else "upsert"),
+                        cur_status,
+                        cur_conf,
+                        cur_vp,
+                        audit_source or ("yaml_sync" if from_yaml_sync else ("override" if force_override_unlocked else "upsert")),
                         audit_reason or notes[:160],
                         (series or row["series"] or "").strip(),
                         _now(),
@@ -650,19 +701,35 @@ class KnowledgeBase:
         else:
             if en not in alts:
                 alts.append(en)
+                alts_changed = True
 
-        eff_series = (row["series"] or "").strip() or (series or "").strip()
+        if from_yaml_sync and not (
+            new_en != cur_en
+            or new_kind != (row["kind"] or "term")
+            or new_gender != (row["gender"] or "unknown")
+            or new_notes != (row["notes"] or "")
+            or new_status != cur_status
+            or new_vp != cur_vp
+            or abs(new_conf - cur_conf) > 1e-6
+            or new_seen != cur_seen
+            or new_locked != cur_locked
+            or books_changed
+            or alts_changed
+            or eff_series != cur_series
+        ):
+            return "unchanged"
+
         self.conn.execute(
             "UPDATE terms SET en=?, kind=?, gender=?, notes=?, status=?, verified_passes=?, confidence=?, seen_count=?, locked=?, books=?, alternates=?, updated_at=?, series=? WHERE jp=?",
             (
                 new_en,
-                kind if row["kind"] in ("", "term") else row["kind"],
+                new_kind,
                 new_gender,
                 new_notes,
                 new_status,
                 new_vp,
                 new_conf,
-                cur_seen + max(1, count),
+                new_seen,
                 int(new_locked),
                 json.dumps(books, ensure_ascii=False),
                 json.dumps(alts[:8], ensure_ascii=False),
@@ -703,7 +770,7 @@ class KnowledgeBase:
         return str(row["series"] or "").strip() if row else ""
 
     def undo_last_override(self, count: int = 1) -> list[dict[str, str]]:
-        """Rollback the most recent `count` entries in `kb_audit_log`, restoring prior `en` and `notes`."""
+        """Rollback the most recent `count` entries in `kb_audit_log`, restoring prior `en`, `notes`, status & confidence."""
         rows = self.conn.execute(
             "SELECT * FROM kb_audit_log ORDER BY id DESC LIMIT ?",
             (max(1, int(count)),),
@@ -716,12 +783,22 @@ class KnowledgeBase:
                 jp = str(r["jp"])
                 old_en = str(r["old_en"])
                 old_notes = str(r["old_notes"] or "")
-                cur = self.conn.execute("SELECT locked FROM terms WHERE jp=?", (jp,)).fetchone()
+                old_status = str(r["old_status"] or "").strip()
+                old_conf = float(r["old_confidence"] or 0.0)
+                old_vp = int(r["old_verified_passes"] or 0)
+                cur = self.conn.execute("SELECT locked, alternates FROM terms WHERE jp=?", (jp,)).fetchone()
                 if cur is not None and not bool(cur["locked"]):
-                    self.conn.execute(
-                        "UPDATE terms SET en=?, notes=?, updated_at=? WHERE jp=?",
-                        (old_en, old_notes, _now(), jp),
-                    )
+                    alts = [a for a in _json_list(cur["alternates"]) if a.lower() != old_en.lower()]
+                    if old_status:
+                        self.conn.execute(
+                            "UPDATE terms SET en=?, notes=?, status=?, confidence=?, verified_passes=?, alternates=?, updated_at=? WHERE jp=?",
+                            (old_en, old_notes, old_status, old_conf, old_vp, json.dumps(alts[:8], ensure_ascii=False), _now(), jp),
+                        )
+                    else:
+                        self.conn.execute(
+                            "UPDATE terms SET en=?, notes=?, alternates=?, updated_at=? WHERE jp=?",
+                            (old_en, old_notes, json.dumps(alts[:8], ensure_ascii=False), _now(), jp),
+                        )
                     restored.append({"jp": jp, "reverted_from": str(r["new_en"]), "restored_en": old_en})
                 self.conn.execute("DELETE FROM kb_audit_log WHERE id=?", (r["id"],))
         if restored:
@@ -737,12 +814,14 @@ class KnowledgeBase:
         status: str = "candidate",
         verified_passes: int = 0,
         confidence: float = 0.60,
+        confirmed_count: int = 1,
         source_stage: str = "judge",
         judge_choice: str = "",
         notes: str = "",
         locked: bool = False,
         book_name: str = "",
         prefer_incoming_if_locked: bool = False,
+        from_yaml_sync: bool = False,
         commit: bool = True,
     ) -> str:
         """Insert or refine a phrase entry with strict 3-AI verification and zero self-confirmation inflation.
@@ -785,7 +864,7 @@ class KnowledgeBase:
                     eff_status,
                     eff_vp,
                     eff_conf,
-                    1,
+                    max(1, confirmed_count),
                     source_stage,
                     judge_choice,
                     notes,
@@ -807,17 +886,24 @@ class KnowledgeBase:
         cur_conf = float(row["confidence"] or 0.60)
         cur_confirmed = int(row["confirmed_count"] or 1)
         books = _json_list(row["books"])
+        books_changed = False
         if book_name and book_name not in books:
             books.append(book_name)
+            books_changed = True
         alts = _json_list(row["alternates"])
+        alts_changed = False
+        new_confirmed = max(cur_confirmed, max(1, confirmed_count)) if from_yaml_sync else (cur_confirmed + 1)
 
         # Locked / official entries are never downgraded by candidates or auto-verified phrases.
         if (cur_locked or cur_status == "official") and not (locked and prefer_incoming_if_locked) and eff_status in ("candidate", "verified"):
             if en != cur_en and en not in alts:
                 alts.append(en)
+                alts_changed = True
+            if from_yaml_sync and not books_changed and not alts_changed and new_confirmed == cur_confirmed:
+                return "unchanged"
             self.conn.execute(
                 "UPDATE phrases SET confirmed_count=?, books=?, alternates=?, updated_at=? WHERE jp=?",
-                (cur_confirmed + 1, json.dumps(books, ensure_ascii=False), json.dumps(alts[:8], ensure_ascii=False), _now(), jp),
+                (new_confirmed, json.dumps(books, ensure_ascii=False), json.dumps(alts[:8], ensure_ascii=False), _now(), jp),
             )
             if commit:
                 self.conn.commit()
@@ -828,9 +914,10 @@ class KnowledgeBase:
         new_conf = cur_conf
         new_status = cur_status
         new_vp = max(cur_vp, eff_vp)
+        new_cat = category or row["category"]
         new_stage = row["source_stage"] or source_stage
         new_choice = judge_choice or row["judge_choice"] or ""
-        new_notes = notes or _clean_phrase_note(row["notes"] or "")
+        new_notes = notes if (notes and (from_yaml_sync or not _clean_phrase_note(row["notes"] or ""))) else _clean_phrase_note(row["notes"] or "")
         new_locked = cur_locked or locked
         outcome = "unchanged"
 
@@ -838,6 +925,7 @@ class KnowledgeBase:
         if locked and prefer_incoming_if_locked:
             if cur_en != en and cur_en not in alts:
                 alts.append(cur_en)
+                alts_changed = True
             new_en = en
             new_status = "approved"
             new_vp = 3
@@ -847,10 +935,17 @@ class KnowledgeBase:
         elif rank.get(eff_status, 0) > rank.get(cur_status, 0):
             if cur_en != en and cur_en not in alts:
                 alts.append(cur_en)
+                alts_changed = True
             new_en = en
             new_status = eff_status
             new_conf = eff_conf
             new_stage = source_stage
+            outcome = "refined"
+        elif from_yaml_sync and en != cur_en and not cur_locked:
+            if cur_en not in alts:
+                alts.append(cur_en)
+                alts_changed = True
+            new_en = en
             outcome = "refined"
         elif cur_status == "candidate" and eff_status == "candidate":
             # Candidate update: NEVER inflate confidence on repetition! Only upgrade draft from judge -> edit.
@@ -858,24 +953,43 @@ class KnowledgeBase:
             if source_stage == "edit" and row["source_stage"] != "edit" and en != cur_en:
                 if cur_en not in alts:
                     alts.append(cur_en)
+                    alts_changed = True
                 new_en = en
                 new_stage = "edit"
                 outcome = "refined"
             elif en != cur_en and en not in alts:
                 alts.append(en)
+                alts_changed = True
         else:
             if en != cur_en and en not in alts:
                 alts.append(en)
+                alts_changed = True
+
+        if from_yaml_sync and not (
+            new_en != cur_en
+            or new_cat != (row["category"] or "expression")
+            or new_status != cur_status
+            or new_vp != cur_vp
+            or abs(new_conf - cur_conf) > 1e-6
+            or new_confirmed != cur_confirmed
+            or new_stage != (row["source_stage"] or "judge")
+            or new_choice != (row["judge_choice"] or "")
+            or new_notes != _clean_phrase_note(row["notes"] or "")
+            or new_locked != cur_locked
+            or books_changed
+            or alts_changed
+        ):
+            return "unchanged"
 
         self.conn.execute(
             "UPDATE phrases SET en=?, category=?, status=?, verified_passes=?, confidence=?, confirmed_count=?, source_stage=?, judge_choice=?, notes=?, locked=?, books=?, alternates=?, updated_at=? WHERE jp=?",
             (
                 new_en,
-                category or row["category"],
+                new_cat,
                 new_status,
                 new_vp,
                 new_conf,
-                cur_confirmed + 1,
+                new_confirmed,
                 new_stage,
                 new_choice,
                 new_notes,
@@ -930,6 +1044,7 @@ class KnowledgeBase:
         *,
         min_confidence: float = 0.65,
         verified_only: bool = False,
+        series: str = "",
     ) -> list[GlossaryTerm]:
         """Return learned glossary terms that actually occur in `full_jp_text` (no cross-series pollution)."""
         if not full_jp_text:
@@ -945,9 +1060,13 @@ class KnowledgeBase:
                 "ORDER BY locked DESC, confidence DESC, seen_count DESC",
                 (min_confidence,),
             ).fetchall()
+        cur_series = (series or "").strip()
         matched: list[GlossaryTerm] = []
         for r in rows:
-            if r["jp"] in full_jp_text:
+            row_series = (r["series"] or "").strip()
+            if cur_series and row_series and row_series != cur_series:
+                continue
+            if term_in_text(r["jp"], full_jp_text):
                 matched.append(
                     GlossaryTerm(
                         jp=r["jp"],
@@ -1036,27 +1155,34 @@ class KnowledgeBase:
                 if len(hits) >= limit:
                     return hits
 
-        # 2. High-similarity fuzzy hits for short lines (catches slight punctuation/particle variants)
+        # 2. High-similarity fuzzy hits for short lines (inverted loop reusing SequenceMatcher + quick_ratio bounds)
         short_lines = [ln.strip(" 「」『』") for ln in jp_lines if 5 <= len(ln.strip()) <= 45]
         if short_lines and len(hits) < limit:
-            scored: list[tuple[float, LearnedPhrase]] = []
-            for p in pool:
-                if p.jp in seen_jp or len(p.jp) < 5:
-                    continue
+            cand_pool = [p for p in pool if p.jp not in seen_jp and len(p.jp) >= 5]
+            if cand_pool:
+                best_by_jp: dict[str, tuple[float, LearnedPhrase]] = {}
                 for sl in short_lines:
-                    if abs(len(sl) - len(p.jp)) > max(6, int(len(p.jp) * 0.35)):
-                        continue
-                    sim = _jp_char_sim(sl, p.jp)
-                    if sim >= 0.78:
-                        scored.append((sim, p))
-                        break
-            scored.sort(key=lambda x: (-x[0], -int(x[1].locked), -x[1].confidence))
-            for _sim, p in scored:
-                if p.jp not in seen_jp:
-                    hits.append(p)
-                    seen_jp.add(p.jp)
-                    if len(hits) >= limit:
-                        break
+                    sl_len = len(sl)
+                    sm = difflib.SequenceMatcher(None, "", sl, autojunk=False)
+                    for p in cand_pool:
+                        p_len = len(p.jp)
+                        if abs(sl_len - p_len) > max(6, int(p_len * 0.35)):
+                            continue
+                        sm.set_seq1(p.jp)
+                        if sm.real_quick_ratio() < 0.78 or sm.quick_ratio() < 0.78:
+                            continue
+                        sim = sm.ratio()
+                        if sim >= 0.78:
+                            prev = best_by_jp.get(p.jp)
+                            if prev is None or sim > prev[0]:
+                                best_by_jp[p.jp] = (sim, p)
+                scored = sorted(best_by_jp.values(), key=lambda x: (-x[0], -int(x[1].locked), -x[1].confidence))
+                for _sim, p in scored:
+                    if p.jp not in seen_jp:
+                        hits.append(p)
+                        seen_jp.add(p.jp)
+                        if len(hits) >= limit:
+                            break
         return hits
 
     # ── Learning from a completed/partial project Store ───────────────────────
@@ -1067,10 +1193,12 @@ class KnowledgeBase:
         book_name: str,
         glossary: Glossary | None = None,
         max_phrase_jp_chars: int = 52,
+        series: str = "",
     ) -> LearnStats:
         """Harvest verified glossary terms, phrases, and Judge/Editor decisions into the local Knowledge Base."""
         stats = LearnStats()
         title = store.get_meta("title") or book_name
+        eff_series = (series or "").strip() or _derive_series_root(title, book_name)
 
         blocks = store.blocks()
         book_jp = "\n".join(b.jp for b in blocks if b.kind != "scene_break")
@@ -1079,7 +1207,7 @@ class KnowledgeBase:
         terms = glossary.all() if glossary is not None else Glossary.from_store(store).all()
         with self.conn:
             for t in terms:
-                if t.count <= 0 and t.jp not in book_jp:
+                if t.count <= 0 and not term_in_text(t.jp, book_jp):
                     continue
                 conf = 1.0 if t.locked else min(0.90, 0.62 + 0.03 * min(10, max(1, t.count)))
                 res = self.upsert_term(
@@ -1092,6 +1220,7 @@ class KnowledgeBase:
                     confidence=conf,
                     count=max(1, t.count),
                     book_name=title,
+                    series=eff_series,
                     commit=False,
                 )
                 if res == "added":
@@ -1246,6 +1375,7 @@ class KnowledgeBase:
         book_name: str = "",
         max_phrase_jp_chars: int = 44,
         force: bool = False,
+        series: str = "",
     ) -> LearnStats:
         """Pipe `output/<Book>/*_review.yaml` and `*_glossary.yaml` into knowledge.db with 3-AI pass verification.
 
@@ -1274,6 +1404,7 @@ class KnowledgeBase:
         title_jp = str(meta.get("title_jp") or "").strip()
         title_en = str(meta.get("title_en") or "").strip()
         eff_book = title_jp or book_name or anchor.parent.name
+        eff_series = (series or "").strip() or _derive_series_root(title_jp or eff_book, book_name or anchor.parent.name)
 
         # 1. Harvest verified book title mapping (title_jp -> title_en)
         with self.conn:
@@ -1289,6 +1420,7 @@ class KnowledgeBase:
                     confidence=0.90,
                     count=1,
                     book_name=eff_book,
+                    series=eff_series,
                     commit=False,
                 )
                 if res == "added":
@@ -1352,6 +1484,7 @@ class KnowledgeBase:
                     confidence=conf,
                     count=max(1, t.count),
                     book_name=eff_book,
+                    series=eff_series,
                     commit=False,
                 )
                 if res == "added":

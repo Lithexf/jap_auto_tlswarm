@@ -86,7 +86,7 @@ def _jp_anchor_key(line: str) -> int | None:
     s = line.strip()
     if not s or len(s) > 40:
         return None
-    if re.match(r"^(?:プロローグ|序章)\b", s):
+    if re.match(r"^(?:プロローグ|序章)", s):
         return 0
     m = re.match(r"^第([0-9０-９一二三四五六七八九十]+)[話章幕]", s)
     if m:
@@ -125,10 +125,11 @@ def _flatten_story(book: Book, *, is_jp: bool) -> tuple[str, list[SBlock], dict[
             continue
         if ch.chars < 600:
             continue
+        has_headings = any(b.kind == "heading" for b in ch.blocks)
         for seq, b in enumerate(ch.blocks):
             if b.kind == "scene_break" or not b.text.strip():
                 continue
-            key = anchor_fn(b.text)
+            key = anchor_fn(b.text) if (b.kind == "heading" or not has_headings) else None
             # Keep the last occurrence of an anchor if a short heading repeats inside a chapter opener,
             # EXCEPT never let a match near the end overwrite an earlier valid anchor.
             if key is not None and key not in anchors:

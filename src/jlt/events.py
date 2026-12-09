@@ -258,15 +258,16 @@ def update_stage(
     )
 
 
-def finish_stage(label: str) -> None:
+def finish_stage(label: str, *, work_frac: float = 1.0) -> None:
     global _completed_weight, _completed_active_weight, _completed_active_seconds, _stage_start_time
     _completed_weight = min(1.0, _completed_weight + _current_weight)
-    if _stage_start_time is not None and not _current_stage_is_glossary:
+    eff_frac = max(0.0, min(1.0, float(work_frac)))
+    if _stage_start_time is not None and not _current_stage_is_glossary and eff_frac > 0.0:
         dur = max(0.1, time.time() - _stage_start_time)
-        _completed_active_weight += _current_weight
+        _completed_active_weight += _current_weight * eff_frac
         _completed_active_seconds += dur
     _stage_start_time = None
-    tot_eta = _estimate_total_eta(stage_elapsed_s=0.0, stage_eta_s=0.0, done=1, total=1)
+    tot_eta = _estimate_total_eta(stage_elapsed_s=0.0, stage_eta_s=None, done=1, total=1)
     emit(
         "stage_done",
         stage_index=_stage_index,

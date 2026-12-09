@@ -14,7 +14,16 @@ from .config import Config, ModelSpec
 
 log = logging.getLogger("jlt.ollama")
 
-_OOM_MARKERS = ("out of memory", "insufficient memory", "requires more system memory", "unable to allocate", "failed to allocate")
+_OOM_MARKERS = (
+    "out of memory",
+    "insufficient memory",
+    "requires more system memory",
+    "unable to allocate",
+    "failed to allocate",
+    "vk_error_out_of_device_memory",
+    "device memory allocation",
+    "out of device memory",
+)
 _UNSET = object()
 
 
@@ -106,6 +115,8 @@ class OllamaClient:
                 last, reason = exc, f"timeout after {t_label}"
             except requests.ConnectionError as exc:
                 last, reason = exc, f"cannot connect to Ollama at {self.host}"
+            except requests.RequestException as exc:
+                last, reason = exc, f"transport error: {exc}"
             else:
                 if resp.status_code < 400:
                     return resp
@@ -119,6 +130,10 @@ class OllamaClient:
                     raise OllamaError(f"HTTP {resp.status_code}: {msg}")
                 last, reason = OllamaError(f"HTTP {resp.status_code}: {msg}"), f"server error: {msg}"
             if attempt < retries:
+                stop_file = os.environ.get("JLT_STOP_FILE")
+                if stop_file and os.path.exists(stop_file):
+                    log.info("Skipping Ollama retry because JLT_STOP_FILE is present.")
+                    break
                 delay = self.backoff * (2 ** attempt)
                 log.warning("Ollama request failed (%s); retry %d/%d in %.0fs", reason, attempt + 1, retries, delay)
                 time.sleep(delay)
@@ -126,20 +141,30 @@ class OllamaClient:
             raise OllamaUnavailable(f"{reason}. Is Ollama running? ({last})")
         raise OllamaError(f"{path} failed after {retries + 1} attempt(s): {reason}")
 
+    @staticmethod
+    def _parse_json(resp: requests.Response, path: str) -> dict:
+        try:
+            data = resp.json()
+        except ValueError as exc:
+            raise OllamaError(f"Malformed JSON response from Ollama {path}: {exc}") from exc
+        if not isinstance(data, dict):
+            raise OllamaError(f"Unexpected non-object JSON response from Ollama {path}")
+        return data
+
     # ── info ──────────────────────────────────────────────────────────────
     def version(self) -> str:
-        return self._request("GET", "/api/version", timeout=10, retries=1).json().get("version", "?")
+        return self._parse_json(self._request("GET", "/api/version", timeout=10, retries=1), "/api/version").get("version", "?")
 
     def list_models(self) -> list[str]:
-        data = self._request("GET", "/api/tags", timeout=30, retries=1).json()
+        data = self._parse_json(self._request("GET", "/api/tags", timeout=30, retries=1), "/api/tags")
         return [m.get("name") or m.get("model") for m in data.get("models", [])]
 
     def has_model(self, tag: str) -> bool:
-        entries = self._request("GET", "/api/tags", timeout=30, retries=1).json().get("models", [])
+        entries = self._parse_json(self._request("GET", "/api/tags", timeout=30, retries=1), "/api/tags").get("models", [])
         return any(_same_model(e, tag) for e in entries)
 
     def ps(self) -> list[dict]:
-        return self._request("GET", "/api/ps", timeout=30, retries=1).json().get("models", [])
+        return self._parse_json(self._request("GET", "/api/ps", timeout=30, retries=1), "/api/ps").get("models", [])
 
     def vram_report(self, tag: str) -> tuple[int, int] | None:
         for m in self.ps():
@@ -262,7 +287,7 @@ class OllamaClient:
                 resp = self._request("POST", "/api/chat", payload)
             else:
                 raise
-        data = resp.json()
+        data = self._parse_json(resp, "/api/chat")
         msg = data.get("message") or {}
         result = ChatResult(
             text=msg.get("content") or "",

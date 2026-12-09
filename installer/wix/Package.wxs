@@ -1,16 +1,30 @@
 <Wix xmlns="http://wixtoolset.org/schemas/v4/wxs"
      xmlns:ui="http://wixtoolset.org/schemas/v4/wxs/ui">
 
+  <?ifndef ProductVersion?>
+    <?define ProductVersion = "1.0.0.0"?>
+  <?endif?>
+
   <Package Name="EnKami JP-EN Literary Translator"
            Manufacturer="EnKami"
-           Version="1.0.0.0"
+           Version="$(var.ProductVersion)"
            UpgradeCode="7A93E6C1-4B8E-4D1F-9B62-2C5F8E7A1904"
            Scope="perUser"
            InstallerVersion="500"
            Compressed="yes">
 
-    <MajorUpgrade DowngradeErrorMessage="A newer version of [ProductName] is already installed." />
+    <MajorUpgrade AllowSameVersionUpgrades="yes"
+                  DowngradeErrorMessage="A newer version of [ProductName] is already installed." />
     <MediaTemplate EmbedCab="yes" CompressionLevel="high" />
+
+    <!-- Remember user's chosen INSTALLFOLDER across upgrades -->
+    <Property Id="INSTALLFOLDER">
+      <RegistrySearch Id="RecallInstallFolder"
+                      Root="HKCU"
+                      Key="Software\EnKami\JP_EN_Translator"
+                      Name="InstallFolder"
+                      Type="raw" />
+    </Property>
 
     <Icon Id="AppIcon.ico" SourceFile="$(var.RepoRoot)\assets\jp_logo.ico" />
     <Property Id="ARPPRODUCTICON" Value="AppIcon.ico" />
@@ -38,7 +52,7 @@
 
     <CustomAction Id="LaunchSetupWizard"
                   FileRef="SetupWizardExeFile"
-                  ExeCommand="--install-dir &quot;[INSTALLFOLDER]&quot;"
+                  ExeCommand="--install-dir &quot;[INSTALLFOLDER].&quot;"
                   Return="asyncNoWait"
                   Impersonate="yes" />
 
@@ -49,6 +63,9 @@
         <Directory Id="WorkDir" Name="work" />
         <Directory Id="OutputDir" Name="output" />
         <Directory Id="LogsDir" Name="logs" />
+        <Directory Id="DataDir" Name="data">
+          <Directory Id="KnowledgeDir" Name="knowledge" />
+        </Directory>
       </Directory>
     </StandardDirectory>
 
@@ -76,11 +93,31 @@
       </Component>
     </ComponentGroup>
 
-    <!-- All remaining required runtime files (translate.py, config.yaml, requirements.txt, src/jlt/**, data/**, assets/**) -->
+    <!-- User-editable config & learned Knowledge Base: installed on fresh machines, NEVER overwritten or deleted on upgrade/uninstall -->
+    <ComponentGroup Id="PreservedUserData">
+      <Component Id="UserConfigComponent" Directory="INSTALLFOLDER" Guid="D3E78A11-94C0-4A31-A2B5-77A10E22F106" NeverOverwrite="yes" Permanent="yes">
+        <File Id="UserConfigFile" Source="$(var.StageDir)\config.yaml" KeyPath="yes" />
+      </Component>
+      <Component Id="UserKbDbComponent" Directory="KnowledgeDir" Guid="D3E78A11-94C0-4A31-A2B5-77A10E22F107" NeverOverwrite="yes" Permanent="yes">
+        <File Id="UserKbDbFile" Source="$(var.StageDir)\data\knowledge\knowledge.db" KeyPath="yes" />
+      </Component>
+      <Component Id="UserKbGlossaryComponent" Directory="KnowledgeDir" Guid="D3E78A11-94C0-4A31-A2B5-77A10E22F108" NeverOverwrite="yes" Permanent="yes">
+        <File Id="UserKbGlossaryFile" Source="$(var.StageDir)\data\knowledge\learned_glossary.yaml" KeyPath="yes" />
+      </Component>
+      <Component Id="UserKbPhrasesComponent" Directory="KnowledgeDir" Guid="D3E78A11-94C0-4A31-A2B5-77A10E22F109" NeverOverwrite="yes" Permanent="yes">
+        <File Id="UserKbPhrasesFile" Source="$(var.StageDir)\data\knowledge\phrase_memory.yaml" KeyPath="yes" />
+      </Component>
+    </ComponentGroup>
+
+    <!-- All remaining required runtime files (translate.py, requirements.txt, src/jlt/**, static data/**, assets/**) -->
     <ComponentGroup Id="RuntimePayload" Directory="INSTALLFOLDER">
       <Files Include="$(var.StageDir)\**">
         <Exclude Files="$(var.StageDir)\JP_EN_Translator.exe" />
         <Exclude Files="$(var.StageDir)\EnKami_Setup_Wizard.exe" />
+        <Exclude Files="$(var.StageDir)\config.yaml" />
+        <Exclude Files="$(var.StageDir)\data\knowledge\knowledge.db" />
+        <Exclude Files="$(var.StageDir)\data\knowledge\learned_glossary.yaml" />
+        <Exclude Files="$(var.StageDir)\data\knowledge\phrase_memory.yaml" />
       </Files>
     </ComponentGroup>
 
@@ -97,7 +134,7 @@
                   Name="EnKami Dependency &amp; Model Setup"
                   Description="Install or verify Python, Ollama, and required local AI models"
                   Target="[#SetupWizardExeFile]"
-                  Arguments="--install-dir &quot;[INSTALLFOLDER]&quot;"
+                  Arguments="--install-dir &quot;[INSTALLFOLDER].&quot;"
                   WorkingDirectory="INSTALLFOLDER"
                   Icon="AppIcon.ico" />
         <RemoveFolder Id="CleanProgramMenuDir" Directory="AppProgramMenuDir" On="uninstall" />
@@ -117,6 +154,7 @@
 
     <Feature Id="MainFeature" Title="EnKami JP-EN Literary Translator" Level="1">
       <ComponentGroupRef Id="CoreExecutables" />
+      <ComponentGroupRef Id="PreservedUserData" />
       <ComponentGroupRef Id="RuntimePayload" />
       <ComponentGroupRef Id="AppShortcuts" />
     </Feature>

@@ -44,9 +44,18 @@ def _norm_edge(s: str) -> str:
 
 
 def _append(pending: str, line: str) -> str:
-    if pending and line and pending[-1].isascii() and pending[-1].isalnum() and line[0].isascii():
+    if pending and line and pending[-1].isascii() and pending[-1] != "-" and line[0].isascii():
         return pending + " " + line
     return pending + line
+
+
+def _join_block_lines(lines: list[str]) -> str:
+    joined = ""
+    for ln in lines:
+        s = ln.strip()
+        if s:
+            joined = _append(joined, s)
+    return joined.strip()
 
 
 def _titles_overlap(a: str, b: str) -> bool:
@@ -57,61 +66,63 @@ def _titles_overlap(a: str, b: str) -> bool:
 
 def parse_pdf(path: str | Path) -> Book:
     doc = _open(path)
-    meta = doc.metadata or {}
-    title = (meta.get("title") or "").strip() or Path(path).stem
-    author = (meta.get("author") or "").strip() or None
-
-    # Harvest embedded PDF outline / bookmarks (page_num is 1-based).
-    page_toc: dict[int, list[tuple[int, str]]] = defaultdict(list)
     try:
-        raw_toc = doc.get_toc(simple=True) or []
-    except Exception:
-        raw_toc = []
-    for entry in raw_toc:
-        if len(entry) >= 3:
-            lvl, toc_t, pnum = int(entry[0] or 1), clean_para(str(entry[1] or "")), int(entry[2] or 0)
-            if pnum >= 1 and toc_t and not _BOILERPLATE_TOC_RE.match(toc_t):
-                page_toc[pnum].append((max(1, min(3, lvl)), toc_t))
+        meta = doc.metadata or {}
+        title = (meta.get("title") or "").strip() or Path(path).stem
+        author = (meta.get("author") or "").strip() or None
 
-    pages: list[tuple[int, float, list[dict]]] = []
-    size_chars: Counter = Counter()
-    for page_idx, page in enumerate(doc, 1):
-        data = page.get_text("dict", sort=True)
-        blocks = []
-        for b in data.get("blocks", []):
-            if b.get("type") != 0:
-                continue
-            lines: list[str] = []
-            weighted = 0.0
-            nchars = 0
-            bold_chars = 0
-            for line in b.get("lines", []):
-                text = "".join(span.get("text", "") for span in line.get("spans", []))
-                if text.strip():
-                    lines.append(text)
-                for span in line.get("spans", []):
-                    stxt = span.get("text", "").strip()
-                    n = len(stxt)
-                    if n:
-                        size = round(float(span.get("size", 0)), 1)
-                        size_chars[size] += n
-                        weighted += size * n
-                        nchars += n
-                        flags = int(span.get("flags", 0) or 0)
-                        fname = str(span.get("font", "") or "")
-                        if (flags & 16) or _GOTHIC_OR_BOLD_FONT_RE.search(fname):
-                            bold_chars += n
-            if lines:
-                bbox = b.get("bbox", (0, 0, 0, 0))
-                blocks.append({
-                    "lines": lines,
-                    "size": weighted / nchars if nchars else 0.0,
-                    "bold_or_gothic": bool(nchars and (bold_chars / nchars) >= 0.7),
-                    "y0": bbox[1],
-                    "y1": bbox[3],
-                })
-        pages.append((page_idx, page.rect.height, blocks))
-    doc.close()
+        # Harvest embedded PDF outline / bookmarks (page_num is 1-based).
+        page_toc: dict[int, list[tuple[int, str]]] = defaultdict(list)
+        try:
+            raw_toc = doc.get_toc(simple=True) or []
+        except Exception:
+            raw_toc = []
+        for entry in raw_toc:
+            if len(entry) >= 3:
+                lvl, toc_t, pnum = int(entry[0] or 1), clean_para(str(entry[1] or "")), int(entry[2] or 0)
+                if pnum >= 1 and toc_t and not _BOILERPLATE_TOC_RE.match(toc_t):
+                    page_toc[pnum].append((max(1, min(3, lvl)), toc_t))
+
+        pages: list[tuple[int, float, list[dict]]] = []
+        size_chars: Counter = Counter()
+        for page_idx, page in enumerate(doc, 1):
+            data = page.get_text("dict", sort=True)
+            blocks = []
+            for b in data.get("blocks", []):
+                if b.get("type") != 0:
+                    continue
+                lines: list[str] = []
+                weighted = 0.0
+                nchars = 0
+                bold_chars = 0
+                for line in b.get("lines", []):
+                    text = "".join(span.get("text", "") for span in line.get("spans", []))
+                    if text.strip():
+                        lines.append(text)
+                    for span in line.get("spans", []):
+                        stxt = span.get("text", "").strip()
+                        n = len(stxt)
+                        if n:
+                            size = round(float(span.get("size", 0)), 1)
+                            size_chars[size] += n
+                            weighted += size * n
+                            nchars += n
+                            flags = int(span.get("flags", 0) or 0)
+                            fname = str(span.get("font", "") or "")
+                            if (flags & 16) or _GOTHIC_OR_BOLD_FONT_RE.search(fname):
+                                bold_chars += n
+                if lines:
+                    bbox = b.get("bbox", (0, 0, 0, 0))
+                    blocks.append({
+                        "lines": lines,
+                        "size": weighted / nchars if nchars else 0.0,
+                        "bold_or_gothic": bool(nchars and (bold_chars / nchars) >= 0.7),
+                        "y0": bbox[1],
+                        "y1": bbox[3],
+                    })
+            pages.append((page_idx, page.rect.height, blocks))
+    finally:
+        doc.close()
 
     total_pdf_chars = sum(len("".join(b["lines"]).strip()) for _, _, blks in pages for b in blks)
     if pages and total_pdf_chars < 30 * len(pages):
@@ -148,24 +159,40 @@ def parse_pdf(path: str | Path) -> Book:
 
     for page_num, height, blocks in pages:
         toc_entries = list(page_toc.get(page_num, ()))
-        matched_toc_idx: set[int] = set()
+        # Pre-match bookmarks against this page's non-edge blocks so mid-page chapter bookmarks
+        # stay at their actual heading block instead of jumping ahead of Chapter N-1's tail paragraph.
+        block_to_toc: dict[int, tuple[int, str]] = {}
+        pre_matched_toc: set[int] = set()
+        for bi, b in enumerate(blocks):
+            j_cand = _join_block_lines(b["lines"])
+            at_edge = b["y1"] < height * 0.1 or b["y0"] > height * 0.9
+            in_page_num_margin = b["y1"] < height * 0.14 or b["y0"] > height * 0.86
+            if (at_edge and _norm_edge(" ".join(b["lines"])) in repeated) or (in_page_num_margin and _PAGE_NUM_RE.match(j_cand)):
+                continue
+            for ti, (tlvl, tt) in enumerate(toc_entries):
+                if (
+                    ti not in pre_matched_toc
+                    and _titles_overlap(j_cand, tt)
+                    and len(j_cand) <= max(75, len(tt) + 12)
+                    and not (j_cand.endswith("。") and heading_level(j_cand) != 1)
+                ):
+                    pre_matched_toc.add(ti)
+                    block_to_toc[bi] = (tlvl, tt if len(tt) >= len(clean_para(j_cand)) else j_cand)
+                    break
+
+        unmatched_toc = [toc_entries[ti] for ti in range(len(toc_entries)) if ti not in pre_matched_toc]
+        emitted_unmatched = False
         b_idx = 0
         while b_idx < len(blocks):
             b = blocks[b_idx]
-            joined = "".join(ln.strip() for ln in b["lines"]).strip()
+            joined = _join_block_lines(b["lines"])
             at_edge = b["y1"] < height * 0.1 or b["y0"] > height * 0.9
-            if (at_edge and _norm_edge(" ".join(b["lines"])) in repeated) or _PAGE_NUM_RE.match(joined):
+            in_page_num_margin = b["y1"] < height * 0.14 or b["y0"] > height * 0.86
+            if (at_edge and _norm_edge(" ".join(b["lines"])) in repeated) or (in_page_num_margin and _PAGE_NUM_RE.match(joined)):
                 b_idx += 1
                 continue
 
-            # Check if this block matches an embedded PDF outline/bookmark entry for this page.
-            toc_hit: tuple[int, str] | None = None
-            for ti, (tlvl, tt) in enumerate(toc_entries):
-                if ti not in matched_toc_idx and _titles_overlap(joined, tt) and len(joined) <= max(75, len(tt) + 12):
-                    matched_toc_idx.add(ti)
-                    toc_hit = (tlvl, tt if len(tt) >= len(clean_para(joined)) else joined)
-                    break
-
+            toc_hit = block_to_toc.get(b_idx)
             if toc_hit is not None:
                 emit_heading(toc_hit[1], toc_hit[0])
                 b_idx += 1
@@ -184,7 +211,7 @@ def parse_pdf(path: str | Path) -> Book:
                 # Merge bare numbered chapter label + immediately following short subtitle block.
                 title_txt = joined
                 if level == 1 and is_bare_numbered_label(title_txt) and b_idx + 1 < len(blocks):
-                    nxt_joined = "".join(ln.strip() for ln in blocks[b_idx + 1]["lines"]).strip()
+                    nxt_joined = _join_block_lines(blocks[b_idx + 1]["lines"])
                     if is_plausible_subtitle(nxt_joined):
                         title_txt = combine_split_title(title_txt, nxt_joined)
                         b_idx += 1
@@ -192,12 +219,11 @@ def parse_pdf(path: str | Path) -> Book:
                 b_idx += 1
                 continue
 
-            # If this page has an unmatched outline bookmark at the start of narrative text, emit it first.
-            if toc_entries and len(matched_toc_idx) < len(toc_entries):
-                for ti, (tlvl, tt) in enumerate(toc_entries):
-                    if ti not in matched_toc_idx:
-                        matched_toc_idx.add(ti)
-                        emit_heading(tt, tlvl)
+            # Emit only truly unmatched bookmarks (no heading block on this page matched them) once at the first body block.
+            if unmatched_toc and not emitted_unmatched:
+                emitted_unmatched = True
+                for tlvl, tt in unmatched_toc:
+                    emit_heading(tt, tlvl)
 
             max_len = max(len(ln.strip()) for ln in b["lines"])
             for raw in b["lines"]:

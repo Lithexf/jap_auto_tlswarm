@@ -6,7 +6,7 @@ from collections import Counter
 from dataclasses import dataclass
 from typing import Sequence
 
-from .textutil import count_japanese, has_japanese, similarity
+from .textutil import count_japanese, has_japanese, similarity, term_in_text
 
 SEVERITY = {
     "empty": 100,
@@ -46,6 +46,7 @@ _KANJI_NUM_CTX_RE = re.compile(
 _KANJI_VAL = {"〇": 0, "零": 0, "一": 1, "二": 2, "三": 3, "四": 4, "五": 5, "六": 6, "七": 7, "八": 8, "九": 9}
 _KANJI_UNIT = {"十": 10, "百": 100, "千": 1000}
 _EN_NUM_WORDS: dict[int, tuple[str, ...]] = {
+    1: ("one", "first"),
     2: ("two", "second", "twice", "couple", "both"),
     3: ("three", "third", "thrice"),
     4: ("four", "fourth"),
@@ -57,16 +58,28 @@ _EN_NUM_WORDS: dict[int, tuple[str, ...]] = {
     10: ("ten", "tenth"),
     11: ("eleven", "eleventh"),
     12: ("twelve", "twelfth", "dozen"),
-    15: ("fifteen",),
-    20: ("twenty",),
-    30: ("thirty",),
-    40: ("forty",),
-    50: ("fifty",),
+    13: ("thirteen", "thirteenth"),
+    14: ("fourteen", "fourteenth"),
+    15: ("fifteen", "fifteenth"),
+    16: ("sixteen", "sixteenth"),
+    17: ("seventeen", "seventeenth"),
+    18: ("eighteen", "eighteenth"),
+    19: ("nineteen", "nineteenth"),
+    20: ("twenty", "twentieth"),
+    30: ("thirty", "thirtieth"),
+    40: ("forty", "fortieth"),
+    50: ("fifty", "fiftieth"),
+    60: ("sixty", "sixtieth"),
+    70: ("seventy", "seventieth"),
+    80: ("eighty", "eightieth"),
+    90: ("ninety", "ninetieth"),
     100: ("hundred",),
     200: ("two hundred",),
     300: ("three hundred",),
     1000: ("thousand",),
 }
+_EN_TENS = {20: "twenty", 30: "thirty", 40: "forty", 50: "fifty", 60: "sixty", 70: "seventy", 80: "eighty", 90: "ninety"}
+_EN_ONES = {1: ("one", "first"), 2: ("two", "second"), 3: ("three", "third"), 4: ("four", "fourth"), 5: ("five", "fifth"), 6: ("six", "sixth"), 7: ("seven", "seventh"), 8: ("eight", "eighth"), 9: ("nine", "ninth")}
 _MALE_PRON_RE = re.compile(r"\b(?:he|him|his|himself)\b", re.I)
 _FEMALE_PRON_RE = re.compile(r"\b(?:she|her|hers|herself)\b", re.I)
 
@@ -117,6 +130,13 @@ def _en_contains_number(en: str, num: int) -> bool:
     for word in _EN_NUM_WORDS.get(num, ()):
         if re.search(rf"\b{re.escape(word)}\b", low):
             return True
+    if 21 <= num <= 99 and num % 10 != 0:
+        tens_w = _EN_TENS.get((num // 10) * 10)
+        ones_ws = _EN_ONES.get(num % 10, ())
+        if tens_w and ones_ws:
+            for ow in ones_ws:
+                if re.search(rf"\b{tens_w}[\s\-]+{ow}\b", low):
+                    return True
     if num >= 100 and num % 100 == 0 and "hundred" in low:
         return True
     if num >= 1000 and num % 1000 == 0 and "thousand" in low:
@@ -173,7 +193,7 @@ def check(
     low = en.lower()
     allowed_hon = {t.en.lower() for t in terms if getattr(t, "en", "")}
     for t in terms:
-        if not t.en or t.jp not in jp:
+        if not t.en or not term_in_text(t.jp, jp):
             continue
         words = [w for w in re.findall(r"[A-Za-z][A-Za-z'\-]+", t.en) if len(w) >= 3]
         if words and not any(w.lower() in low for w in words):
@@ -209,7 +229,7 @@ def check(
                 flags.append(Flag("negation", "Japanese negation may have been dropped in English"))
 
         # 5. Pronoun gender soft flag when sentence names ONLY one gendered glossary person (no opposite gender / 1st-person)
-        matched_people = [t for t in terms if t.jp in jp and getattr(t, "kind", "") == "person" and getattr(t, "gender", "") in ("male", "female")]
+        matched_people = [t for t in terms if term_in_text(t.jp, jp) and getattr(t, "kind", "") == "person" and getattr(t, "gender", "") in ("male", "female")]
         genders_present = {t.gender for t in matched_people}
         if len(genders_present) == 1 and not any(p in jp for p in ("僕", "俺", "彼", "彼女", "私")):
             only_g = next(iter(genders_present))
@@ -252,7 +272,7 @@ def repair_deterministic(
     # 2. Replace known wrong alternate spellings for locked glossary terms present in jp
     if alternates and terms:
         for t in terms:
-            if not t.en or t.jp not in jp:
+            if not t.en or not term_in_text(t.jp, jp):
                 continue
             if not getattr(t, "locked", False):
                 continue

@@ -288,6 +288,7 @@ def run_pipeline_benchmark(
     bench_cfg.section("chunking")["scene_card"] = False
     bench_cfg.section("glossary")["enabled"] = False
     bench_cfg.section("glossary")["web_lookup"] = False
+    bench_cfg.section("knowledge")["enabled"] = False
     bench_cfg.section("knowledge")["auto_learn"] = False
     bench_cfg.section("tm")["enabled"] = use_tm
     bench_cfg.section("tm")["series"] = series
@@ -321,24 +322,35 @@ def run_pipeline_benchmark(
         st = Store(proj / "project.db")
         try:
             blocks = [b for b in st.blocks() if b.kind == "para"]
-            stage_hyps: dict[str, list[str]] = {}
+            stage_hyps: dict[str, tuple[list[str], list[str], list[str]]] = {}
             for t in bench_cfg.translators:
                 tmap = st.translations("translate", t.name)
-                if tmap:
-                    stage_hyps[f"T:{t.name}"] = [tmap.get(b.id, "") for b in blocks]
+                if not tmap:
+                    continue
+                if t.selective:
+                    covered = [(i, b) for i, b in enumerate(blocks) if (tmap.get(b.id) or "").strip()]
+                    if covered:
+                        label = f"T:{t.name} ({len(covered)}/{len(blocks)})"
+                        stage_hyps[label] = (
+                            [jps[i] for i, _ in covered],
+                            [tmap[b.id] for _, b in covered],
+                            [refs[i] for i, _ in covered],
+                        )
+                else:
+                    stage_hyps[f"T:{t.name}"] = (jps, [tmap.get(b.id, "") for b in blocks], refs)
             jmap = st.translations("judge", "")
             if jmap:
-                stage_hyps["Judge"] = [jmap.get(b.id, "") for b in blocks]
+                stage_hyps["Judge"] = (jps, [jmap.get(b.id, "") for b in blocks], refs)
             emap = st.translations("edit", "")
             if emap:
-                stage_hyps["Final (Editor)"] = [emap.get(b.id, "") for b in blocks]
+                stage_hyps["Final (Editor)"] = (jps, [emap.get(b.id, "") for b in blocks], refs)
         finally:
             st.close()
 
     results: dict[str, dict] = {}
     table_rows = []
-    for name, hyps in stage_hyps.items():
-        m = _eval_quality_metrics(jps, hyps, refs, glossary=glossary, qa_cfg=cfg.section("qa"), style=cfg.style)
+    for name, (s_jps, hyps, s_refs) in stage_hyps.items():
+        m = _eval_quality_metrics(s_jps, hyps, s_refs, glossary=glossary, qa_cfg=cfg.section("qa"), style=cfg.style)
         results[name] = m
         table_rows.append([
             name,

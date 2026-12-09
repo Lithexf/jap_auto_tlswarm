@@ -36,6 +36,53 @@ public sealed class SetupEngine
 
     public string OllamaHost { get; set; } = "http://localhost:11434";
 
+    public static string ResolveOllamaHost(string installDir)
+    {
+        var envHost = Environment.GetEnvironmentVariable("OLLAMA_HOST")?.Trim();
+        if (!string.IsNullOrWhiteSpace(envHost))
+            return NormalizeOllamaHost(envHost);
+
+        try
+        {
+            var cfgPath = Path.Combine(installDir, "config.yaml");
+            if (File.Exists(cfgPath))
+            {
+                bool inOllama = false;
+                foreach (var raw in File.ReadLines(cfgPath, Encoding.UTF8))
+                {
+                    var trimmed = raw.Trim();
+                    if (string.IsNullOrEmpty(trimmed) || trimmed.StartsWith('#'))
+                        continue;
+                    if (!char.IsWhiteSpace(raw[0]))
+                    {
+                        inOllama = trimmed.StartsWith("ollama:", StringComparison.Ordinal);
+                        continue;
+                    }
+                    if (inOllama && trimmed.StartsWith("host:", StringComparison.Ordinal))
+                    {
+                        var val = trimmed["host:".Length..].Trim();
+                        var hashIdx = val.IndexOf(" #", StringComparison.Ordinal);
+                        if (hashIdx >= 0) val = val[..hashIdx].Trim();
+                        val = val.Trim('"', '\'');
+                        if (!string.IsNullOrWhiteSpace(val))
+                            return NormalizeOllamaHost(val);
+                    }
+                }
+            }
+        }
+        catch { }
+
+        return "http://localhost:11434";
+    }
+
+    private static string NormalizeOllamaHost(string raw)
+    {
+        var s = raw.Trim().TrimEnd('/');
+        if (!s.Contains("://", StringComparison.Ordinal))
+            s = "http://" + s;
+        return s;
+    }
+
     private static readonly Dictionary<string, (string Role, double SizeGb)> KnownModelInfo = new(StringComparer.OrdinalIgnoreCase)
     {
         ["translategemma12b"] = ("T1 Fidelity Translator (TranslateGemma 12B)", 8.1),
@@ -126,6 +173,7 @@ public sealed class SetupEngine
 
     public async Task<EnvironmentStatus> DetectEnvironmentAsync(string installDir, CancellationToken ct = default)
     {
+        OllamaHost = ResolveOllamaHost(installDir);
         var (pyFound, pyPath, pyVer) = await DetectPythonAsync(ct);
         var venvPy = Path.Combine(installDir, ".venv", "Scripts", "python.exe");
         bool venvReady = File.Exists(venvPy);
@@ -217,8 +265,18 @@ public sealed class SetupEngine
 
     private static string? FindOnPath(string exeName)
     {
-        var pathEnv = Environment.GetEnvironmentVariable("PATH") ?? "";
-        foreach (var dir in pathEnv.Split(Path.PathSeparator, StringSplitOptions.RemoveEmptyEntries))
+        var pathParts = new List<string>();
+        foreach (var scope in new[] { EnvironmentVariableTarget.Process, EnvironmentVariableTarget.User, EnvironmentVariableTarget.Machine })
+        {
+            try
+            {
+                var p = Environment.GetEnvironmentVariable("PATH", scope);
+                if (!string.IsNullOrEmpty(p))
+                    pathParts.AddRange(p.Split(Path.PathSeparator, StringSplitOptions.RemoveEmptyEntries));
+            }
+            catch { }
+        }
+        foreach (var dir in pathParts.Distinct(StringComparer.OrdinalIgnoreCase))
         {
             try
             {
@@ -237,9 +295,11 @@ public sealed class SetupEngine
         var progFiles = Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles);
         var candidates = new List<string>
         {
+            Path.Combine(localApp, "Programs", "Python", "Python314", "python.exe"),
             Path.Combine(localApp, "Programs", "Python", "Python313", "python.exe"),
             Path.Combine(localApp, "Programs", "Python", "Python312", "python.exe"),
             Path.Combine(localApp, "Programs", "Python", "Python311", "python.exe"),
+            Path.Combine(progFiles, "Python314", "python.exe"),
             Path.Combine(progFiles, "Python313", "python.exe"),
             Path.Combine(progFiles, "Python312", "python.exe"),
             Path.Combine(progFiles, "Python311", "python.exe"),
@@ -337,7 +397,7 @@ public sealed class SetupEngine
         if (!File.Exists(venvPy))
         {
             log($"Creating Python virtual environment at {venvDir}...");
-            int rc = await RunStreamingAsync(basePython, $"-m venv \"{venvDir}\"", installDir, log, ct);
+            int rc = await RunStreamingArgsAsync(basePython, ["-m", "venv", venvDir], installDir, log, ct);
             if (rc != 0 || !File.Exists(venvPy))
                 throw new InvalidOperationException($"Failed to create virtual environment (exit code {rc}).");
         }
@@ -351,19 +411,27 @@ public sealed class SetupEngine
             throw new FileNotFoundException("requirements.txt not found in install directory.", reqPath);
 
         var wheelDir = Path.Combine(installDir, "packages", "wheels");
-        string pipArgs = Directory.Exists(wheelDir) && Directory.GetFiles(wheelDir, "*.whl").Length > 0
-            ? $"-m pip install --find-links=\"{wheelDir}\" -r \"{reqPath}\""
-            : $"-m pip install --upgrade -r \"{reqPath}\"";
+        string[] pipArgList = Directory.Exists(wheelDir) && Directory.GetFiles(wheelDir, "*.whl").Length > 0
+            ? ["-m", "pip", "install", "--find-links", wheelDir, "-r", reqPath]
+            : ["-m", "pip", "install", "--upgrade", "-r", reqPath];
 
         log("Installing required Python libraries (PyMuPDF, python-docx, EbookLib, SudachiPy, etc.)...");
-        int pipRc = await RunStreamingAsync(venvPy, pipArgs, installDir, log, ct);
+        int pipRc = await RunStreamingArgsAsync(venvPy, pipArgList, installDir, log, ct);
         if (pipRc != 0)
             throw new InvalidOperationException($"pip install failed (exit code {pipRc}). Check internet connection and retry.");
 
         log("Registering local src/jlt package in .venv...");
-        var srcDir = Path.Combine(installDir, "src").Replace("\\", "\\\\");
-        var pthCmd = $"-c \"import pathlib, site; p = pathlib.Path(site.getsitepackages()[-1]) / 'jlt_src.pth'; p.write_text('{srcDir}\\n', encoding='utf-8'); print('Registered:', p)\"";
-        int pthRc = await RunStreamingAsync(venvPy, pthCmd, installDir, log, ct);
+        var srcDir = Path.Combine(installDir, "src");
+        int pthRc = await RunStreamingArgsAsync(
+            venvPy,
+            [
+                "-c",
+                "import pathlib, site, sys; p = pathlib.Path(site.getsitepackages()[-1]) / 'jlt_src.pth'; p.write_text(sys.argv[1] + '\\n', encoding='utf-8'); print('Registered:', p)",
+                srcDir,
+            ],
+            installDir,
+            log,
+            ct);
         if (pthRc != 0)
             throw new InvalidOperationException($"Failed to register jlt_src.pth (exit code {pthRc}).");
     }
@@ -431,7 +499,7 @@ public sealed class SetupEngine
         }
 
         if (!await IsOllamaApiUpAsync(ct))
-            log("Warning: Ollama API did not respond yet on http://localhost:11434 — attempting CLI model pulls directly.");
+            log($"Warning: Ollama API did not respond yet on {OllamaHost} — attempting CLI model pulls directly.");
         else
             log("Ollama service is online and ready.");
 
@@ -443,9 +511,9 @@ public sealed class SetupEngine
         log($"Pulling model: {modelTag}");
         var pctRegex = new Regex(@"(\d{1,3})%", RegexOptions.Compiled);
         int lastPct = -1;
-        int rc = await RunStreamingAsync(
+        int rc = await RunStreamingArgsAsync(
             ollamaExe,
-            $"pull \"{modelTag}\"",
+            ["pull", modelTag.Trim()],
             null,
             line =>
             {
@@ -543,6 +611,29 @@ public sealed class SetupEngine
         }
     }
 
+    private static async Task<int> RunStreamingArgsAsync(
+        string fileName,
+        IEnumerable<string> argumentList,
+        string? workingDir,
+        Action<string> onLine,
+        CancellationToken ct)
+    {
+        var psi = new ProcessStartInfo
+        {
+            FileName = fileName,
+            WorkingDirectory = string.IsNullOrWhiteSpace(workingDir) ? Environment.CurrentDirectory : workingDir,
+            UseShellExecute = false,
+            RedirectStandardOutput = true,
+            RedirectStandardError = true,
+            CreateNoWindow = true,
+            StandardOutputEncoding = Encoding.UTF8,
+            StandardErrorEncoding = Encoding.UTF8,
+        };
+        foreach (var a in argumentList)
+            psi.ArgumentList.Add(a);
+        return await RunStreamingPsiAsync(psi, onLine, ct);
+    }
+
     private static async Task<int> RunStreamingAsync(
         string fileName,
         string arguments,
@@ -562,9 +653,17 @@ public sealed class SetupEngine
             StandardOutputEncoding = Encoding.UTF8,
             StandardErrorEncoding = Encoding.UTF8,
         };
+        return await RunStreamingPsiAsync(psi, onLine, ct);
+    }
+
+    private static async Task<int> RunStreamingPsiAsync(
+        ProcessStartInfo psi,
+        Action<string> onLine,
+        CancellationToken ct)
+    {
         psi.Environment["PYTHONIOENCODING"] = "utf-8";
 
-        using var proc = Process.Start(psi) ?? throw new InvalidOperationException($"Could not start {fileName}");
+        using var proc = Process.Start(psi) ?? throw new InvalidOperationException($"Could not start {psi.FileName}");
         using var reg = ct.Register(() =>
         {
             try { if (!proc.HasExited) proc.Kill(entireProcessTree: true); } catch { }

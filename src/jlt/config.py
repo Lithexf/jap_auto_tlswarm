@@ -70,11 +70,22 @@ DEFAULTS: dict[str, Any] = {
         "max_runtime_hours": 0.0,
     },
     "style": {"honorifics": "drop", "english": "US", "name_order": "western", "notes": ""},
+    "network": {
+        "offline": False,
+    },
     "glossary": {
         "enabled": True,
         "model": None,
         "user_file": "auto",
         "web_lookup": True,
+        "web_mode": "auto",
+        "web_cross_check": True,
+        "web_write_policy": "suggest_on_conflict",
+        "web_max_terms": 10,
+        "web_max_requests_per_run": 15,
+        "web_timeout_s": 20.0,
+        "web_positive_ttl_days": 30,
+        "web_negative_ttl_days": 7,
         "web_cache_dir": "data/glossaries/web_cache",
         "min_occurrences": 3,
         "max_terms": 200,
@@ -179,6 +190,8 @@ class TranslatorSpec:
 
 def deep_merge(base: dict, override: dict) -> dict:
     for key, value in (override or {}).items():
+        if value is None and isinstance(base.get(key), dict):
+            continue
         if isinstance(value, dict) and isinstance(base.get(key), dict):
             deep_merge(base[key], value)
         else:
@@ -260,7 +273,11 @@ class Config:
 
     # ── accessors ──────────────────────────────────────────────────────────
     def section(self, name: str) -> dict:
-        return self.data.get(name) or {}
+        sec = self.data.get(name)
+        if not isinstance(sec, dict):
+            sec = {}
+            self.data[name] = sec
+        return sec
 
     def model(self, alias: str) -> ModelSpec:
         if alias not in self.models:

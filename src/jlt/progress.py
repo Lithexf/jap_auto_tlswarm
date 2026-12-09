@@ -252,19 +252,21 @@ class StageTracker:
             initial_done=self.initial_done,
         )
 
-    def set_done(self, done: int, total: int | None = None) -> None:
+    def set_done(self, done: int, total: int | None = None, *, is_resume: bool = False) -> None:
         now = time.time()
         if total is not None:
             self.total = max(1, total)
-        if self.completed == 0 and done > 0 and self.initial_done == 0:
-            self.initial_done = done
-        delta = done - self.completed
-        if delta > 0 and done > self.initial_done:
-            step_dt = max(0.05, now - self._last_tick)
+        if is_resume:
+            self.initial_done = max(0, min(self.total, done))
             self._last_tick = now
-            self._recent_secs.append(step_dt / delta)
-            if len(self._recent_secs) > 12:
-                self._recent_secs.pop(0)
+        else:
+            delta = done - self.completed
+            if delta > 0 and done > self.initial_done:
+                step_dt = max(0.05, now - self._last_tick)
+                self._last_tick = now
+                self._recent_secs.append(step_dt / delta)
+                if len(self._recent_secs) > 12:
+                    self._recent_secs.pop(0)
         self.completed = min(self.total, done)
         if not events.is_enabled():
             self._progress.update(self._task_id, total=self.total, completed=self.completed)
@@ -288,10 +290,12 @@ class StageTracker:
             initial_done=self.initial_done,
         )
 
-    def __exit__(self, *_exc) -> None:
+    def __exit__(self, exc_type, _exc_val, _exc_tb) -> None:
         if not events.is_enabled():
             self._progress.stop()
-        events.finish_stage(self.label)
+        if exc_type is None:
+            work_frac = max(0.0, (self.total - self.initial_done) / max(1, self.total))
+            events.finish_stage(self.label, work_frac=work_frac)
 
 
 def print_summary_table(title: str, columns: list[str], rows: list[list[str]]) -> None:

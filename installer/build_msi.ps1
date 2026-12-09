@@ -6,7 +6,8 @@ EnKami_Setup_Wizard.exe (self-contained .NET 10 WinForms), generates clean white
 #>
 param(
     [switch]$FrameworkDependent,
-    [switch]$KeepStage
+    [switch]$KeepStage,
+    [string]$Version = "1.0.0.0"
 )
 
 $ErrorActionPreference = "Stop"
@@ -134,14 +135,25 @@ foreach ($pattern in $DataGlobs) {
     }
 }
 
+# Produce a clean, WAL-flushed snapshot of knowledge.db in StageDir (never leaves uncheckpointed WAL pages out)
+$VenvPy = Join-Path $RepoRoot ".venv\Scripts\python.exe"
+$LiveKbDb = Join-Path $RepoRoot "data\knowledge\knowledge.db"
+$StagedKbDb = Join-Path $StageDir "data\knowledge\knowledge.db"
+if ((Test-Path $VenvPy) -and (Test-Path $LiveKbDb)) {
+    New-Item -ItemType Directory -Force -Path (Split-Path -Parent $StagedKbDb) | Out-Null
+    Remove-Item "$StagedKbDb*" -Force -ErrorAction SilentlyContinue
+    & $VenvPy -c "import sqlite3, sys; src = sqlite3.connect(sys.argv[1]); dst = sqlite3.connect(sys.argv[2]); src.backup(dst); dst.execute('PRAGMA journal_mode=DELETE'); dst.close(); src.close()" $LiveKbDb $StagedKbDb
+    if ($LASTEXITCODE -ne 0) { throw "Failed to snapshot knowledge.db cleanly for MSI staging." }
+}
+
 $StagedFiles = Get-ChildItem $StageDir -Recurse -File
 $StagedMb = [math]::Round((($StagedFiles | Measure-Object Length -Sum).Sum / 1MB), 1)
 Write-Host "  Staged $($StagedFiles.Count) required runtime files ($StagedMb MB)." -ForegroundColor Green
 
-# 4. Run Setup Wizard layout self-test
+# 4. Run Setup Wizard layout self-test (Start-Process -Wait required because SetupWizard is a WinExe)
 Write-Host "[4/5] Verifying EnKami_Setup_Wizard.exe UI layout..."
-& (Join-Path $StageDir "EnKami_Setup_Wizard.exe") --test-layout
-if ($LASTEXITCODE -ne 0) { throw "SetupWizard layout self-test failed!" }
+$wizProc = Start-Process -FilePath (Join-Path $StageDir "EnKami_Setup_Wizard.exe") -ArgumentList "--test-layout" -Wait -PassThru
+if ($wizProc.ExitCode -ne 0) { throw "SetupWizard layout self-test failed with exit code $($wizProc.ExitCode)!" }
 Write-Host "  Setup Wizard layout self-test PASSED." -ForegroundColor Green
 
 # 5. Build MSI via WiX 5
@@ -153,6 +165,7 @@ if (Test-Path $MsiOut) { Remove-Item $MsiOut -Force }
     -d "RepoRoot=$RepoRoot" `
     -d "StageDir=$StageDir" `
     -d "WixDir=$WixDir" `
+    -d "ProductVersion=$Version" `
     -o $MsiOut
 if ($LASTEXITCODE -ne 0) { throw "WiX MSI build failed with exit code $LASTEXITCODE" }
 

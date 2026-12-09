@@ -66,9 +66,21 @@ def resolve_texts(store: Store, cfg: Config, preferred_stage: str | None = None)
 def count_translated_blocks(store: Store, cfg: Config, preferred_stage: str | None = None) -> tuple[int, int, str]:
     """Return (translated_count, total_non_break_blocks, highest_stage_used)."""
     texts, used_stage = resolve_texts(store, cfg, preferred_stage)
-    blocks = [b for b in store.blocks() if b.kind != "scene_break"]
-    translated = sum(1 for b in blocks if (texts.get(b.id) or "").strip())
-    return translated, len(blocks), used_stage
+    all_blocks = store.blocks()
+    merged = merge_split_blocks(all_blocks, texts, use_smart_typo=False)
+    bmap = {b.id: b for b in all_blocks}
+    translated = 0
+    total = 0
+    for mb in merged:
+        if mb.kind == "scene_break":
+            continue
+        para_has_en = bool(mb.en.strip())
+        for bid in mb.block_ids:
+            total += 1
+            b = bmap.get(bid)
+            if (texts.get(bid) or "").strip() or (b is not None and b.join_prev and bid in texts and para_has_en):
+                translated += 1
+    return translated, total, used_stage
 
 
 def merge_split_blocks(blocks: list[SBlock], texts: dict[int, str], use_smart_typo: bool) -> list[MergedBlock]:
@@ -137,10 +149,17 @@ def _add_page_number_footer(section, font_name: str) -> None:
 
 
 _INLINE_MD_RE = re.compile(r"(\*\*[^*\n]+\*\*|\*[^*\n]+\*)")
+_XML_CTRL_RE = re.compile(r"[\x00-\x08\x0b\x0c\x0e-\x1f]")
+
+
+def _xml_safe(text: str) -> str:
+    """Strip XML 1.0 illegal control characters so python-docx/lxml never raises ValueError."""
+    return _XML_CTRL_RE.sub("", text or "")
 
 
 def _add_formatted_runs(p, text: str) -> None:
     """Render *italic* and **bold** inline markdown spans as genuine Word runs."""
+    text = _xml_safe(text)
     pos = 0
     for m in _INLINE_MD_RE.finditer(text):
         if m.start() > pos:
@@ -243,12 +262,12 @@ def export_docx(
     for bdr in t_ppr.findall(qn("w:pBdr")):
         t_ppr.remove(bdr)
 
-    title_jp = store.get_meta("title") or out_path.stem
-    title_en = store.get_meta("title_en") or title_jp
-    author = store.get_meta("author")
+    title_jp = _xml_safe(store.get_meta("title") or out_path.stem)
+    title_en = _xml_safe(store.get_meta("title_en") or title_jp)
+    author = _xml_safe(store.get_meta("author") or "") or None
 
     if title_page:
-        doc.add_paragraph(smart_typography(title_en) if use_typo else title_en, style="Title")
+        doc.add_paragraph(_xml_safe(smart_typography(title_en) if use_typo else title_en), style="Title")
         if title_en != title_jp:
             sub = doc.add_paragraph()
             sub.alignment = WD_ALIGN_PARAGRAPH.CENTER
@@ -268,7 +287,7 @@ def export_docx(
             np = doc.add_paragraph()
             np.alignment = WD_ALIGN_PARAGRAPH.CENTER
             np.paragraph_format.space_before = Pt(22)
-            nr = np.add_run(partial_note)
+            nr = np.add_run(_xml_safe(partial_note))
             nr.font.name = font_name
             nr.font.size = Pt(10.5)
             nr.font.italic = True
@@ -330,7 +349,7 @@ def export_docx(
         starts_with_heading = bool(ch_blocks and ch_blocks[0].kind == "heading")
         if not starts_with_heading and not any((mb.level or 1) == 1 for mb in headings_in_ch):
             fallback_title = ch_title_en or ch_title_jp or f"Chapter {ch_idx + 1}"
-            doc.add_heading(smart_typography(fallback_title) if use_typo else fallback_title, level=1)
+            doc.add_heading(_xml_safe(smart_typography(fallback_title) if use_typo else fallback_title), level=1)
 
         used_title_en = False
         suppress_indent = True
@@ -345,7 +364,7 @@ def export_docx(
                 if not used_title_en and allow_override and (matches_ch_title or (lvl == 1 and len(headings_in_ch) == 1)):
                     htext = smart_typography(ch_title_en) if use_typo else ch_title_en
                     used_title_en = True
-                p = doc.add_heading(htext, level=lvl)
+                p = doc.add_heading(_xml_safe(htext), level=lvl)
                 if not saw_body_para and not prev_was_heading:
                     # First heading of a chapter always starts cleanly on a new page (even if level 2 under a Part).
                     p.paragraph_format.page_break_before = True
@@ -382,10 +401,10 @@ def export_docx(
                 _shade_cell(cell, "E8EEF5")
             for row in gl_rows:
                 cells = t.add_row().cells
-                cells[0].text = str(row.get("jp") or "")
-                cells[1].text = str(row.get("en") or "")
-                cells[2].text = str(row.get("kind") or "")
-                cells[3].text = str(row.get("notes") or "")
+                cells[0].text = _xml_safe(str(row.get("jp") or ""))
+                cells[1].text = _xml_safe(str(row.get("en") or ""))
+                cells[2].text = _xml_safe(str(row.get("kind") or ""))
+                cells[3].text = _xml_safe(str(row.get("notes") or ""))
 
     out_path.parent.mkdir(parents=True, exist_ok=True)
     doc.save(str(out_path))
@@ -417,7 +436,7 @@ def export_bilingual_docx(
     for fl in store.flags():
         flag_map[fl["block_id"]].append(f"[{fl['stage']}] {fl['message']}")
 
-    title = store.get_meta("title_en") or store.get_meta("title") or out_path.stem
+    title = _xml_safe(store.get_meta("title_en") or store.get_meta("title") or out_path.stem)
     doc.add_heading(f"{title} — Bilingual Review ({used_stage})", level=1)
 
     table = doc.add_table(rows=1, cols=3)
@@ -435,8 +454,8 @@ def export_bilingual_docx(
         if mb.kind == "scene_break":
             continue
         row_cells = table.add_row().cells
-        row_cells[0].text = mb.jp
-        row_cells[1].text = mb.en
+        row_cells[0].text = _xml_safe(mb.jp)
+        row_cells[1].text = _xml_safe(mb.en)
         notes: list[str] = []
         has_flag = False
         for bid in mb.block_ids:
@@ -445,7 +464,7 @@ def export_bilingual_docx(
             if flag_map.get(bid):
                 has_flag = True
                 notes.extend(flag_map[bid])
-        row_cells[2].text = "\n".join(notes)
+        row_cells[2].text = _xml_safe("\n".join(notes))
         for i in range(3):
             row_cells[i].width = widths[i]
         if has_flag:
@@ -466,6 +485,11 @@ def write_review_report(*, store: Store, cfg: Config, out_path: Path, preferred_
     judge_issues = store.translations("judge", "issues")
     judge_choices = store.translations("judge", "base")
     bmap = store.block_map()
+    para_en = {
+        bid: mb.en
+        for mb in merge_split_blocks(store.blocks(), texts, use_smart_typo=False)
+        for bid in mb.block_ids
+    }
     flag_map: dict[int, list[str]] = defaultdict(list)
     for fl in store.flags():
         flag_map[fl["block_id"]].append(f"`{fl['stage']}`: {fl['message']}")
@@ -502,7 +526,8 @@ def write_review_report(*, store: Store, cfg: Config, out_path: Path, preferred_
             if judge_issues.get(bid):
                 lines.append(f"- **Judge note:** {judge_issues[bid]}")
             lines.append(f"- **JP:** {b.jp}")
-            lines.append(f"- **EN:** {texts.get(bid, '')}")
+            en_disp = texts.get(bid, "") or (para_en.get(bid, "") if b.join_prev and bid in texts else "")
+            lines.append(f"- **EN:** {en_disp}")
             lines.append("")
 
     out_path.parent.mkdir(parents=True, exist_ok=True)
@@ -552,7 +577,7 @@ def build_review_trace(
         j_choice_str = j_choices_list[0] if len(set(j_choices_list)) == 1 else (", ".join(j_choices_list) if j_choices_list else "")
         j_notes = [judge_issues[bid] for bid in mb.block_ids if judge_issues.get(bid)]
 
-        e_lead = (edit_texts.get(mb.block_ids[0]) or "").strip()
+        e_lead = " ".join(s for bid in mb.block_ids if (s := (edit_texts.get(bid) or "").strip()))
         e_changed = bool(e_lead and j_text and e_lead != j_text)
         if e_changed:
             edited_count += 1

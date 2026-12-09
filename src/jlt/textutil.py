@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import difflib
+from functools import lru_cache
 import json
 import re
 
@@ -97,6 +98,7 @@ def split_jp_sentences(text: str, respect_quotes: bool = True) -> list[str]:
 
 def split_long_text(text: str, hard_max: int) -> list[str]:
     """Split an over-long paragraph into pieces <= hard_max at the most natural boundaries available."""
+    hard_max = max(1, int(hard_max))
     if len(text) <= hard_max:
         return [text]
     units: list[str] = []
@@ -112,6 +114,10 @@ def split_long_text(text: str, hard_max: int) -> list[str]:
             parts = re.split(r"(?<=[、,])", sub)
             cur = ""
             for p in parts:
+                if len(p) > hard_max and cur:
+                    # Flush the pending comma prefix first so source order is preserved.
+                    units.append(cur)
+                    cur = ""
                 while len(p) > hard_max:
                     units.append(p[:hard_max])
                     p = p[hard_max:]
@@ -173,8 +179,16 @@ def collapse_paragraph(body: str) -> str:
     return " ".join(lines).strip()
 
 
-_TAG_RE = re.compile(r"^[ \t>*_#\-]*\[\s*([PH])\s*(\d+)\s*\][ \t*_:.\-]*", re.M)
-_NUM_LINE_RE = re.compile(r"^[ \t>*_#\-]*\[\s*(?:[PHS]?)(\d+)\s*\][ \t*_:.\-]*(.*)$")
+# After the closing ']' strip only markdown emphasis that directly wraps the tag (e.g. '**[1]**'),
+# plus at most one explicit separator (':', a single '.', or a spaced dash). Leading '*italics*',
+# '**bold**', '...' ellipses and '--' dashes that belong to the line body are preserved.
+_TAG_TAIL = (
+    r"(?:[*_]+(?=[\s:：.\-–—]|$))?"
+    r"(?:[ \t]*(?:[:：]|\.(?!\.)|[-–—](?=[ \t]))(?:[*_]+(?=\s|$))?)?"
+    r"[ \t]*"
+)
+_TAG_RE = re.compile(r"^[ \t>*_#\-]*\[\s*([PH])\s*(\d+)\s*\]" + _TAG_TAIL, re.M)
+_NUM_LINE_RE = re.compile(r"^[ \t>*_#\-]*\[\s*(?:[PHS]?)(\d+)\s*\]" + _TAG_TAIL + r"(.*)$")
 
 
 def parse_tagged(text: str, expected: list[int]) -> dict[int, str]:
@@ -217,7 +231,7 @@ def split_plain(text: str) -> list[str]:
 
 def _salvage_truncated_json_array(text: str) -> dict | None:
     """Recover complete JSON objects from a truncated `{"terms": [{...}, ...` or `{"sentences": [...]}` response."""
-    m = re.search(r'"(terms|sentences|paragraphs)"\s*:\s*\[', text)
+    m = re.search(r'"(terms|sentences|paragraphs|decisions)"\s*:\s*\[', text)
     if not m:
         return None
     key = m.group(1)
@@ -283,9 +297,12 @@ _PUNCT_MAP = str.maketrans({
 })
 
 
+_XML_CTRL_RE = re.compile(r"[\x00-\x08\x0b\x0c\x0e-\x1f]")
+
+
 def normalize_english(text: str) -> str:
     """Light normalisation applied to every English output (leftover Japanese punctuation, whitespace)."""
-    text = (text or "").translate(_PUNCT_MAP)
+    text = _XML_CTRL_RE.sub("", (text or "").translate(_PUNCT_MAP))
     text = re.sub(r"…{2,}", "…", text)
     text = re.sub(r"[―─]{2,}", "—", text)
     text = re.sub(r"[ \t]+", " ", text)
@@ -308,3 +325,33 @@ def similarity(a: str, b: str) -> float:
     if not wa and not wb:
         return 1.0
     return difflib.SequenceMatcher(None, wa, wb, autojunk=False).ratio()
+
+
+_PURE_KATAKANA_RE = re.compile(r"^[\u30a1-\u30f6ー]+$")
+
+
+@lru_cache(maxsize=2048)
+def _katakana_boundary_re(jp: str) -> re.Pattern[str]:
+    return re.compile(rf"(?<![\u30a1-\u30f6ー]){re.escape(jp)}(?![\u30a1-\u30f6ー])")
+
+
+def term_in_text(jp: str, text: str) -> bool:
+    """Return True when `jp` occurs in `text` without matching inside longer katakana loanwords.
+
+    Pure-katakana terms (e.g. `サラ`, `レオ`, `ロア`, `リリ`) require non-katakana boundaries so they
+    still match `サラ・グレイラット`, `サラさん`, `サラは`, while rejecting `サラダ`, `ステレオ`, `フロア`, `リリース`.
+    """
+    if not jp or not text or jp not in text:
+        return False
+    if _PURE_KATAKANA_RE.match(jp):
+        return bool(_katakana_boundary_re(jp).search(text))
+    return True
+
+
+def count_term_occurrences(jp: str, text: str) -> int:
+    """Count occurrences of `jp` in `text` using the same katakana boundary rule as `term_in_text`."""
+    if not jp or not text or jp not in text:
+        return 0
+    if _PURE_KATAKANA_RE.match(jp):
+        return len(_katakana_boundary_re(jp).findall(text))
+    return text.count(jp)
