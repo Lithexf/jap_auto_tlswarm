@@ -194,51 +194,6 @@ Start of Glossary Stage
 
 ---
 
-## Quick Start
-
-### Option 1 — Desktop App (Recommended)
-1. Install [Ollama](https://ollama.com) and run the MSI installer (or launch `JP_EN_Translator.exe` directly from this folder).
-2. Drop in an `.epub`, `.pdf`, or `.txt` book, toggle **Check online vocab** on or off, and click **Start**.
-
-### Option 2 — CLI (`translate.py`)
-
-```powershell
-# Check Ollama, Python packages, and installed models
-.\.venv\Scripts\python.exe translate.py doctor
-
-# Translate a book (default: auto budgeted web check, full swarm + judge + editor)
-.\.venv\Scripts\python.exe translate.py run books\my_novel.epub
-
-# 100% offline run (zero external HTTP requests)
-.\.venv\Scripts\python.exe translate.py run books\my_novel.epub --offline
-
-# Resume an interrupted run or portable snapshot mid-phase
-.\.venv\Scripts\python.exe translate.py resume my_novel
-
-# Build/review glossary only, or accept verified web suggestions (reversible)
-.\.venv\Scripts\python.exe translate.py glossary books\my_novel.epub --rebuild --accept-web
-.\.venv\Scripts\python.exe translate.py knowledge undo-last
-
-# Re-run only QA-flagged chunks (trusting all clean checkpoints)
-.\.venv\Scripts\python.exe translate.py redo my_novel
-```
-
-### Building & Testing from Source
-
-```powershell
-# Run the full zero-network Python unit & regression suite (61 tests)
-.\.venv\Scripts\python.exe -m unittest discover -s tests -v
-
-# Build the .NET 10 Desktop UI (JP_EN_Translator.exe) and run layout self-test
-powershell -ExecutionPolicy Bypass -File scripts\build_ui.ps1
-.\JP_EN_Translator.exe --test-layout
-
-# Build the Windows MSI installer (installer\dist\EnKami_JP_EN_Translator_Setup.msi)
-powershell -ExecutionPolicy Bypass -File installer\build_msi.ps1 -Version 1.0.1.0
-```
-
----
-
 ## Project Layout
 
 ```text
