@@ -13,6 +13,7 @@ if _SRC_DIR not in sys.path:
 from jlt import events
 from jlt.benchmark import run_benchmark, run_pipeline_benchmark
 from jlt.config import ConfigError, load_config
+from jlt.export_epub import convert_docx_to_epub
 from jlt.ollama_client import OllamaClient, OllamaError
 from jlt.parallel_glossary import mine_parallel_glossary
 from jlt.pipeline import (
@@ -178,6 +179,13 @@ def build_parser() -> argparse.ArgumentParser:
     ex.add_argument("--bilingual", action=argparse.BooleanOptionalAction, default=None)
     ex.add_argument("--review-format", choices=["yaml", "json", "both"], default=None)
     ex.add_argument("--stage", default=None, help="Force a specific stage (edit | judge | translate:<name>)")
+
+    # to-epub (strictly on-demand DOCX -> EPUB conversion)
+    ep = sub.add_parser("to-epub", help="Convert an outputted .docx manuscript to .epub on demand (never run automatically).")
+    ep.add_argument("docx", help="Path to the .docx file to convert")
+    ep.add_argument("--out", "-o", default=None, help="Optional output .epub path (defaults to same folder & filename with .epub)")
+    ep.add_argument("--title", default=None, help="Optional book title override")
+    ep.add_argument("--author", default=None, help="Optional author override")
 
     # knowledge (local self-refining phrase & glossary memory)
     kb_p = sub.add_parser("knowledge", help="Inspect, clean, or extend the local phrase & glossary Knowledge Base.")
@@ -447,6 +455,30 @@ def main(argv: list[str] | None = None) -> int:
                     for it in items
                 ]
                 print_summary_table("Snapshots & Resumable Checkpoints", ["Book", "Type", "Stage", "Overall", "Progress", "Saved At"], rows)
+            return 0
+
+        if args.cmd == "to-epub":
+            res = convert_docx_to_epub(
+                docx_path=Path(args.docx),
+                out_path=Path(args.out) if args.out else None,
+                title=args.title,
+                author=args.author,
+            )
+            if events.is_enabled():
+                events.emit(
+                    "epub_converted",
+                    docx_path=str(res.docx_path),
+                    epub_path=str(res.epub_path),
+                    title=res.title,
+                    author=res.author,
+                    chapters=res.chapters,
+                    paragraphs=res.paragraphs,
+                )
+            else:
+                console.print(
+                    f"[bold green]✓ Converted to EPUB:[/bold green] {res.epub_path} "
+                    f"({res.chapters} chapter(s), {res.paragraphs} paragraph(s))"
+                )
             return 0
 
         if args.cmd == "snapshot":

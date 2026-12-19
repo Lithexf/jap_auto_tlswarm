@@ -548,8 +548,10 @@ public sealed class MainForm : Form
     // Outputs
     private readonly ListView _lvOutputs = new();
     private readonly Button _btnSaveAs = new();
+    private readonly Button _btnConvertEpub = new();
     private readonly Button _btnOpenFile = new();
     private readonly Button _btnOpenFolder = new();
+    private bool _convertingEpub;
 
     public MainForm(string repoRoot, bool enableFileLogging = true)
     {
@@ -1104,6 +1106,7 @@ public sealed class MainForm : Form
         CheckControlInside("OutputsGroup", _grpOutputs, 200, 90);
         CheckControlInside("OutputsList", _lvOutputs, 200, 48);
         CheckControlInside("Outputs/SaveAs", _btnSaveAs, 80, 20);
+        CheckControlInside("Outputs/ConvertEpub", _btnConvertEpub, 80, 20);
         CheckControlInside("Outputs/OpenFolder", _btnOpenFolder, 60, 20);
 
         int colSum = 0;
@@ -1908,6 +1911,15 @@ public sealed class MainForm : Form
         _btnSaveAs.Enabled = false;
         _btnSaveAs.Click += (_, _) => DownloadSelectedOutput();
 
+        _btnConvertEpub.Text = "Convert to EPUB";
+        _btnConvertEpub.AutoSize = true;
+        _btnConvertEpub.AutoSizeMode = AutoSizeMode.GrowAndShrink;
+        _btnConvertEpub.Padding = new Padding(6, 1, 6, 1);
+        _btnConvertEpub.Margin = new Padding(0, 1, 5, 1);
+        _btnConvertEpub.Enabled = true;
+        _btnConvertEpub.Click += async (_, _) => await ConvertSelectedOutputToEpubAsync();
+        _toolTip.SetToolTip(_btnConvertEpub, "Convert the selected .docx output to an .epub e-book (or pick an existing .docx from output/). Only runs when you click this button.");
+
         _btnOpenFile.Text = "Open File";
         _btnOpenFile.AutoSize = true;
         _btnOpenFile.AutoSizeMode = AutoSizeMode.GrowAndShrink;
@@ -1935,7 +1947,7 @@ public sealed class MainForm : Form
             OpenPath(outRoot);
         };
 
-        bar.Controls.AddRange(new Control[] { _btnSaveAs, _btnOpenFile, _btnOpenFolder, btnClearOut, btnAllOutputs });
+        bar.Controls.AddRange(new Control[] { _btnSaveAs, _btnConvertEpub, _btnOpenFile, _btnOpenFolder, btnClearOut, btnAllOutputs });
 
         _lvOutputs.Dock = DockStyle.Fill;
         _lvOutputs.View = View.Details;
@@ -3215,6 +3227,7 @@ public sealed class MainForm : Form
         {
             "docx" => "DOCX Manuscript",
             "partial_docx" => "Partial Manuscript (DOCX)",
+            "epub" => "EPUB E-Book",
             "snapshot" => "Resume Snapshot (JSON)",
             "review_yaml" => "Review Trace (YAML)",
             "review_json" => "Review Trace (JSON)",
@@ -3260,7 +3273,9 @@ public sealed class MainForm : Form
             InitialDirectory = Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory),
             Filter = ext.Equals(".docx", StringComparison.OrdinalIgnoreCase)
                 ? "Word Document (*.docx)|*.docx|All Files (*.*)|*.*"
-                : $"File (*{ext})|*{ext}|All Files (*.*)|*.*"
+                : ext.Equals(".epub", StringComparison.OrdinalIgnoreCase)
+                    ? "EPUB E-Book (*.epub)|*.epub|All Files (*.*)|*.*"
+                    : $"File (*{ext})|*{ext}|All Files (*.*)|*.*"
         };
 
         if (dlg.ShowDialog(this) == DialogResult.OK)
@@ -3275,6 +3290,76 @@ public sealed class MainForm : Form
                 AppendLog("ERROR", $"Save failed: {ex.Message}");
                 MessageBox.Show($"Could not save file:\n{ex.Message}", "Save Error", MessageBoxButtons.OK, MessageBoxIcon.Error);
             }
+        }
+    }
+
+    private async Task ConvertSelectedOutputToEpubAsync()
+    {
+        if (_convertingEpub || IsDisposed) return;
+
+        string? docxPath = null;
+        string? selectedPath = _lvOutputs.SelectedItems.Count > 0 ? _lvOutputs.SelectedItems[0].Tag as string : null;
+        if (!string.IsNullOrWhiteSpace(selectedPath)
+            && File.Exists(selectedPath)
+            && Path.GetExtension(selectedPath).Equals(".docx", StringComparison.OrdinalIgnoreCase))
+        {
+            docxPath = selectedPath;
+        }
+        else
+        {
+            var initialDir = !string.IsNullOrWhiteSpace(selectedPath) && File.Exists(selectedPath)
+                ? Path.GetDirectoryName(selectedPath)
+                : Path.Combine(_bridge.RepoRoot, "output");
+            if (string.IsNullOrWhiteSpace(initialDir) || !Directory.Exists(initialDir))
+                initialDir = Path.Combine(_bridge.RepoRoot, "output");
+            Directory.CreateDirectory(initialDir);
+
+            using var dlg = new OpenFileDialog
+            {
+                Title = "Select Output DOCX to Convert to EPUB",
+                InitialDirectory = initialDir,
+                Filter = "Word Documents (*.docx)|*.docx|All Files (*.*)|*.*",
+                CheckFileExists = true,
+            };
+            if (dlg.ShowDialog(this) != DialogResult.OK)
+                return;
+            docxPath = dlg.FileName;
+        }
+
+        _convertingEpub = true;
+        UpdateOutputButtons();
+        AppendLog("INFO", $"Converting to EPUB: {Path.GetFileName(docxPath)}...");
+
+        try
+        {
+            var res = await _bridge.ConvertDocxToEpubAsync(docxPath);
+            if (IsDisposed) return;
+
+            if (!string.IsNullOrWhiteSpace(res.EpubPath) && File.Exists(res.EpubPath))
+            {
+                AddOrUpdateOutputItem("epub", res.EpubPath);
+                AppendLog("SUCCESS", $"Converted to EPUB ({res.Chapters} ch, {res.Paragraphs} para): {res.EpubPath}");
+            }
+            else
+            {
+                AppendLog("WARNING", "EPUB conversion finished, but output file was not found.");
+            }
+        }
+        catch (Exception ex)
+        {
+            if (IsDisposed) return;
+            AppendLog("ERROR", $"EPUB conversion failed: {ex.Message}");
+            MessageBox.Show(
+                $"Could not convert DOCX to EPUB:\n{docxPath}\n\n{ex.Message}",
+                "EPUB Conversion Failed",
+                MessageBoxButtons.OK,
+                MessageBoxIcon.Error
+            );
+        }
+        finally
+        {
+            _convertingEpub = false;
+            if (!IsDisposed) UpdateOutputButtons();
         }
     }
 
@@ -3550,6 +3635,8 @@ public sealed class MainForm : Form
     {
         bool sel = _lvOutputs.SelectedItems.Count > 0;
         _btnSaveAs.Enabled = sel;
+        _btnConvertEpub.Enabled = !_convertingEpub;
+        _btnConvertEpub.Text = _convertingEpub ? "Converting..." : "Convert to EPUB";
         _btnOpenFile.Enabled = sel;
         _btnOpenFolder.Enabled = sel;
     }

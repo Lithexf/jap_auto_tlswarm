@@ -57,6 +57,15 @@ public sealed record SnapshotCreatedResult(
     string ProgressSummary
 );
 
+public sealed record EpubConvertResult(
+    string DocxPath,
+    string EpubPath,
+    string Title,
+    string Author,
+    int Chapters,
+    int Paragraphs
+);
+
 /// <summary>
 /// Clean subprocess bridge to the Python CLI via structured @@JLT@@ NDJSON events.
 /// </summary>
@@ -359,6 +368,60 @@ public sealed class PythonBridge : IDisposable
             var detail = !string.IsNullOrWhiteSpace(errorMsg)
                 ? errorMsg
                 : (!string.IsNullOrWhiteSpace(stderrText) ? stderrText.Trim() : $"Snapshot export exited with code {proc.ExitCode}");
+            throw new InvalidOperationException(detail);
+        }
+        return result;
+    }
+
+    public async Task<EpubConvertResult> ConvertDocxToEpubAsync(string docxPath, string? outPath = null)
+    {
+        EpubConvertResult? result = null;
+        string? errorMsg = null;
+        var args = new List<string> { "-u", TranslateScript, "--json-events", "to-epub", docxPath };
+        if (!string.IsNullOrWhiteSpace(outPath))
+        {
+            args.Add("--out");
+            args.Add(outPath);
+        }
+
+        var psi = CreateStartInfo(args);
+        using var proc = new Process { StartInfo = psi };
+        proc.Start();
+        var stderrTask = proc.StandardError.ReadToEndAsync();
+
+        while (await proc.StandardOutput.ReadLineAsync() is { } line)
+        {
+            if (!line.StartsWith(EventPrefix, StringComparison.Ordinal)) continue;
+            try
+            {
+                using var doc = JsonDocument.Parse(line[EventPrefix.Length..]);
+                var root = doc.RootElement;
+                var evType = root.TryGetProperty("type", out var t) ? t.GetString() : null;
+                if (evType == "error" && root.TryGetProperty("msg", out var m))
+                {
+                    errorMsg = m.GetString();
+                }
+                else if (evType == "epub_converted")
+                {
+                    result = new EpubConvertResult(
+                        DocxPath: root.TryGetProperty("docx_path", out var dp) ? dp.GetString() ?? docxPath : docxPath,
+                        EpubPath: root.TryGetProperty("epub_path", out var ep) ? ep.GetString() ?? "" : "",
+                        Title: root.TryGetProperty("title", out var tt) ? tt.GetString() ?? "" : "",
+                        Author: root.TryGetProperty("author", out var au) ? au.GetString() ?? "" : "",
+                        Chapters: root.TryGetProperty("chapters", out var ch) ? ch.GetInt32() : 0,
+                        Paragraphs: root.TryGetProperty("paragraphs", out var pa) ? pa.GetInt32() : 0
+                    );
+                }
+            }
+            catch { }
+        }
+        var stderrText = await stderrTask;
+        await proc.WaitForExitAsync();
+        if (result == null || proc.ExitCode != 0 || !string.IsNullOrWhiteSpace(errorMsg))
+        {
+            var detail = !string.IsNullOrWhiteSpace(errorMsg)
+                ? errorMsg
+                : (!string.IsNullOrWhiteSpace(stderrText) ? stderrText.Trim() : $"EPUB conversion exited with code {proc.ExitCode}");
             throw new InvalidOperationException(detail);
         }
         return result;
