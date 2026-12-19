@@ -10,38 +10,42 @@ terms:
   kind: person
   status: approved
   confidence: 1.0
-  seen: 611
+  seen: 801
   verified_passes: 3
   gender: male
+  series: 無職転生
   notes: Clive Grimoire
-  locked: true
-- jp: ルーシー
-  en: Lucy
-  kind: person
-  status: approved
-  confidence: 1.0
-  seen: 535
-  verified_passes: 3
-  gender: female
-  notes: Lucy Greyrat
   locked: true
 - jp: クリス
   en: Chris
   kind: person
   status: approved
   confidence: 1.0
-  seen: 528
+  seen: 784
   verified_passes: 3
   gender: female
+  series: 無職転生
   notes: Christina Greyrat's nickname
+  locked: true
+- jp: ルーシー
+  en: Lucy
+  kind: person
+  status: approved
+  confidence: 1.0
+  seen: 725
+  verified_passes: 3
+  gender: female
+  series: 無職転生
+  notes: Lucy Greyrat
   locked: true
 - jp: アスラ
   en: Asura
   kind: place
   status: approved
   confidence: 1.0
-  seen: 430
+  seen: 597
   verified_passes: 3
+  series: 無職転生
   notes: Asura Kingdom
   locked: true
 - jp: ルーデウス
@@ -49,9 +53,10 @@ terms:
   kind: person
   status: approved
   confidence: 1.0
-  seen: 380
+  seen: 515
   verified_passes: 3
   gender: male
+  series: 無職転生
   notes: protagonist
   locked: true
 - jp: ララ
@@ -59,9 +64,10 @@ terms:
   kind: person
   status: approved
   confidence: 1.0
-  seen: 370
+  seen: 504
   verified_passes: 3
   gender: female
+  series: 無職転生
   notes: Rudeus & Roxy's eldest daughter (Lara Greyrat)
   locked: true
 - jp: ヴィオラ
@@ -69,9 +75,10 @@ terms:
   kind: person
   status: approved
   confidence: 1.0
-  seen: 250
+  seen: 367
   verified_passes: 3
   gender: female
+  series: 無職転生
   notes: Viola Yellowsnake
   locked: true
 - jp: アスラ王国
@@ -79,56 +86,62 @@ terms:
   kind: place
   status: approved
   confidence: 1.0
-  seen: 242
+  seen: 333
   verified_passes: 3
+  series: 無職転生
   notes: major human kingdom
-  locked: true
-- jp: アイシャ
-  en: Aisha
-  kind: person
-  status: approved
-  confidence: 1.0
-  seen: 202
-  verified_passes: 3
-  gender: female
-  notes: Lilia's daughter, Rudeus's half-sister
   locked: true
 - jp: ペルギウス
   en: Perugius
   kind: person
   status: approved
   confidence: 1.0
-  seen: 200
+  seen: 270
   verified_passes: 3
   gender: male
+  series: 無職転生
   notes: Armored Dragon King Perugius Dola
   locked: true
-- jp: 王立学校
-  en: Royal Academy
-  kind: place
+- jp: アイシャ
+  en: Aisha
+  kind: person
   status: approved
   confidence: 1.0
-  seen: 156
+  seen: 255
   verified_passes: 3
-  notes: Asura Royal Academy
+  gender: female
+  series: 無職転生
+  notes: Lilia's daughter, Rudeus's half-sister
   locked: true
 - jp: エドワード
   en: Edward
   kind: person
   status: approved
   confidence: 1.0
-  seen: 152
+  seen: 220
   verified_passes: 3
   gender: male
+  series: 無職転生
   notes: Prince Edward Anemoi Asura
+  locked: true
+- jp: 王立学校
+  en: Royal Academy
+  kind: place
+  status: approved
+  confidence: 1.0
+  seen: 214
+  verified_passes: 3
+  series: 無職転生
+  notes: Asura Royal Academy
   locked: true
 - jp: ミリス
   en: Millis
   kind: place
   status: approved
   confidence: 1.0
-  seen: 150
+  seen: 203
   verified_passes: 3
+  series: 無職転生
   notes: Millis Continent / Holy Country
   locked: true
 - jp: アルス
@@ -136,56 +149,62 @@ terms:
   kind: person
   status: approved
   confidence: 1.0
-  seen: 146
+  seen: 188
   verified_passes: 3
   gender: male
+  series: 無職転生
   notes: Rudeus & Eris's son (Ars Greyrat)
-  locked: true
-- jp: ラノア
-  en: Ranoa
-  kind: place
-  status: approved
-  confidence: 1.0
-  seen: 136
-  verified_passes: 3
-  notes: Kingdom of Ranoa
   locked: true
 - jp: アスラ王立学校
   en: Asura Royal Academy
   kind: place
   status: approved
   confidence: 1.0
-  seen: 130
+  seen: 176
   verified_passes: 3
+  series: 無職転生
   notes: royal school in Asura Kingdom
   locked: true
-- jp: アリエル
-  en: Ariel
-  kind: person
+- jp: ラノア
+  en: Ranoa
+  kind: place
   status: approved
   confidence: 1.0
-  seen: 112
+  seen: 174
   verified_passes: 3
-  gender: female
-  notes: Ariel Anemoi Asura
+  series: 無職転生
+  notes: Kingdom of Ranoa
   locked: true
 - jp: エリザベート
   en: Elizabeth
   kind: person
   status: approved
   confidence: 1.0
-  seen: 112
+  seen: 160
   verified_passes: 3
   gender: female
+  series: 無職転生
   notes: Elizabeth Topcoat
+  locked: true
+- jp: アリエル
+  en: Ariel
+  kind: person
+  status: approved
+  confidence: 1.0
+  seen: 158
+  verified_passes: 3
+  gender: female
+  series: 無職転生
+  notes: Ariel Anemoi Asura
   locked: true
 - jp: グレイラット
   en: Greyrat
   kind: person
   status: approved
   confidence: 1.0
-  seen: 108
+  seen: 144
   verified_passes: 3
+  series: 無職転生
   notes: family surname
   locked: true
 - jp: ラノア魔法大学
@@ -193,8 +212,9 @@ terms:
   kind: place
   status: approved
   confidence: 1.0
-  seen: 106
+  seen: 134
   verified_passes: 3
+  series: 無職転生
   notes: magic university
   locked: true
 - jp: エリス
@@ -202,19 +222,32 @@ terms:
   kind: person
   status: approved
   confidence: 1.0
-  seen: 94
+  seen: 133
   verified_passes: 3
   gender: female
+  series: 無職転生
   notes: Rudeus's third wife
+  locked: true
+- jp: ロキシー
+  en: Roxy
+  kind: person
+  status: approved
+  confidence: 1.0
+  seen: 118
+  verified_passes: 3
+  gender: female
+  series: 無職転生
+  notes: Rudeus's second wife & magic mentor
   locked: true
 - jp: レオ
   en: Leo
   kind: creature
   status: approved
   confidence: 1.0
-  seen: 86
+  seen: 116
   verified_passes: 3
   gender: male
+  series: 無職転生
   notes: Sacred Beast, Greyrat family guardian dog
   locked: true
 - jp: ナナホシ
@@ -222,29 +255,21 @@ terms:
   kind: person
   status: approved
   confidence: 1.0
-  seen: 85
+  seen: 111
   verified_passes: 3
   gender: female
+  series: 無職転生
   notes: Shizuka Nanahoshi, Japanese summonee
-  locked: true
-- jp: ロキシー
-  en: Roxy
-  kind: person
-  status: approved
-  confidence: 1.0
-  seen: 84
-  verified_passes: 3
-  gender: female
-  notes: Rudeus's second wife & magic mentor
   locked: true
 - jp: シルフィ
   en: Sylphie
   kind: person
   status: approved
   confidence: 1.0
-  seen: 80
+  seen: 110
   verified_passes: 3
   gender: female
+  series: 無職転生
   notes: Sylphiette's nickname
   locked: true
 - jp: ミリス教
@@ -252,38 +277,42 @@ terms:
   kind: organization
   status: approved
   confidence: 1.0
-  seen: 72
+  seen: 97
   verified_passes: 3
+  series: 無職転生
   notes: Millis religion
-  locked: true
-- jp: ジーク
-  en: Sieg
-  kind: person
-  status: approved
-  confidence: 1.0
-  seen: 70
-  verified_passes: 3
-  gender: male
-  notes: Sieghart Saladin Greyrat, Rudeus & Sylphie's son
   locked: true
 - jp: ザノバ
   en: Zanoba
   kind: person
   status: approved
   confidence: 1.0
-  seen: 68
+  seen: 94
   verified_passes: 3
   gender: male
+  series: 無職転生
   notes: Zanoba Shirone, Rudeus's friend
+  locked: true
+- jp: ジーク
+  en: Sieg
+  kind: person
+  status: approved
+  confidence: 1.0
+  seen: 91
+  verified_passes: 3
+  gender: male
+  series: 無職転生
+  notes: Sieghart Saladin Greyrat, Rudeus & Sylphie's son
   locked: true
 - jp: シルヴァリル
   en: Sylvaril
   kind: person
   status: approved
   confidence: 1.0
-  seen: 64
+  seen: 85
   verified_passes: 3
   gender: female
+  series: 無職転生
   notes: Perugius's familiar, Sylvaril of the Void
   locked: true
 - jp: 赤ママ
@@ -291,9 +320,10 @@ terms:
   kind: title
   status: approved
   confidence: 1.0
-  seen: 64
+  seen: 78
   verified_passes: 3
   gender: female
+  series: 無職転生
   notes: Nickname for a character, likely a mother figure.
   locked: true
 - jp: オルステッド
@@ -301,9 +331,10 @@ terms:
   kind: person
   status: approved
   confidence: 1.0
-  seen: 62
+  seen: 76
   verified_passes: 3
   gender: male
+  series: 無職転生
   notes: Dragon God
   locked: true
   alternates:
@@ -313,9 +344,10 @@ terms:
   kind: person
   status: approved
   confidence: 1.0
-  seen: 56
+  seen: 68
   verified_passes: 3
   gender: female
+  series: 無職転生
   notes: Elinalise Dragonroad, Sylphie's grandmother, Cliff's wife
   locked: true
 - jp: グレイラット家
@@ -323,8 +355,9 @@ terms:
   kind: organization
   status: approved
   confidence: 1.0
-  seen: 54
+  seen: 68
   verified_passes: 3
+  series: 無職転生
   notes: noble house
   locked: true
 - jp: クリフ
@@ -332,37 +365,41 @@ terms:
   kind: person
   status: approved
   confidence: 1.0
-  seen: 52
+  seen: 67
   verified_passes: 3
   gender: male
+  series: 無職転生
   notes: Cliff Grimoire
-  locked: true
-- jp: 青ママ
-  en: Blue Mama
-  kind: person
-  status: approved
-  confidence: 1.0
-  seen: 48
-  verified_passes: 3
-  gender: female
-  notes: children's nickname for Roxy
   locked: true
 - jp: イエロースネーク
   en: Yellowsnake
   kind: organization
   status: approved
   confidence: 1.0
-  seen: 46
+  seen: 61
   verified_passes: 3
+  series: 無職転生
   notes: House Yellowsnake
+  locked: true
+- jp: 青ママ
+  en: Blue Mama
+  kind: person
+  status: approved
+  confidence: 1.0
+  seen: 60
+  verified_passes: 3
+  gender: female
+  series: 無職転生
+  notes: children's nickname for Roxy
   locked: true
 - jp: トップコート
   en: Topcoat
   kind: organization
   status: approved
   confidence: 1.0
-  seen: 44
+  seen: 58
   verified_passes: 3
+  series: 無職転生
   notes: House Topcoat
   locked: true
 - jp: ルーク
@@ -370,49 +407,54 @@ terms:
   kind: person
   status: approved
   confidence: 1.0
-  seen: 44
+  seen: 58
   verified_passes: 3
   gender: male
+  series: 無職転生
   notes: Luke Notos Greyrat, Ariel's knight
-  locked: true
-- jp: ヒトガミ
-  en: Man-God
-  kind: person
-  status: approved
-  confidence: 1.0
-  seen: 42
-  verified_passes: 3
-  gender: male
-  notes: enigmatic entity in dreams
-  locked: true
-- jp: リリ
-  en: Lily
-  kind: person
-  status: approved
-  confidence: 1.0
-  seen: 42
-  verified_passes: 3
-  gender: female
-  notes: Rudeus & Roxy's second daughter (Lily Greyrat)
   locked: true
 - jp: 白ママ
   en: White Mama
   kind: person
   status: approved
   confidence: 1.0
-  seen: 40
+  seen: 58
   verified_passes: 3
   gender: female
+  series: 無職転生
   notes: Greyrat children's nickname for Sylphiette (referring to her white hair)
+  locked: true
+- jp: リリ
+  en: Lily
+  kind: person
+  status: approved
+  confidence: 1.0
+  seen: 55
+  verified_passes: 3
+  gender: female
+  series: 無職転生
+  notes: Rudeus & Roxy's second daughter (Lily Greyrat)
+  locked: true
+- jp: ヒトガミ
+  en: Man-God
+  kind: person
+  status: approved
+  confidence: 1.0
+  seen: 53
+  verified_passes: 3
+  gender: male
+  series: 無職転生
+  notes: enigmatic entity in dreams
   locked: true
 - jp: カーター
   en: Carter
   kind: person
   status: approved
   confidence: 1.0
-  seen: 38
+  seen: 49
   verified_passes: 3
   gender: male
+  series: 無職転生
   notes: Carter Yellowsnake
   locked: true
 - jp: ルーシーの憂鬱
@@ -420,8 +462,9 @@ terms:
   kind: title
   status: approved
   confidence: 1.0
-  seen: 38
+  seen: 45
   verified_passes: 3
+  series: 無職転生
   notes: Redundancy Vol. 4 chapter focusing on Lucy Greyrat's marriage to Clive Grimoire
   locked: true
 - jp: イエロースネーク家
@@ -429,8 +472,9 @@ terms:
   kind: organization
   status: approved
   confidence: 1.0
-  seen: 34
+  seen: 43
   verified_passes: 3
+  series: 無職転生
   notes: high noble house managing Asura's treasury
   locked: true
 - jp: トップコート家
@@ -438,8 +482,9 @@ terms:
   kind: organization
   status: approved
   confidence: 1.0
-  seen: 34
+  seen: 43
   verified_passes: 3
+  series: 無職転生
   notes: Asura noble house
   locked: true
 - jp: ナナホシのグルメ
@@ -447,8 +492,9 @@ terms:
   kind: title
   status: approved
   confidence: 1.0
-  seen: 33
+  seen: 39
   verified_passes: 3
+  series: 無職転生
   notes: Redundancy Vol. 4 chapter told from Nanahoshi's perspective on Chaos Breaker
   locked: true
 - jp: 紅茶
@@ -456,27 +502,19 @@ terms:
   kind: item
   status: approved
   confidence: 1.0
-  seen: 32
+  seen: 39
   verified_passes: 3
+  series: 無職転生
   notes: beverage (NOT green tea)
-  locked: true
-- jp: ルロイ
-  en: Leroy
-  kind: person
-  status: approved
-  confidence: 1.0
-  seen: 30
-  verified_passes: 3
-  gender: male
-  notes: Leroy Greyrat, Ars & Aisha's son
   locked: true
 - jp: 獣族
   en: beastfolk
   kind: creature
   status: approved
   confidence: 1.0
-  seen: 30
+  seen: 35
   verified_passes: 3
+  series: 無職転生
   notes: A race or group of creatures
   locked: true
   alternates:
@@ -486,26 +524,41 @@ terms:
   kind: item
   status: approved
   confidence: 1.0
-  seen: 28
+  seen: 34
   verified_passes: 3
+  series: 無職転生
   notes: breaded pork cutlet sandwich
   locked: true
-- jp: ケイオスブレイカー
-  en: Chaos Breaker
-  kind: place
+- jp: ルロイ
+  en: Leroy
+  kind: person
   status: approved
   confidence: 1.0
-  seen: 28
+  seen: 34
   verified_passes: 3
-  notes: Perugius's floating fortress
+  gender: male
+  series: 無職転生
+  notes: Leroy Greyrat, Ars & Aisha's son
+  locked: true
+- jp: ルーデウス・グレイラット
+  en: Rudeus Greyrat
+  kind: person
+  status: approved
+  confidence: 1.0
+  seen: 34
+  verified_passes: 3
+  gender: male
+  series: 無職転生
+  notes: protagonist
   locked: true
 - jp: ミリス神聖国
   en: Holy Country of Millis
   kind: place
   status: approved
   confidence: 1.0
-  seen: 28
+  seen: 33
   verified_passes: 3
+  series: 無職転生
   notes: holy nation
   locked: true
 - jp: リーリャ
@@ -513,9 +566,10 @@ terms:
   kind: person
   status: approved
   confidence: 1.0
-  seen: 28
+  seen: 33
   verified_passes: 3
   gender: female
+  series: 無職転生
   notes: Greyrat maid / Aisha's mother
   locked: true
 - jp: ルーシー・グレイラット
@@ -523,28 +577,40 @@ terms:
   kind: person
   status: approved
   confidence: 1.0
-  seen: 28
+  seen: 33
   verified_passes: 3
   gender: female
+  series: 無職転生
   notes: Rudeus & Sylphie's eldest daughter
   locked: true
-- jp: ルーデウス・グレイラット
-  en: Rudeus Greyrat
-  kind: person
+- jp: ケイオスブレイカー
+  en: Chaos Breaker
+  kind: place
   status: approved
   confidence: 1.0
-  seen: 28
+  seen: 32
   verified_passes: 3
-  gender: male
-  notes: protagonist
+  series: 無職転生
+  notes: Perugius's floating fortress
+  locked: true
+- jp: 魔力
+  en: mana
+  kind: term
+  status: approved
+  confidence: 1.0
+  seen: 31
+  verified_passes: 3
+  series: 無職転生
+  notes: magical energy used to cast spells and fuel magic items
   locked: true
 - jp: ラプラス戦役
   en: Laplace War
   kind: term
   status: approved
   confidence: 1.0
-  seen: 26
+  seen: 30
   verified_passes: 3
+  series: 無職転生
   notes: historical war
   locked: true
 - jp: 七星静香
@@ -552,9 +618,10 @@ terms:
   kind: person
   status: approved
   confidence: 1.0
-  seen: 26
+  seen: 30
   verified_passes: 3
   gender: female
+  series: 無職転生
   notes: Protagonist's full name
   locked: true
 - jp: 水聖級
@@ -562,8 +629,9 @@ terms:
   kind: skill
   status: approved
   confidence: 1.0
-  seen: 26
+  seen: 29
   verified_passes: 3
+  series: 無職転生
   notes: magic tier
   locked: true
 - jp: アスラ王国王立学校
@@ -571,8 +639,9 @@ terms:
   kind: place
   status: approved
   confidence: 1.0
-  seen: 24
+  seen: 28
   verified_passes: 3
+  series: 無職転生
   notes: royal school in Asura Kingdom
   locked: true
 - jp: アリエル・アネモイ・アスラ
@@ -580,28 +649,20 @@ terms:
   kind: person
   status: approved
   confidence: 1.0
-  seen: 24
+  seen: 28
   verified_passes: 3
   gender: female
+  series: 無職転生
   notes: Queen/King of the Asura Kingdom
-  locked: true
-- jp: クライブ・グリモル
-  en: Clive Grimoire
-  kind: person
-  status: approved
-  confidence: 1.0
-  seen: 24
-  verified_passes: 3
-  gender: male
-  notes: Cliff & Elinalise's son
   locked: true
 - jp: フィットア
   en: Fittoa
   kind: place
   status: approved
   confidence: 1.0
-  seen: 24
+  seen: 28
   verified_passes: 3
+  series: 無職転生
   notes: Fittoa Region
   locked: true
 - jp: フィットア領
@@ -609,8 +670,9 @@ terms:
   kind: place
   status: approved
   confidence: 1.0
-  seen: 24
+  seen: 28
   verified_passes: 3
+  series: 無職転生
   notes: region in Asura Kingdom
   locked: true
 - jp: ミグルド
@@ -618,8 +680,9 @@ terms:
   kind: creature
   status: approved
   confidence: 1.0
-  seen: 24
+  seen: 28
   verified_passes: 3
+  series: 無職転生
   notes: Migurd race
   locked: true
 - jp: ミグルド族
@@ -627,38 +690,53 @@ terms:
   kind: creature
   status: approved
   confidence: 1.0
-  seen: 24
+  seen: 28
   verified_passes: 3
+  series: 無職転生
   notes: Roxy's demon race
+  locked: true
+- jp: 魔族
+  en: demonic races
+  kind: creature
+  status: approved
+  confidence: 1.0
+  seen: 28
+  verified_passes: 3
+  series: 無職転生
+  notes: demon races
+  locked: true
+- jp: クライブ・グリモル
+  en: Clive Grimoire
+  kind: person
+  status: approved
+  confidence: 1.0
+  seen: 27
+  verified_passes: 3
+  gender: male
+  series: 無職転生
+  notes: Cliff & Elinalise's son
   locked: true
 - jp: 治癒魔術
   en: Healing magic
   kind: skill
   status: approved
   confidence: 1.0
-  seen: 24
+  seen: 27
   verified_passes: 3
+  series: 無職転生
   notes: magic school
   locked: true
   alternates:
   - healing magic
-- jp: 魔族
-  en: demonic races
-  kind: creature
-  status: approved
-  confidence: 1.0
-  seen: 24
-  verified_passes: 3
-  notes: demon races
-  locked: true
 - jp: エドワード・アネモイ・アスラ
   en: Edward Anemoi Asura
   kind: person
   status: approved
   confidence: 1.0
-  seen: 22
+  seen: 25
   verified_passes: 3
   gender: male
+  series: 無職転生
   notes: Prince of Asura, Ariel's son
   locked: true
 - jp: エリザベート・トップコート
@@ -666,9 +744,10 @@ terms:
   kind: person
   status: approved
   confidence: 1.0
-  seen: 22
+  seen: 25
   verified_passes: 3
   gender: female
+  series: 無職転生
   notes: noble academy student
   locked: true
 - jp: カーター・イエロースネーク
@@ -676,9 +755,10 @@ terms:
   kind: person
   status: approved
   confidence: 1.0
-  seen: 22
+  seen: 25
   verified_passes: 3
   gender: male
+  series: 無職転生
   notes: head of House Yellowsnake
   locked: true
 - jp: クリスティーナ・グレイラット
@@ -686,19 +766,42 @@ terms:
   kind: person
   status: approved
   confidence: 1.0
-  seen: 22
+  seen: 25
   verified_passes: 3
   gender: female
+  series: 無職転生
   notes: Rudeus & Eris's youngest daughter
+  locked: true
+- jp: シャリーア
+  en: Sharia
+  kind: place
+  status: approved
+  confidence: 1.0
+  seen: 25
+  verified_passes: 3
+  series: 無職転生
+  notes: Magic City of Sharia (short form)
+  locked: true
+- jp: ラプラス
+  en: Laplace
+  kind: person
+  status: approved
+  confidence: 1.0
+  seen: 25
+  verified_passes: 3
+  gender: male
+  series: 無職転生
+  notes: legendary Demon God (also divided into Demon God Laplace and Technique God Laplace)
   locked: true
 - jp: ルディ
   en: Rudy
   kind: person
   status: approved
   confidence: 1.0
-  seen: 22
+  seen: 25
   verified_passes: 3
   gender: male
+  series: 無職転生
   notes: Rudeus's nickname
   locked: true
 - jp: ヴィオラ・イエロースネーク
@@ -706,18 +809,50 @@ terms:
   kind: person
   status: approved
   confidence: 1.0
-  seen: 22
+  seen: 25
   verified_passes: 3
   gender: female
+  series: 無職転生
   notes: valedictorian, Edward's fiancée
+  locked: true
+- jp: 人族
+  en: human race
+  kind: creature
+  status: approved
+  confidence: 1.0
+  seen: 25
+  verified_passes: 3
+  series: 無職転生
+  notes: humans (also rendered humans)
+  locked: true
+- jp: 長耳族
+  en: Elves
+  kind: creature
+  status: approved
+  confidence: 1.0
+  seen: 25
+  verified_passes: 3
+  series: 無職転生
+  notes: elf race
+  locked: true
+- jp: 魔導鎧
+  en: Magic Armor
+  kind: item
+  status: approved
+  confidence: 1.0
+  seen: 25
+  verified_passes: 3
+  series: 無職転生
+  notes: Rudeus's mana-powered armor
   locked: true
 - jp: 水王級
   en: Water King-tier
   kind: skill
   status: approved
   confidence: 1.0
-  seen: 22
+  seen: 24
   verified_passes: 3
+  series: 無職転生
   notes: magic tier
   locked: true
 - jp: 水聖級魔術
@@ -725,45 +860,20 @@ terms:
   kind: skill
   status: approved
   confidence: 1.0
-  seen: 22
+  seen: 24
   verified_passes: 3
+  series: 無職転生
   notes: magic tier
-  locked: true
-- jp: 長耳族
-  en: Elves
-  kind: creature
-  status: approved
-  confidence: 1.0
-  seen: 22
-  verified_passes: 3
-  notes: elf race
-  locked: true
-- jp: 魔力
-  en: mana
-  kind: term
-  status: approved
-  confidence: 1.0
-  seen: 22
-  verified_passes: 3
-  notes: magical energy used to cast spells and fuel magic items
-  locked: true
-- jp: 魔導鎧
-  en: Magic Armor
-  kind: item
-  status: approved
-  confidence: 1.0
-  seen: 22
-  verified_passes: 3
-  notes: Rudeus's mana-powered armor
   locked: true
 - jp: クリフ・グリモル
   en: Cliff Grimoire
   kind: person
   status: approved
   confidence: 1.0
-  seen: 20
+  seen: 22
   verified_passes: 3
   gender: male
+  series: 無職転生
   notes: Rudeus's friend, Elinalise's husband
   locked: true
 - jp: グレートテンタクル
@@ -771,8 +881,9 @@ terms:
   kind: creature
   status: approved
   confidence: 1.0
-  seen: 20
+  seen: 22
   verified_passes: 3
+  series: 無職転生
   notes: monster
   locked: true
 - jp: 占命魔術
@@ -780,29 +891,22 @@ terms:
   kind: skill
   status: approved
   confidence: 1.0
-  seen: 20
+  seen: 22
   verified_passes: 3
+  series: 無職転生
   notes: fate/prophecy magic
   locked: true
   alternates:
   - divination magic
-- jp: シャリーア
-  en: Sharia
-  kind: place
-  status: approved
-  confidence: 1.0
-  seen: 18
-  verified_passes: 3
-  notes: Magic City of Sharia (short form)
-  locked: true
 - jp: シルフィエット
   en: Sylphiette
   kind: person
   status: approved
   confidence: 1.0
-  seen: 18
+  seen: 19
   verified_passes: 3
   gender: female
+  series: 無職転生
   notes: Rudeus's first wife
   locked: true
 - jp: スペルド
@@ -810,8 +914,9 @@ terms:
   kind: creature
   status: approved
   confidence: 1.0
-  seen: 18
+  seen: 19
   verified_passes: 3
+  series: 無職転生
   notes: Superd race
   locked: true
 - jp: スペルド族
@@ -819,8 +924,9 @@ terms:
   kind: creature
   status: approved
   confidence: 1.0
-  seen: 18
+  seen: 19
   verified_passes: 3
+  series: 無職転生
   notes: demon warrior race
   locked: true
 - jp: ゼニス
@@ -828,9 +934,10 @@ terms:
   kind: person
   status: approved
   confidence: 1.0
-  seen: 18
+  seen: 19
   verified_passes: 3
   gender: female
+  series: 無職転生
   notes: Rudeus's mother
   locked: true
 - jp: ノルン
@@ -838,37 +945,20 @@ terms:
   kind: person
   status: approved
   confidence: 1.0
-  seen: 18
+  seen: 19
   verified_passes: 3
   gender: female
+  series: 無職転生
   notes: Zenith's daughter, Rudeus's sister
-  locked: true
-- jp: ラプラス
-  en: Laplace
-  kind: person
-  status: approved
-  confidence: 1.0
-  seen: 18
-  verified_passes: 3
-  gender: male
-  notes: legendary Demon God (also divided into Demon God Laplace and Technique God Laplace)
-  locked: true
-- jp: 人族
-  en: human race
-  kind: creature
-  status: approved
-  confidence: 1.0
-  seen: 18
-  verified_passes: 3
-  notes: humans (also rendered humans)
   locked: true
 - jp: 北神流
   en: North God Style
   kind: skill
   status: approved
   confidence: 1.0
-  seen: 18
+  seen: 19
   verified_passes: 3
+  series: 無職転生
   notes: unorthodox sword school
   locked: true
 - jp: 攻撃魔術
@@ -876,8 +966,9 @@ terms:
   kind: skill
   status: approved
   confidence: 1.0
-  seen: 18
+  seen: 19
   verified_passes: 3
+  series: 無職転生
   notes: magic category
   locked: true
 - jp: ウォーターボール
@@ -1086,6 +1177,46 @@ terms:
   gender: female
   notes: Counter Arrow archer who adventured with Rudeus in the northern territories
   locked: true
+- jp: 北神
+  en: North God
+  kind: title
+  status: approved
+  confidence: 1.0
+  seen: 13
+  verified_passes: 3
+  series: 無職転生
+  notes: God-tier supreme master of the North God Style (e.g., Kalman II/III)
+  locked: true
+- jp: 水聖
+  en: Water Saint
+  kind: title
+  status: approved
+  confidence: 1.0
+  seen: 13
+  verified_passes: 3
+  series: 無職転生
+  notes: Saint-tier rank in the Water God Style
+  locked: true
+- jp: 結界魔術
+  en: barrier magic
+  kind: skill
+  status: approved
+  confidence: 1.0
+  seen: 13
+  verified_passes: 3
+  series: 無職転生
+  notes: defensive ward and barrier magic school
+  locked: true
+- jp: 魔法都市シャリーア
+  en: Magic City of Sharia
+  kind: place
+  status: approved
+  confidence: 1.0
+  seen: 13
+  verified_passes: 3
+  series: 無職転生
+  notes: capital city of Ranoa and location of the Greyrat family residence
+  locked: true
 - jp: ひたぎ
   en: Hitagi
   kind: person
@@ -1174,50 +1305,15 @@ terms:
   gender: male
   notes: protagonist's family name (read Araragi)
   locked: true
-- jp: 北神
-  en: North God
-  kind: title
-  status: approved
-  confidence: 1.0
-  seen: 10
-  verified_passes: 3
-  notes: God-tier supreme master of the North God Style (e.g., Kalman II/III)
-  locked: true
-- jp: 水聖
-  en: Water Saint
-  kind: title
-  status: approved
-  confidence: 1.0
-  seen: 10
-  verified_passes: 3
-  notes: Saint-tier rank in the Water God Style
-  locked: true
-- jp: 結界魔術
-  en: barrier magic
-  kind: skill
-  status: approved
-  confidence: 1.0
-  seen: 10
-  verified_passes: 3
-  notes: defensive ward and barrier magic school
-  locked: true
-- jp: 魔法都市シャリーア
-  en: Magic City of Sharia
-  kind: place
-  status: approved
-  confidence: 1.0
-  seen: 10
-  verified_passes: 3
-  notes: capital city of Ranoa and location of the Greyrat family residence
-  locked: true
 - jp: フィリップ
   en: Philip
   kind: person
   status: approved
   confidence: 1.0
-  seen: 8
+  seen: 10
   verified_passes: 3
   gender: male
+  series: 無職転生
   notes: Philip Boreas Greyrat (given name)
   locked: true
 - jp: ララ・グレイラット
@@ -1225,9 +1321,10 @@ terms:
   kind: person
   status: approved
   confidence: 1.0
-  seen: 8
+  seen: 10
   verified_passes: 3
   gender: female
+  series: 無職転生
   notes: Rudeus & Roxy's eldest daughter; Migurd-blooded savior prophesied by the Sacred Beast
   locked: true
 - jp: ルイジェルド
@@ -1235,9 +1332,10 @@ terms:
   kind: person
   status: approved
   confidence: 1.0
-  seen: 8
+  seen: 10
   verified_passes: 3
   gender: male
+  series: 無職転生
   notes: Ruijerd Superdia (given name)
   locked: true
 - jp: 予見眼
@@ -1245,8 +1343,9 @@ terms:
   kind: skill
   status: approved
   confidence: 1.0
-  seen: 8
+  seen: 10
   verified_passes: 3
+  series: 無職転生
   notes: Rudeus's right Demon Eye allowing him to see a few seconds into the future
   locked: true
 - jp: 水王
@@ -1254,8 +1353,9 @@ terms:
   kind: title
   status: approved
   confidence: 1.0
-  seen: 8
+  seen: 10
   verified_passes: 3
+  series: 無職転生
   notes: King-tier rank in the Water God Style
   locked: true
 - jp: 無詠唱
@@ -1263,8 +1363,9 @@ terms:
   kind: skill
   status: approved
   confidence: 1.0
-  seen: 8
+  seen: 10
   verified_passes: 3
+  series: 無職転生
   notes: short form for voiceless incantation
   locked: true
 - jp: 無詠唱魔術
@@ -1272,8 +1373,9 @@ terms:
   kind: skill
   status: approved
   confidence: 1.0
-  seen: 8
+  seen: 10
   verified_passes: 3
+  series: 無職転生
   notes: casting spells without spoken chants (mastered by Rudeus and Sylphiette)
   locked: true
 - jp: 聖級魔術
@@ -1281,8 +1383,9 @@ terms:
   kind: skill
   status: approved
   confidence: 1.0
-  seen: 8
+  seen: 10
   verified_passes: 3
+  series: 無職転生
   notes: 4th magic tier
   locked: true
 - jp: 魔大陸
@@ -1290,8 +1393,9 @@ terms:
   kind: place
   status: approved
   confidence: 1.0
-  seen: 8
+  seen: 10
   verified_passes: 3
+  series: 無職転生
   notes: harsh continent inhabited primarily by demonic races
   locked: true
 - jp: 龍神
@@ -1299,8 +1403,9 @@ terms:
   kind: title
   status: approved
   confidence: 1.0
-  seen: 8
+  seen: 10
   verified_passes: 3
+  series: 無職転生
   notes: supreme title of the Dragon Folk and First/Second of the Seven Great Powers (Orsted)
   locked: true
 - jp: 最後の巣立ち
@@ -1308,8 +1413,9 @@ terms:
   kind: title
   status: approved
   confidence: 1.0
-  seen: 7
+  seen: 9
   verified_passes: 3
+  series: 無職転生
   notes: Redundancy Vol. 4 final chapter depicting the Greyrat children's independence
   locked: true
 - jp: ザノバ・シーローン
@@ -1317,9 +1423,10 @@ terms:
   kind: person
   status: approved
   confidence: 1.0
-  seen: 6
+  seen: 7
   verified_passes: 3
   gender: male
+  series: 無職転生
   notes: Third Prince of the Shirone Kingdom, Blessed Child of Superhuman Strength, and Rudeus's disciple/friend
   locked: true
 - jp: ジュリ
@@ -1327,9 +1434,10 @@ terms:
   kind: person
   status: approved
   confidence: 1.0
-  seen: 6
+  seen: 7
   verified_passes: 3
   gender: female
+  series: 無職転生
   notes: Juliette's nickname
   locked: true
 - jp: フィリップ・ボレアス・グレイラット
@@ -1337,9 +1445,10 @@ terms:
   kind: person
   status: approved
   confidence: 1.0
-  seen: 6
+  seen: 7
   verified_passes: 3
   gender: male
+  series: 無職転生
   notes: Eris's father and mayor of Roa
   locked: true
 - jp: リニア
@@ -1347,9 +1456,10 @@ terms:
   kind: person
   status: approved
   confidence: 1.0
-  seen: 6
+  seen: 7
   verified_passes: 3
   gender: female
+  series: 無職転生
   notes: Linia Dedoldia; Doldia beastfolk girl and Rudeus's subordinate at Ranoa University of Magic
   locked: true
 - jp: ルーク・ノトス・グレイラット
@@ -1357,9 +1467,10 @@ terms:
   kind: person
   status: approved
   confidence: 1.0
-  seen: 6
+  seen: 7
   verified_passes: 3
   gender: male
+  series: 無職転生
   notes: Ariel's personal knight and Rudeus's cousin
   locked: true
 - jp: ロキシー・ミグルディア
@@ -1367,9 +1478,10 @@ terms:
   kind: person
   status: approved
   confidence: 1.0
-  seen: 6
+  seen: 7
   verified_passes: 3
   gender: female
+  series: 無職転生
   notes: Rudeus's second wife and childhood magic mentor; Water King-tier magician
   locked: true
 - jp: 七大列強
@@ -1377,8 +1489,9 @@ terms:
   kind: organization
   status: approved
   confidence: 1.0
-  seen: 6
+  seen: 7
   verified_passes: 3
+  series: 無職転生
   notes: the seven strongest entities in the Six-Faced World ranked on stone monuments
   locked: true
 - jp: 守護魔獣
@@ -1386,8 +1499,9 @@ terms:
   kind: creature
   status: approved
   confidence: 1.0
-  seen: 6
+  seen: 7
   verified_passes: 3
+  series: 無職転生
   notes: divine guardian beast (such as Leo)
   locked: true
 - jp: 甲龍王
@@ -1395,8 +1509,9 @@ terms:
   kind: title
   status: approved
   confidence: 1.0
-  seen: 6
+  seen: 7
   verified_passes: 3
+  series: 無職転生
   notes: Perugius Dola's title
   locked: true
 - jp: 転移事件
@@ -1404,8 +1519,9 @@ terms:
   kind: term
   status: approved
   confidence: 1.0
-  seen: 6
+  seen: 7
   verified_passes: 3
+  series: 無職転生
   notes: catastrophic mana disaster that teleported the Fittoa Region across the world
   locked: true
 - jp: パパ
@@ -1413,9 +1529,10 @@ terms:
   kind: title
   status: verified
   confidence: 0.95
-  seen: 444
+  seen: 604
   verified_passes: 3
   gender: male
+  series: 無職転生
   notes: Nickname for a character, likely a father figure.
 - jp: アイシャ姉
   en: Aisha-nee
@@ -1433,9 +1550,19 @@ terms:
   kind: organization
   status: verified
   confidence: 0.95
-  seen: 78
+  seen: 94
   verified_passes: 3
+  series: 無職転生
   notes: The competition Lucy won
+- jp: 上級貴族
+  en: High Noble
+  kind: title
+  status: verified
+  confidence: 0.95
+  seen: 73
+  verified_passes: 3
+  series: 無職転生
+  notes: Social rank/title.
 - jp: 魔術
   en: Magic
   kind: skill
@@ -1461,6 +1588,15 @@ terms:
   verified_passes: 3
   gender: female
   notes: Nickname for a character, likely a sister figure.
+- jp: お椀
+  en: Bowl
+  kind: item
+  status: verified
+  confidence: 0.95
+  seen: 54
+  verified_passes: 3
+  series: 無職転生
+  notes: Invented item
 - jp: 卒業式
   en: Graduation Ceremony
   kind: place
@@ -1469,22 +1605,15 @@ terms:
   seen: 54
   verified_passes: 3
   notes: The event taking place in the passage
-- jp: 上級貴族
-  en: High Noble
-  kind: title
-  status: verified
-  confidence: 0.95
-  seen: 50
-  verified_passes: 3
-  notes: Social rank/title.
-- jp: お椀
-  en: Bowl
-  kind: item
+- jp: 喧嘩
+  en: Kenka
+  kind: term
   status: verified
   confidence: 0.95
   seen: 46
   verified_passes: 3
-  notes: Invented item
+  series: 無職転生
+  notes: Specific term for fighting/brawl; furigana reading provided as Kenka.
 - jp: 味噌煮込みうどん
   en: Miso Nikomi Udon
   kind: item
@@ -1500,6 +1629,15 @@ terms:
   confidence: 0.95
   seen: 42
   verified_passes: 3
+- jp: ルード傭兵団
+  en: Rood Mercenary Corps
+  kind: organization
+  status: verified
+  confidence: 0.95
+  seen: 40
+  verified_passes: 3
+  series: 無職転生
+  notes: Mercenary group, possibly a subordinate organization of Orstead-sama.
 - jp: 焼きおにぎり
   en: grilled rice ball
   kind: item
@@ -1507,6 +1645,25 @@ terms:
   confidence: 0.95
   seen: 40
   verified_passes: 3
+- jp: アスラ貴族
+  en: Asura nobility
+  kind: organization
+  status: verified
+  confidence: 0.95
+  seen: 39
+  verified_passes: 3
+  series: 無職転生
+- jp: 土鍋
+  en: Donabe
+  kind: item
+  status: verified
+  confidence: 0.95
+  seen: 38
+  verified_passes: 3
+  series: 無職転生 蛇足編 4 理不尽な孫の手
+  notes: Invented item
+  alternates:
+  - Earthenware Pot
 - jp: おかか
   en: okaka (dried bonito flakes)
   kind: item
@@ -1522,39 +1679,14 @@ terms:
   seen: 36
   verified_passes: 3
   notes: Lucy's position in the student council
-- jp: ルード傭兵団
-  en: Rood Mercenary Corps
-  kind: organization
-  status: verified
-  confidence: 0.95
-  seen: 34
-  verified_passes: 3
-  notes: Mercenary group, possibly a subordinate organization of Orstead-sama.
-- jp: 土鍋
-  en: Donabe
-  kind: item
-  status: verified
-  confidence: 0.95
-  seen: 34
-  verified_passes: 3
-  notes: Invented item
-  alternates:
-  - Earthenware Pot
-- jp: アスラ貴族
-  en: Asura nobility
-  kind: organization
+- jp: ラノア王国
+  en: Ranoa Kingdom
+  kind: place
   status: verified
   confidence: 0.95
   seen: 32
   verified_passes: 3
-- jp: 喧嘩
-  en: Kenka
-  kind: term
-  status: verified
-  confidence: 0.95
-  seen: 32
-  verified_passes: 3
-  notes: Specific term for fighting/brawl; furigana reading provided as Kenka.
+  series: 無職転生
 - jp: 麺
   en: Noodles
   kind: item
@@ -1571,21 +1703,33 @@ terms:
   seen: 30
   verified_passes: 3
   notes: Title for the head of a family or clan.
-- jp: ラノア王国
-  en: Ranoa Kingdom
-  kind: place
-  status: verified
-  confidence: 0.95
-  seen: 28
-  verified_passes: 3
 - jp: 転移魔術
   en: Dimensional Transfer Magic
   kind: skill
   status: verified
   confidence: 0.95
-  seen: 26
+  seen: 29
   verified_passes: 3
+  series: 無職転生
   notes: Magic for transferring between worlds
+- jp: おたま
+  en: Ladle
+  kind: item
+  status: verified
+  confidence: 0.95
+  seen: 24
+  verified_passes: 3
+  series: 無職転生
+  notes: Invented item
+- jp: チャンピオン
+  en: Champion
+  kind: title
+  status: verified
+  confidence: 0.95
+  seen: 24
+  verified_passes: 3
+  series: 無職転生
+  notes: Lucy's title after winning the tournament
 - jp: 剣術
   en: Swordsmanship
   kind: skill
@@ -1594,39 +1738,36 @@ terms:
   seen: 24
   verified_passes: 3
   notes: A skill or ability
-- jp: おたま
-  en: Ladle
-  kind: item
-  status: verified
-  confidence: 0.95
-  seen: 22
-  verified_passes: 3
-  notes: Invented item
-- jp: チャンピオン
-  en: Champion
-  kind: title
-  status: verified
-  confidence: 0.95
-  seen: 22
-  verified_passes: 3
-  notes: Lucy's title after winning the tournament
 - jp: 時間のスケアコート
   en: Time Scarecrow
   kind: person
   status: verified
   confidence: 0.95
-  seen: 22
+  seen: 24
   verified_passes: 3
   gender: male
+  series: 無職転生
   notes: Pergius's subordinate with time-stopping ability
 - jp: 菜箸
   en: Chopsticks
   kind: item
   status: verified
   confidence: 0.95
-  seen: 22
+  seen: 24
   verified_passes: 3
+  series: 無職転生
   notes: Invented item
+- jp: グリモル
+  en: Grimoire
+  kind: person
+  status: verified
+  confidence: 0.95
+  seen: 23
+  verified_passes: 3
+  series: 無職転生
+  notes: Surname; aligned with locked full name
+  alternates:
+  - Grimor
 - jp: 七輪
   en: hibachi (portable brazier)
   kind: item
@@ -1658,40 +1799,61 @@ terms:
   seen: 18
   verified_passes: 3
   notes: Ability to stop time
-- jp: グリモル
-  en: Grimoire
-  kind: person
+- jp: ローブ
+  en: Robe
+  kind: item
   status: verified
   confidence: 0.95
-  seen: 16
+  seen: 14
   verified_passes: 3
-  notes: Surname; aligned with locked full name
-  alternates:
-  - Grimor
+  series: 無職転生
+  notes: Specific item (clothing) being discussed for purchase.
 - jp: 幼馴染
   en: Childhood Friend
   kind: term
   status: verified
   confidence: 0.95
-  seen: 10
+  seen: 13
   verified_passes: 3
+  series: 無職転生
   notes: Recurring special term (Osananajimi)
 - jp: 邁進
   en: Advance
   kind: term
   status: verified
   confidence: 0.95
-  seen: 10
+  seen: 13
   verified_passes: 3
+  series: 無職転生
   notes: Recurring special term (Maishin)
 - jp: 鰹節
   en: Katsuobushi
   kind: item
   status: verified
   confidence: 0.95
+  seen: 13
+  verified_passes: 3
+  series: 無職転生
+  notes: Specific named food item (dried bonito flakes), using author-provided reading
+- jp: 生徒会役員
+  en: Student Council Member
+  kind: title
+  status: verified
+  confidence: 0.95
   seen: 10
   verified_passes: 3
-  notes: Specific named food item (dried bonito flakes), using author-provided reading
+  gender: male
+  series: 無職転生
+  notes: Role title (referring to the narrator)
+- jp: 貴族学校
+  en: Noble Academy
+  kind: organization
+  status: verified
+  confidence: 0.95
+  seen: 10
+  verified_passes: 3
+  series: 無職転生
+  notes: Type of specific school mentioned in context of the Capital City.
 - jp: 化物語 （上）
   en: Bakemonogatari (Volume 1)
   kind: title
@@ -1700,52 +1862,46 @@ terms:
   seen: 9
   verified_passes: 3
   notes: verified book title from translated output
-- jp: ローブ
-  en: Robe
-  kind: item
-  status: verified
-  confidence: 0.95
-  seen: 8
-  verified_passes: 3
-  notes: Specific item (clothing) being discussed for purchase.
-- jp: 生徒会役員
-  en: Student Council Member
-  kind: title
-  status: verified
-  confidence: 0.95
-  seen: 8
-  verified_passes: 3
-  gender: male
-  notes: Role title (referring to the narrator)
-- jp: 貴族学校
-  en: Noble Academy
-  kind: organization
-  status: verified
-  confidence: 0.95
-  seen: 8
-  verified_passes: 3
-  notes: Type of specific school mentioned in context of the Capital City.
-- jp: 無職転生　～蛇足編～4
-  en: 'Mushoku Tensei: Jobless Reincarnation - Volume 4: The Afterword Arc'
-  kind: title
-  status: verified
-  confidence: 0.95
-  seen: 6
-  verified_passes: 3
-  notes: verified book title from translated output
 - jp: ミリス教徒
   en: Milis Faithful
   kind: title
   status: verified
   confidence: 0.95
-  seen: 5
+  seen: 8
   verified_passes: 3
+  series: 無職転生
   notes: Religious affiliation/title.
+- jp: 無職転生　～蛇足編～4
+  en: 'Mushoku Tensei: Jobless Reincarnation - Volume 4: The Afterword Arc'
+  kind: title
+  status: verified
+  confidence: 0.95
+  seen: 7
+  verified_passes: 3
+  series: 無職転生
+  notes: verified book title from translated output
 - jp: シオーヌのセカンドフラッシュ
   en: Shion's Second Flash
   kind: skill
-  status: candidate
-  confidence: 0.62
-  seen: 8
-  verified_passes: 2
+  status: verified
+  confidence: 0.92
+  seen: 10
+  verified_passes: 3
+  series: 無職転生
   notes: Magic skill name
+- jp: 実力主義
+  en: Meritocracy
+  kind: term
+  status: verified
+  confidence: 0.88
+  seen: 7
+  verified_passes: 3
+  series: 無職転生
+- jp: 貴族主義
+  en: Aristocracy
+  kind: term
+  status: verified
+  confidence: 0.88
+  seen: 3
+  verified_passes: 3
+  series: 無職転生
